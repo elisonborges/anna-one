@@ -1,0 +1,7 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {checkoutPayload,safeCheckoutUrl,createCheckoutLink} from '../src/infinitepay.js';
+const row={checkout_id:'11111111-1111-4111-8111-111111111111',amount_cents:'12345',expires_at:new Date(Date.now()+3600000).toISOString()};
+test('payload em centavos e cobrança única',()=>{const p=checkoutPayload(row);assert.equal(p.items[0].price,12345);assert.equal(p.options.single_payment,true);assert.equal(p.order_nsu,row.checkout_id);assert.throws(()=>checkoutPayload({...row,amount_cents:0}));assert.throws(()=>checkoutPayload({...row,expires_at:'2020-01-01'}));});
+test('URL oficial apenas',()=>{assert.ok(safeCheckoutUrl('https://checkout.infinitepay.com.br/test'));for(const x of ['http://checkout.infinitepay.com.br/test','https://checkout.infinitepay.com.br.evil.test','https://user@checkout.infinitepay.com.br/test'])assert.equal(safeCheckoutUrl(x),null);});
+test('API simulada sem cobrança real',async()=>{const result=await createCheckoutLink(row,'fixture',async(url,options)=>{assert.equal(url,'https://api.checkout.infinitepay.io/links');assert.equal(options.headers['X-Api-Key'],'fixture');assert.equal(JSON.parse(options.body).items[0].price,12345);return new Response(JSON.stringify({url:'https://checkout.infinitepay.com.br/test'}));});assert.equal(result,'https://checkout.infinitepay.com.br/test');await assert.rejects(()=>createCheckoutLink(row,'fixture',async()=>new Response('',{status:500})));});

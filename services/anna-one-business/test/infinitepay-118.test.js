@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {verifyPayment,validReconciliation} from '../src/infinitepay.js';
+const id='11111111-1111-4111-8111-111111111111',p={handle:'loja',key:'fixture',checkoutId:id,transaction:'tx',slug:'slug',expected:1000};
+const mock=d=>async(url,opts)=>{assert.equal(url,'https://api.checkout.infinitepay.io/payment_check');assert.equal(JSON.parse(opts.body).order_nsu,id);return new Response(JSON.stringify(d));};
+test('confirma somente resposta paga com valor original correto',async()=>{const d={success:true,paid:true,amount:1000,paid_amount:1050,installments:1,capture_method:'pix'};assert.equal((await verifyPayment(p,mock(d))).paid,1050);assert.equal(await verifyPayment(p,mock({...d,paid:false})),null);await assert.rejects(()=>verifyPayment(p,mock({...d,amount:999})));});
+test('conciliação exige igualdade bruto menos taxa e confirmação',()=>{const b={confirmed:true,request_id:id,installment_id:id,gross_cents:1000,fee_cents:50,net_cents:950,reference:'Extrato',settled_on:'2026-11-29'};assert.equal(validReconciliation(b),true);assert.equal(validReconciliation({...b,net_cents:1000}),false);});

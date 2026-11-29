@@ -72,7 +72,7 @@ export default {async fetch(request,env){
  if(origin&&origin!==ORIGIN)return send({error:'Origem não permitida.'},403);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'600'}});
  const path=new URL(request.url).pathname;
- if(path==='/health'&&request.method==='GET')return send({service:'anna-one-business',version:'1.2.0-dev.111',status:'online'});
+ if(path==='/health'&&request.method==='GET')return send({service:'anna-one-business',version:'1.2.0-dev.112',status:'online'});
  try{
   if(!env.DATABASE_URL||!UUID.test(env.INTERNAL_TENANT_ID||''))fail(503,'Serviço cadastral ainda não configurado.');
   const portalDownload=path.match(/^\/v1\/portal\/publications\/([^/]+)\/download$/);
@@ -391,16 +391,17 @@ SELECT jsonb_build_object(
   if(path==='/v1/operations/external-links'&&request.method==='GET'){
    const q=new URL(request.url).searchParams,company=q.get('company'),project=q.get('project'),order=q.get('order');
    if(!UUID.test(company||'')||Boolean(project)===Boolean(order)||!UUID.test(project||order||''))fail(400,'Selecione empresa e projeto ou ordem.');
-   const r=await execute(sql,tenant,user,`SELECT jsonb_build_object('allowed',business.hr_admin($1::uuid) AND business.ops_allowed($1::uuid,$2::uuid),'items',COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC) FROM (SELECT id,provider,external_scope,external_ref,reason,created_at,revoked_at,revoke_reason FROM business.external_work_links WHERE tenant_id=$1::uuid AND company_id=$2::uuid AND (project_id=$3::uuid OR order_id=$4::uuid) ORDER BY (revoked_at IS NULL) DESC,created_at DESC LIMIT 100)x),'[]'::jsonb)) AS data`,[tenant,company,project||null,order||null]);if(r.rows[0]?.data?.allowed!==true)fail(403,'Concessão operacional e proprietário necessários.');return send(r.rows[0].data);
+   const r=await execute(sql,tenant,user,`SELECT jsonb_build_object('allowed',business.hr_admin($1::uuid) AND business.ops_allowed($1::uuid,$2::uuid),'items',COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC) FROM (SELECT id,provider,external_scope,external_ref,reason,created_at,revoked_at,revoke_reason,verification_method,verified_at FROM business.external_work_links WHERE tenant_id=$1::uuid AND company_id=$2::uuid AND (project_id=$3::uuid OR order_id=$4::uuid) ORDER BY (revoked_at IS NULL) DESC,created_at DESC LIMIT 100)x),'[]'::jsonb)) AS data`,[tenant,company,project||null,order||null]);if(r.rows[0]?.data?.allowed!==true)fail(403,'Concessão operacional e proprietário necessários.');return send(r.rows[0].data);
   }
   if(path==='/v1/operations/external-links'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),scope=typeof b.external_scope==='string'?b.external_scope.trim():'',ref=typeof b.external_ref==='string'?b.external_ref.trim():'',reason=typeof b.reason==='string'?b.reason.trim():'',project=b.project_id||null,order=b.order_id||null;
    if(!UUID.test(b.company_id||'')||!['nexus','service_desk'].includes(b.provider)||!(/^[A-Za-z0-9._:-]{1,100}$/).test(scope)||!(/^[A-Za-z0-9._:-]{1,100}$/).test(ref)||!reason||reason.length>200||b.confirmed!==true||(b.provider==='nexus'?(!UUID.test(project||'')||order!==null||!UUID.test(ref)):(!UUID.test(order||'')||project!==null)))fail(400,'Confirme referência externa, organização/instituição e justificativa.');
+   let verificationMethod='manual';
    if(b.provider==='nexus'){
     if(!UUID.test(scope))fail(400,'Selecione uma organização Nexus válida.');
     const access=await execute(sql,tenant,user,"SELECT id FROM business.projects WHERE tenant_id=$1::uuid AND company_id=$2::uuid AND id=$3::uuid AND business.hr_admin(tenant_id) AND business.ops_allowed(tenant_id,company_id)",[tenant,b.company_id,project]);
     if(!access.rows.length)fail(403,'Concessão operacional e proprietário necessários.');
-    try{await verifyNexusProject(request.headers.get('Authorization'),scope,ref);}catch(e){fail(e.status||503,e.message);}
+    try{await verifyNexusProject(request.headers.get('Authorization'),scope,ref);verificationMethod='api';}catch(e){fail(e.status||503,e.message);}
    }
    if(b.provider==='service_desk'){
     const origin=serviceDeskOrigin(env.SERVICE_DESK_ORIGIN);
@@ -409,10 +410,10 @@ SELECT jsonb_build_object(
      if(!UUID.test(scope)||!UUID.test(ref))fail(400,'Selecione instituição e chamado válidos.');
      const access=await execute(sql,tenant,user,"SELECT id FROM business.ops_orders WHERE tenant_id=$1::uuid AND company_id=$2::uuid AND id=$3::uuid AND business.hr_admin(tenant_id) AND business.ops_allowed(tenant_id,company_id)",[tenant,b.company_id,order]);
      if(!access.rows.length)fail(403,'Concessão operacional e proprietário necessários.');
-     try{await verifyServiceDeskTicket(origin,request.headers.get('Authorization'),scope,ref);}catch(e){fail(e.status||503,e.message);}
+     try{await verifyServiceDeskTicket(origin,request.headers.get('Authorization'),scope,ref);verificationMethod='api';}catch(e){fail(e.status||503,e.message);}
     }
    }
-   const r=await execute(sql,tenant,user,`INSERT INTO business.external_work_links(tenant_id,company_id,project_id,order_id,provider,external_scope,external_ref,reason,operation_id,created_by) SELECT $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6,$7,$8,$9::uuid,$10::uuid WHERE business.hr_admin($1::uuid) AND business.ops_allowed($1::uuid,$2::uuid) AND (($3::uuid IS NOT NULL AND EXISTS(SELECT 1 FROM business.projects WHERE tenant_id=$1::uuid AND company_id=$2::uuid AND id=$3::uuid)) OR ($4::uuid IS NOT NULL AND EXISTS(SELECT 1 FROM business.ops_orders WHERE tenant_id=$1::uuid AND company_id=$2::uuid AND id=$4::uuid)) ) ON CONFLICT DO NOTHING RETURNING id`,[tenant,b.company_id,project,order,b.provider,scope,ref,reason,op,user],true);if(!r.rows.length)fail(409,'Referência duplicada, registro incompatível ou acesso indisponível.');return send({item:r.rows[0]},201);
+   const r=await execute(sql,tenant,user,`INSERT INTO business.external_work_links(tenant_id,company_id,project_id,order_id,provider,external_scope,external_ref,reason,operation_id,created_by,verification_method) SELECT $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6,$7,$8,$9::uuid,$10::uuid,$11 WHERE business.hr_admin($1::uuid) AND business.ops_allowed($1::uuid,$2::uuid) AND (($3::uuid IS NOT NULL AND EXISTS(SELECT 1 FROM business.projects WHERE tenant_id=$1::uuid AND company_id=$2::uuid AND id=$3::uuid)) OR ($4::uuid IS NOT NULL AND EXISTS(SELECT 1 FROM business.ops_orders WHERE tenant_id=$1::uuid AND company_id=$2::uuid AND id=$4::uuid)) ) ON CONFLICT DO NOTHING RETURNING id`,[tenant,b.company_id,project,order,b.provider,scope,ref,reason,op,user,verificationMethod],true);if(!r.rows.length)fail(409,'Referência duplicada, registro incompatível ou acesso indisponível.');return send({item:r.rows[0]},201);
   }
   const externalLinkRevoke=path.match(/^\/v1\/operations\/external-links\/([^/]+)\/revoke$/);
   if(externalLinkRevoke&&UUID.test(externalLinkRevoke[1])&&request.method==='POST'){
@@ -740,7 +741,19 @@ SELECT jsonb_build_object(
  'ledger_accounts',(SELECT count(*) FROM business.ledger_accounts WHERE tenant_id=$1::uuid),
  'ledger_entries',(SELECT count(*) FROM ledger_check),
  'ledger_unbalanced',(SELECT count(*) FROM ledger_check WHERE debit<>credit OR debit<=0)),
- 'recent_portal_audit',COALESCE((SELECT jsonb_agg(to_jsonb(a) ORDER BY a.created_at DESC) FROM (SELECT entity_type,action,created_at FROM business.audit_events WHERE tenant_id=$1::uuid AND entity_type IN ('portal_grant','portal_publication','accounting_pendency') ORDER BY created_at DESC,id DESC LIMIT 30) a),'[]'::jsonb)) AS data`,[tenant]);if(r.role!=='owner')fail(403,'Integridade restrita ao proprietário.');return send(r.rows[0]?.data||{});
+ 'integration_cycle_109_112',jsonb_build_object(
+ 'nexus_active',(SELECT count(*) FROM business.external_work_links WHERE tenant_id=$1::uuid AND provider='nexus' AND revoked_at IS NULL),
+ 'service_desk_active',(SELECT count(*) FROM business.external_work_links WHERE tenant_id=$1::uuid AND provider='service_desk' AND revoked_at IS NULL),
+ 'api_checked_active',(SELECT count(*) FROM business.external_work_links WHERE tenant_id=$1::uuid AND revoked_at IS NULL AND verification_method='api'),
+ 'manual_active',(SELECT count(*) FROM business.external_work_links WHERE tenant_id=$1::uuid AND revoked_at IS NULL AND verification_method='manual'),
+ 'legacy_active',(SELECT count(*) FROM business.external_work_links WHERE tenant_id=$1::uuid AND revoked_at IS NULL AND verification_method='legacy'),
+ 'revoked',(SELECT count(*) FROM business.external_work_links WHERE tenant_id=$1::uuid AND revoked_at IS NOT NULL),
+ 'local_receipts',(SELECT count(*) FROM business.connect_local_receipts WHERE tenant_id=$1::uuid),
+ 'queued_with_receipt',(SELECT count(*) FROM business.connect_events e WHERE e.tenant_id=$1::uuid AND e.status='queued' AND EXISTS(SELECT 1 FROM business.connect_local_receipts r WHERE r.tenant_id=e.tenant_id AND r.event_id=e.id AND r.attempt=e.attempt)),
+ 'queued_without_receipt',(SELECT count(*) FROM business.connect_events e WHERE e.tenant_id=$1::uuid AND e.status='queued' AND NOT EXISTS(SELECT 1 FROM business.connect_local_receipts r WHERE r.tenant_id=e.tenant_id AND r.event_id=e.id AND r.attempt=e.attempt)),
+ 'failed',(SELECT count(*) FROM business.connect_events WHERE tenant_id=$1::uuid AND status='failed'),
+ 'manual_reconciled',(SELECT count(*) FROM business.connect_events WHERE tenant_id=$1::uuid AND status='reconciled')),
+ 'recent_portal_audit',COALESCE((SELECT jsonb_agg(to_jsonb(a) ORDER BY a.created_at DESC) FROM (SELECT entity_type,action,created_at FROM business.audit_events WHERE tenant_id=$1::uuid AND entity_type IN ('portal_grant','portal_publication','accounting_pendency') ORDER BY created_at DESC,id DESC LIMIT 30) a),'[]'::jsonb)) AS data`,[tenant]);if(r.role!=='owner')fail(403,'Integridade restrita ao proprietário.');return send({...r.rows[0]?.data,integration_capabilities:{nexus_adapter:true,service_desk_configured:Boolean(serviceDeskOrigin(env.SERVICE_DESK_ORIGIN)),connect_local:true,external_delivery:false,external_homologation:'not_confirmed'}});
   }
   if(path==='/v1/business-flows'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`SELECT jsonb_build_object('commercial',COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.order_code DESC) FROM (SELECT o.code AS order_code,p.code AS proposal_code,c.code AS contract_code,c.status AS contract_status,o.total::text AS order_total,(SELECT count(*) FROM business.financial_obligations f WHERE f.tenant_id=c.tenant_id AND f.contract_id=c.id) AS obligations,(SELECT count(*) FROM business.license_rights l WHERE l.tenant_id=c.tenant_id AND l.contract_id=c.id) AS rights FROM business.commercial_orders o JOIN business.proposals p ON p.tenant_id=o.tenant_id AND p.id=o.proposal_id LEFT JOIN business.contracts c ON c.tenant_id=o.tenant_id AND c.order_id=o.id WHERE o.tenant_id=$1::uuid ORDER BY o.code DESC LIMIT 100) x),'[]'::jsonb),

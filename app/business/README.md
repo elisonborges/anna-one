@@ -1,4 +1,4 @@
-# AnnA Business — 1.2.0-dev.112
+# AnnA Business — 1.2.0-dev.114
 
 Ciclo inicial 01–66 publicado; Geração 2 (67–78). Referência: Plano Diretor AB-PD-001 rev. 1.0.
 
@@ -104,3 +104,5 @@ A expansão 87–96 integra a Geração 3 conforme seção 22 do Plano Diretor A
 - [Incremento 111 — processamento automático local AnnA Connect](V12-CONNECT-111.md).
 
 - [Incremento 112 — consolidação de integrações e evidências](V12-INTEGRATION-CONSOLIDATION-112.md).
+
+- [Incrementos 113–114 — Geração 4: Marketing e Canais](V13-MARKETING-CHANNELS.md).

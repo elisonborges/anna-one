@@ -19,8 +19,24 @@ export async function checkoutRoute({path,request,env,sql,tenant,user,execute,bo
  const seller=env.INFINITEPAY_SELLER_ID,configured=uuid(seller)&&typeof env.INFINITEPAY_API_KEY==='string'&&env.INFINITEPAY_API_KEY.length>0;
  if(path==='/v1/infinitepay-checkouts'&&request.method==='GET'){
   if(!configured)return send({configured:false,items:[]});
-  const r=await exec(`SELECT o.id,o.code::text,p.title,o.total::text,c.id AS checkout_id,c.expires_at,c.checkout_url FROM business.commercial_orders o JOIN business.proposals p ON p.tenant_id=o.tenant_id AND p.id=o.proposal_id JOIN business.offer_proposal_links l ON l.tenant_id=p.tenant_id AND l.proposal_id=p.id LEFT JOIN business.infinitepay_checkouts c ON c.tenant_id=o.tenant_id AND c.order_id=o.id WHERE o.tenant_id=$1::uuid AND p.seller_id=$2::uuid AND p.status='converted' AND o.status='pending_contract' AND o.total>=1 AND business.hr_admin(o.tenant_id) ORDER BY o.created_at DESC LIMIT 200`,[tenant,seller]);
+  const r=await exec(`SELECT o.id,o.code::text,p.title,o.total::text,c.id AS checkout_id,c.expires_at,c.checkout_url,v.id AS confirmation_id,v.amount_cents::text AS confirmed_cents,v.paid_cents::text,v.method,v.installments,r.id AS reconciliation_id,r.fee_cents::text,r.net_cents::text FROM business.commercial_orders o JOIN business.proposals p ON p.tenant_id=o.tenant_id AND p.id=o.proposal_id JOIN business.offer_proposal_links l ON l.tenant_id=p.tenant_id AND l.proposal_id=p.id LEFT JOIN business.infinitepay_checkouts c ON c.tenant_id=o.tenant_id AND c.order_id=o.id LEFT JOIN business.infinitepay_confirmations v ON v.tenant_id=c.tenant_id AND v.checkout_id=c.id LEFT JOIN business.infinitepay_reconciliations r ON r.tenant_id=v.tenant_id AND r.confirmation_id=v.id WHERE o.tenant_id=$1::uuid AND p.seller_id=$2::uuid AND p.status='converted' AND o.status='pending_contract' AND o.total>=1 AND business.hr_admin(o.tenant_id) ORDER BY o.created_at DESC LIMIT 200`,[tenant,seller]);
   if(r.role!=='owner')fail(403,'Checkout restrito.');return send({configured:true,items:r.rows});
+ }
+ const confirm=path.match(/^\/v1\/infinitepay-checkouts\/([^/]+)\/confirm$/);
+ if(confirm&&uuid(confirm[1])&&request.method==='POST'){
+  const b=await body(request);if(b.confirmed!==true||!uuid(b.request_id)||!token(b.transaction_nsu)||!token(b.slug))fail(400,'Informe NSU e slug.');
+  if(!configured||!token(env.INFINITEPAY_HANDLE))fail(503,'InfinitePay não configurada.');
+  const q=await exec('SELECT id,amount_cents FROM business.infinitepay_checkouts WHERE tenant_id=$1::uuid AND id=$2::uuid AND seller_id=$3::uuid AND checkout_url IS NOT NULL',[tenant,confirm[1],seller]);if(q.role!=='owner'||!q.rows.length)fail(404,'Checkout indisponível.');
+  let d;try{d=await verifyPayment({handle:env.INFINITEPAY_HANDLE,key:env.INFINITEPAY_API_KEY,checkoutId:confirm[1],transaction:b.transaction_nsu,slug:b.slug,expected:Number(q.rows[0].amount_cents)});}catch{fail(503,'Consulta externa não confirmada ou valor divergente.');}
+  if(!d)fail(409,'Pagamento não confirmado.');
+  const r=await exec('SELECT * FROM business.record_infinitepay_confirmation($1::uuid,$2,$3,$4::bigint,$5::bigint,$6::int,$7,$8::uuid)',[confirm[1],b.transaction_nsu,b.slug,d.amount,d.paid,d.installments,d.method,b.request_id],true);
+  if(r.role!=='owner'||!r.rows.length)fail(409,'Confirmação conflitante.');return send({item:r.rows[0]},201);
+ }
+ const reconcile=path.match(/^\/v1\/infinitepay-checkouts\/([^/]+)\/reconcile$/);
+ if(reconcile&&uuid(reconcile[1])&&request.method==='POST'){
+  const b=await body(request);if(!validReconciliation(b))fail(400,'Confira recebível, extrato, taxas e data.');
+  const r=await exec('SELECT * FROM business.reconcile_infinitepay($1::uuid,$2::uuid,$3::bigint,$4::bigint,$5::bigint,$6::date,$7,$8::uuid)',[reconcile[1],b.installment_id,b.gross_cents,b.fee_cents,b.net_cents,b.settled_on,b.reference,b.request_id],true);
+  if(r.role!=='owner'||!r.rows.length)fail(409,'Recebível incompatível ou já conciliado.');return send({item:r.rows[0]},201);
  }
  const m=path.match(/^\/v1\/infinitepay-checkouts\/([^/]+)$/);
  if(m&&uuid(m[1])&&request.method==='POST'){
@@ -35,4 +51,18 @@ export async function checkoutRoute({path,request,env,sql,tenant,user,execute,bo
   return send({item:{...x,checkout_url:url}},201);
  }
  return send({error:'Rota não encontrada.'},404);
+}
+
+const token=v=>typeof v==='string'&&/^[A-Za-z0-9._-]{1,200}$/.test(v);
+export async function verifyPayment({handle,key,checkoutId,transaction,slug,expected},fetcher=fetch){
+ if(!token(handle)||!uuid(checkoutId)||!token(transaction)||!token(slug)||!Number.isSafeInteger(expected)||expected<100)throw Error('Identificadores inválidos.');
+ const r=await fetcher('https://api.checkout.infinitepay.io/payment_check',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json','X-Api-Key':key},body:JSON.stringify({handle,order_nsu:checkoutId,transaction_nsu:transaction,slug}),signal:AbortSignal.timeout(15000)});
+ if(!r.ok)throw Error('Consulta indisponível.');
+ const d=await r.json();
+ if(d.success!==true||d.paid!==true)return null;
+ if(d.amount!==expected||!Number.isSafeInteger(d.paid_amount)||d.paid_amount<expected||!Number.isInteger(d.installments)||d.installments<1||d.installments>12||!['pix','credit_card'].includes(d.capture_method))throw Error('Resposta divergente.');
+ return {amount:d.amount,paid:d.paid_amount,installments:d.installments,method:d.capture_method};
+}
+export function validReconciliation(b){
+ return !!(b&&b.confirmed===true&&uuid(b.request_id)&&uuid(b.installment_id)&&[b.gross_cents,b.fee_cents,b.net_cents].every(Number.isSafeInteger)&&b.gross_cents>=100&&b.fee_cents>=0&&b.net_cents>=0&&b.net_cents===b.gross_cents-b.fee_cents&&typeof b.reference==='string'&&b.reference.trim().length>0&&b.reference.trim().length<=200&&typeof b.settled_on==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(b.settled_on));
 }

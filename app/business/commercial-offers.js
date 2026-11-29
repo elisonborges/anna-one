@@ -52,6 +52,11 @@ export function createOffersPanel({host,status,refresh,request,authorized}){
     if(order.checkout_url){const link=n('a','Abrir link InfinitePay');try{const u=new URL(order.checkout_url);if(u.protocol==='https:'&&u.hostname==='checkout.infinitepay.com.br'&&!u.username&&!u.password&&!u.port){link.href=u.href;link.target='_blank';link.rel='noopener noreferrer';card.append(link);}}catch{}card.append(n('p','Expira em '+order.expires_at));}
     else if(order.checkout_id)card.append(n('p','Tentativa reservada; requer conferência. Não repetir.'));
     else form(card,'Gerar link de pagamento',[],'/v1/infinitepay-checkouts/'+order.id,()=>({}));
+    if(order.checkout_id&&order.checkout_url&&!order.confirmation_id)form(card,'Verificar pagamento',[['NSU da transação',input('transaction_nsu','text',200)],['Slug da fatura',input('slug','text',200)]],'/v1/infinitepay-checkouts/'+order.checkout_id+'/confirm',v=>({transaction_nsu:v.transaction_nsu,slug:v.slug}));
+    if(order.confirmation_id){card.append(n('p','Pagamento confirmado · '+order.method+' · '+order.paid_cents+' centavos pagos. Não equivale a liquidação bancária.'));
+     if(order.reconciliation_id)card.append(n('p','Conciliado · taxa '+order.fee_cents+' centavos · líquido '+order.net_cents+' centavos.'));
+     else form(card,'Conciliar com recebível existente (conferir extrato)',[['UUID da parcela',input('installment_id','text',36)],['Bruto (centavos)',num('gross_cents',100,9007199254740991,order.confirmed_cents)],['Taxa (centavos)',num('fee_cents',0,9007199254740991,0)],['Líquido (centavos)',num('net_cents',0,9007199254740991,order.confirmed_cents)],['Data da liquidação',input('settled_on','date')],['Referência do extrato',input('reference','text',200)]],'/v1/infinitepay-checkouts/'+order.confirmation_id+'/reconcile',v=>({installment_id:v.installment_id,gross_cents:Number(v.gross_cents),fee_cents:Number(v.fee_cents),net_cents:Number(v.net_cents),settled_on:v.settled_on,reference:v.reference}));
+    }
     checkout.append(card);
    }
    host.hidden=false;status.textContent='Até 200 ofertas e tabelas, 1.000 preços e 100 promoções por oferta.';

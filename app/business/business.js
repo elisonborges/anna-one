@@ -1,3 +1,4 @@
+import {createOffersPanel} from './commercial-offers.js';
 import { createMarketingPanel } from './marketing.js';
 import { createFieldPanel } from './field-operations.js';
 import { createRentalsPanel } from './rentals.js';
@@ -1418,4 +1419,5 @@ const projectsPanel=createProjectsPanel({host:$('projects-content'),status:$('pr
 const rentalsPanel=createRentalsPanel({host:$('rentals-content'),status:$('rentals-status'),refresh:$('rentals-refresh'),request:registryRequest,authorized:()=>authorized});
 const fieldPanel=createFieldPanel({host:$('field-operations-content'),status:$('field-operations-status'),refresh:$('field-operations-refresh'),request:registryRequest,authorized:()=>authorized});
 const marketingPanels=Object.fromEntries(['marketing','commercial-channels'].map(mode=>[mode,createMarketingPanel({mode,host:$(mode+'-content'),status:$(mode+'-status'),refresh:$(mode+'-refresh'),request:registryRequest,authorized:()=>authorized})]));
+marketingPanels['commercial-offers']=createOffersPanel({host:$('commercial-offers-content'),status:$('commercial-offers-status'),refresh:$('commercial-offers-refresh'),request:registryRequest,authorized:()=>authorized});
 window.addEventListener('hashchange',route);route();

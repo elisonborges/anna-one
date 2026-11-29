@@ -1,0 +1,51 @@
+export function createOffersPanel({host,status,refresh,request,authorized}){
+ let rev=0,seller='',busy=false;
+ const n=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!==undefined)e.textContent=String(txt);if(cls)e.className=cls;return e;};
+ const field=(label,e)=>{const x=n('label',label);x.append(e);return x;};
+ const input=(name,type='text',max=150)=>{const e=n('input');e.name=name;e.type=type;e.required=true;if(type==='text')e.maxLength=max;return e;};
+ const select=(name,options,optional=false)=>{const e=n('select');e.name=name;e.required=!optional;const p=n('option',optional?'Sem vínculo':'Selecione');p.value='';e.append(p);for(const [id,label] of options){const o=n('option',label);o.value=id;e.append(o);}return e;};
+ const num=(name,min,max,value)=>{const e=input(name,'number');e.min=min;e.max=max;e.step=1;e.value=value;return e;};
+ const alive=r=>r===rev&&authorized();
+ function reset(){rev++;seller='';host.replaceChildren();host.hidden=true;refresh.disabled=false;status.textContent='Aguardando consulta.';}
+ function form(parent,title,fields,path,transform,extra){
+  const r=rev,f=n('form',undefined,'corporate-box'),grid=n('div',undefined,'filters'),confirm=input('confirmed','checkbox'),b=n('button','Registrar','btn'),msg=n('p');
+  b.type='submit';msg.setAttribute('role','status');for(const [label,e] of fields)grid.append(field(label,e));
+  f.append(n('h4',title),grid);if(extra)f.append(extra);f.append(field('Confirmo o registro',confirm),b,msg);parent.append(f);
+  let op,key;f.addEventListener('input',e=>{if(e.target!==confirm)confirm.checked=false;});
+  f.addEventListener('submit',async e=>{e.preventDefault();if(!alive(r)||busy||!confirm.checked)return;busy=true;b.disabled=true;
+   try{const data=transform(Object.fromEntries(new FormData(f)));const k=JSON.stringify(data);if(k!==key){key=k;op=crypto.randomUUID();}const result=await request(path,'POST',{...data,confirmed:true,request_id:op});if(!result?.item)throw Error('Registro não confirmado.');if(alive(r))await load();}
+   catch(e){if(alive(r))msg.textContent=e.message;}finally{busy=false;b.disabled=false;}
+  });return f;
+ }
+ async function load(){
+  if(!authorized())return;const r=++rev;refresh.disabled=true;host.replaceChildren();host.hidden=true;status.textContent='Consultando catálogo...';
+  try{
+   const ctx=await request('/v1/context');if(!alive(r))return;if(ctx?.commercial_offers!==true)throw Error('Área restrita ao proprietário.');
+   const base=await request('/v1/commercial-offers');if(!alive(r))return;
+   if(!base.companies.some(x=>x.id===seller))seller=base.companies[0]?.id||'';
+   if(!seller){host.append(n('p','Cadastre uma empresa ativa.'));host.hidden=false;status.textContent='Nenhuma empresa disponível.';return;}
+   const company=select('seller',base.companies.map(x=>[x.id,x.name]));company.value=seller;company.addEventListener('change',()=>{seller=company.value;load();});host.append(field('Empresa',company));
+   const d=await request('/v1/commercial-offers?seller='+encodeURIComponent(seller));if(!alive(r))return;if(!d.allowed)throw Error('Empresa indisponível.');
+   let modules=[];try{const m=await request('/v1/commercial-offers/modules');modules=m.items||[];}catch{if(alive(r))host.append(n('p','Master indisponível: vínculo de módulo desabilitado.'));}if(!alive(r))return;
+   host.append(n('p','Ofertas sobre o catálogo existente. Não gera pedidos, pagamentos nem licenças. Desconto: 1000 = 10%.'));
+   if(d.lists.length&&d.prices.length){
+    const list=select('list_id',d.lists.map(x=>[x.id,x.name])),kind=select('kind',[['plan','Plano'],['bundle','Combo']]),items=n('div'),rows=[];
+    const update=()=>{for(const row of rows){const old=row.price.value;row.price.replaceChildren();const p=n('option','Selecione o preço');p.value='';row.price.append(p);d.prices.forEach((x,i)=>{if(x.list_id!==list.value)return;const o=n('option',x.name+' · R$ '+x.unit_price+' · '+x.price_from+' a '+(x.valid_until||'aberto'));o.value=String(i);row.price.append(o);});row.price.value=old;row.module.disabled=!(row.price.value!==''&&d.prices[Number(row.price.value)]?.kind==='license');if(row.module.disabled)row.module.value='';}};
+    const addButton=n('button','Adicionar item','btn light');addButton.type='button';
+    const add=()=>{if(rows.length>=20)return;const box=n('div',undefined,'filters'),price=select('item',[]),quantity=num('quantity',1,1000000,1),module=select('module',modules.map(x=>[x.id,x.name]),true),del=n('button','Remover item','btn light');del.type='button';const row={price,quantity,module};rows.push(row);price.addEventListener('change',update);del.addEventListener('click',()=>{if(rows.length<=1)return;rows.splice(rows.indexOf(row),1);box.remove();items.dispatchEvent(new Event('input',{bubbles:true}));});box.append(field('Item e preço',price),field('Quantidade por oferta',quantity),field('Módulo Master (licença)',module),del);items.insertBefore(box,addButton);update();};
+    addButton.addEventListener('click',()=>{add();items.dispatchEvent(new Event('input',{bubbles:true}));});items.append(addButton);list.addEventListener('change',()=>{for(const row of rows)row.price.value='';update();});add();
+    form(host,'Nova oferta',[['Código',input('code','text',40)],['Nome',input('name')],['Tipo',kind],['Tabela de preços',list],['Escopo',select('scope_unit',[['unit','Unidade'],['seat','Usuário'],['device','Dispositivo'],['institution','Instituição'],['screen','Tela']])],['Quantidade mínima',num('min_quantity',1,1000000,1)],['Quantidade máxima',num('max_quantity',1,1000000,1)],['Início',input('valid_from','date')],['Fim',input('valid_until','date')],['Desconto (pontos-base)',num('discount_bp',0,10000,0)]],'/v1/commercial-offers',v=>{const {code,name,kind,list_id,scope_unit,valid_from,valid_until}=v;return {seller_id:seller,code,name,kind,list_id,scope_unit,valid_from,valid_until,min_quantity:Number(v.min_quantity),max_quantity:Number(v.max_quantity),discount_bp:Number(v.discount_bp),items:rows.map(row=>{const p=d.prices[Number(row.price.value)];if(row.price.value===''||!p||p.list_id!==list.value)throw Error('Selecione os preços.');return {item_id:p.item_id,price_from:p.price_from,quantity:Number(row.quantity.value),module_id:row.module.value||null};})};},items);
+   }else host.append(n('p','Cadastre itens e preços antes de criar ofertas.'));
+   for(const o of d.offers){const card=n('article',undefined,'business-card');card.append(n('h3',o.code+' · '+o.name),n('p',(o.revoked?'Revogada':o.kind==='plan'?'Plano':'Combo')+' · '+o.valid_from+' a '+o.valid_until+' · '+o.min_quantity+'–'+o.max_quantity+' · '+o.discount_bp/100+'% desconto'));
+    for(const x of o.items)card.append(n('p',x.quantity+' × '+x.name+' · R$ '+x.unit_price+(x.module_code?' · '+x.module_code:'')));
+    for(const p of o.promotions)card.append(n('p',p.code+' · '+(p.kind==='courtesy'?'Cortesia':'Cupom')+' · '+p.discount_bp/100+'% · '+p.valid_from+' a '+p.valid_until+' · '+p.reason));
+    if(!o.revoked){
+     form(card,'Nova promoção',[['Código',input('code','text',40)],['Tipo',select('kind',[['coupon','Cupom'],['courtesy','Cortesia']])],['Desconto (10000 = 100%)',num('discount_bp',1,10000,1000)],['Início',input('valid_from','date')],['Fim',input('valid_until','date')],['Justificativa',input('reason','text',300)]],'/v1/commercial-offers/'+o.id+'/promotions',v=>({code:v.code,kind:v.kind,discount_bp:Number(v.discount_bp),valid_from:v.valid_from,valid_until:v.valid_until,reason:v.reason}));
+     form(card,'Revogar oferta',[['Justificativa',input('reason','text',300)]],'/v1/commercial-offers/'+o.id+'/revoke',v=>({reason:v.reason}));
+    }host.append(card);
+   }
+   host.hidden=false;status.textContent='Até 200 ofertas e tabelas, 1.000 preços e 100 promoções por oferta.';
+  }catch(e){if(alive(r)){host.replaceChildren();host.hidden=true;status.textContent=e.message;}}finally{if(alive(r))refresh.disabled=false;}
+ }
+ refresh.addEventListener('click',load);return {load,reset};
+}

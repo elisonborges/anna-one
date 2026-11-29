@@ -1,0 +1,2 @@
+# 116 — contratação integrada
+Oferta gera proposta existente, com preço e desconto congelados. Reutiliza aprovação, aceite e conversão em commercial_orders; não cria pedido paralelo nem simula aceite. Idempotência por operação, vigência e quantidade revalidadas no banco. Descontos não cumulativos: maior entre oferta e cupom/cortesia. Proposta válida no dia da geração; fluxo de aceite existente preservado. Sem cobrança, baixa, licença ou proporcionalidade automática (dependências seguintes). Migração 075 após 074. Validação SQL e CI necessárias antes da publicação.

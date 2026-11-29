@@ -11,6 +11,7 @@ export function validOffer(b){
 }
 export function validPromotion(b){return !!(base(b)&&code(b.code)&&['coupon','courtesy'].includes(b.kind)&&int(b.discount_bp,1,10000)&&(b.kind!=='courtesy'||b.discount_bp===10000)&&period(b)&&text(b.reason,300));}
 export function validRevocation(b){return !!(base(b)&&text(b.reason,300));}
+export function validContract(b){return !!(base(b)&&typeof b.customer_id==='string'&&uuid.test(b.customer_id)&&int(b.quantity,1,1000000)&&(b.coupon===undefined||b.coupon===''||code(b.coupon)));}
 export async function offerRoute({path,request,env,sql,tenant,user,execute,body,fail,send,masterLicenseModules}){
  if(!path.startsWith('/v1/commercial-offers'))return null;
  const exec=(q,p=[],serial=false)=>execute(sql,tenant,user,q,p,serial);
@@ -33,6 +34,12 @@ export async function offerRoute({path,request,env,sql,tenant,user,execute,body,
   const items=b.items.map(x=>{const m=x.module_id?modules.find(m=>m.id.toLowerCase()===x.module_id.toLowerCase()):null;if(x.module_id&&!m)fail(400,'Módulo não disponível no Master.');return {item_id:x.item_id,price_from:x.price_from,quantity:x.quantity,module_id:m?.id??null,module_code:m?.code??null};});
   const r=await exec('SELECT * FROM business.create_commercial_offer($1::uuid,$2::uuid,$3,$4,$5,$6,$7::int,$8::int,$9::date,$10::date,$11::int,$12::jsonb,$13::uuid)',[b.seller_id,b.list_id,b.code,b.name,b.kind,b.scope_unit,b.min_quantity,b.max_quantity,b.valid_from,b.valid_until,b.discount_bp,JSON.stringify(items),b.request_id],true);
   if(r.role!=='owner')fail(403,'Ofertas restritas ao proprietário.');if(!r.rows.length)fail(409,'Oferta duplicada ou preços incompatíveis.');return send({item:r.rows[0]},201);
+ }
+ const contract=path.match(/^\/v1\/commercial-offers\/([^/]+)\/contract$/);
+ if(contract&&uuid.test(contract[1])&&request.method==='POST'){
+  const b=await body(request);if(!validContract(b))fail(400,'Confira cliente, quantidade e cupom.');
+  const r=await exec('SELECT proposal_id,proposal_code::text,total::text FROM business.create_offer_proposal($1::uuid,$2::uuid,$3::int,$4,$5::uuid)',[contract[1],b.customer_id,b.quantity,b.coupon||'',b.request_id],true);
+  if(r.role!=='owner')fail(403,'Contratação restrita ao proprietário.');if(!r.rows.length)fail(409,'Oferta, cupom, cliente ou preço indisponível.');return send({item:r.rows[0]},201);
  }
  const m=path.match(/^\/v1\/commercial-offers\/([^/]+)\/(promotions|revoke)$/);
  if(m&&uuid.test(m[1])&&request.method==='POST'){

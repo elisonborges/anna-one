@@ -13,7 +13,7 @@ export function createOffersPanel({host,status,refresh,request,authorized}){
   f.append(n('h4',title),grid);if(extra)f.append(extra);f.append(field('Confirmo o registro',confirm),b,msg);parent.append(f);
   let op,key;f.addEventListener('input',e=>{if(e.target!==confirm)confirm.checked=false;});
   f.addEventListener('submit',async e=>{e.preventDefault();if(!alive(r)||busy||!confirm.checked)return;busy=true;b.disabled=true;
-   try{const data=transform(Object.fromEntries(new FormData(f)));const k=JSON.stringify(data);if(k!==key){key=k;op=crypto.randomUUID();}const result=await request(path,'POST',{...data,confirmed:true,request_id:op});if(!result?.item)throw Error('Registro não confirmado.');if(alive(r))await load();}
+   try{const data=transform(Object.fromEntries(new FormData(f)));const k=JSON.stringify(data);if(k!==key){key=k;op=crypto.randomUUID();}const result=await request(path,'POST',{...data,confirmed:true,request_id:op});if(!result?.item)throw Error('Registro não confirmado.');if(alive(r)){if(result.item.proposal_code){msg.textContent='Proposta '+result.item.proposal_code+' · R$ '+result.item.total+' · continue em Propostas comerciais.';b.disabled=true;confirm.checked=false;}else await load();}}
    catch(e){if(alive(r))msg.textContent=e.message;}finally{busy=false;b.disabled=false;}
   });return f;
  }
@@ -27,7 +27,7 @@ export function createOffersPanel({host,status,refresh,request,authorized}){
    const company=select('seller',base.companies.map(x=>[x.id,x.name]));company.value=seller;company.addEventListener('change',()=>{seller=company.value;load();});host.append(field('Empresa',company));
    const d=await request('/v1/commercial-offers?seller='+encodeURIComponent(seller));if(!alive(r))return;if(!d.allowed)throw Error('Empresa indisponível.');
    let modules=[];try{const m=await request('/v1/commercial-offers/modules');modules=m.items||[];}catch{if(alive(r))host.append(n('p','Master indisponível: vínculo de módulo desabilitado.'));}if(!alive(r))return;
-   host.append(n('p','Ofertas sobre o catálogo existente. Não gera pedidos, pagamentos nem licenças. Desconto: 1000 = 10%.'));
+   const parties=await request('/v1/parties');if(!alive(r))return;const customers=(parties.items||[]).filter(x=>x.status==='active'&&x.id!==seller&&Array.isArray(x.roles)&&x.roles.includes('customer'));host.append(n('p','Contratação gera proposta com preços congelados. Aprovação e pedido seguem o fluxo comercial existente. Não cobra nem concede licença. Desconto: 1000 = 10%.'));
    if(d.lists.length&&d.prices.length){
     const list=select('list_id',d.lists.map(x=>[x.id,x.name])),kind=select('kind',[['plan','Plano'],['bundle','Combo']]),items=n('div'),rows=[];
     const update=()=>{for(const row of rows){const old=row.price.value;row.price.replaceChildren();const p=n('option','Selecione o preço');p.value='';row.price.append(p);d.prices.forEach((x,i)=>{if(x.list_id!==list.value)return;const o=n('option',x.name+' · R$ '+x.unit_price+' · '+x.price_from+' a '+(x.valid_until||'aberto'));o.value=String(i);row.price.append(o);});row.price.value=old;row.module.disabled=!(row.price.value!==''&&d.prices[Number(row.price.value)]?.kind==='license');if(row.module.disabled)row.module.value='';}};
@@ -40,6 +40,7 @@ export function createOffersPanel({host,status,refresh,request,authorized}){
     for(const x of o.items)card.append(n('p',x.quantity+' × '+x.name+' · R$ '+x.unit_price+(x.module_code?' · '+x.module_code:'')));
     for(const p of o.promotions)card.append(n('p',p.code+' · '+(p.kind==='courtesy'?'Cortesia':'Cupom')+' · '+p.discount_bp/100+'% · '+p.valid_from+' a '+p.valid_until+' · '+p.reason));
     if(!o.revoked){
+     if(customers.length)form(card,'Gerar proposta de contratação',[['Cliente',select('customer_id',customers.map(x=>[x.id,x.legal_name]))],['Quantidade',num('quantity',o.min_quantity,o.max_quantity,o.min_quantity)],['Cupom ou cortesia',select('coupon',o.promotions.map(p=>[p.code,p.code+' · '+p.discount_bp/100+'%']),true)]],'/v1/commercial-offers/'+o.id+'/contract',v=>({customer_id:v.customer_id,quantity:Number(v.quantity),coupon:v.coupon||''}));
      form(card,'Nova promoção',[['Código',input('code','text',40)],['Tipo',select('kind',[['coupon','Cupom'],['courtesy','Cortesia']])],['Desconto (10000 = 100%)',num('discount_bp',1,10000,1000)],['Início',input('valid_from','date')],['Fim',input('valid_until','date')],['Justificativa',input('reason','text',300)]],'/v1/commercial-offers/'+o.id+'/promotions',v=>({code:v.code,kind:v.kind,discount_bp:Number(v.discount_bp),valid_from:v.valid_from,valid_until:v.valid_until,reason:v.reason}));
      form(card,'Revogar oferta',[['Justificativa',input('reason','text',300)]],'/v1/commercial-offers/'+o.id+'/revoke',v=>({reason:v.reason}));
     }host.append(card);

@@ -80,7 +80,7 @@ export function createOpsResourcesPanel({host,status,refresh,request,authorized}
       }catch(err){if(alive(r)&&s===seq)msg.textContent=err.message;}finally{search.disabled=false;}});
      }
     }
-    for(const x of ext.items){const card=n('article',undefined,'business-card');card.append(n('p',x.external_scope+' · '+x.external_ref),n('p',x.revoked_at?'Desvinculado: '+x.revoke_reason:'Referência ativa · '+x.reason));
+    for(const x of ext.items){const card=n('article',undefined,'business-card');card.append(n('p',x.external_scope+' · '+x.external_ref),n('p',x.revoked_at?'Desvinculado: '+x.revoke_reason:'Referência ativa · '+x.reason),n('p',x.verification_method==='api'?'Conferido pela API ao vincular: '+x.verified_at:x.verification_method==='manual'?'Registro manual · sem verificação externa':'Registro anterior · procedência não comprovada'));
      if(!x.revoked_at){
       if(configured){const verify=n('button','Consultar situação no Service Desk','btn light'),info=n('p');verify.type='button';info.setAttribute('role','status');card.append(verify,info);verify.addEventListener('click',async()=>{if(!alive(r)||verify.disabled)return;verify.disabled=true;info.textContent='Consultando...';try{
        const d=await request('/v1/service-desk/ticket?'+query+'&institution='+encodeURIComponent(x.external_scope)+'&ticket='+encodeURIComponent(x.external_ref));if(!alive(r))return;if(d?.read_only!==true||!d.item)throw Error('Resposta inválida.');info.textContent='Chamado '+d.item.number+' · '+states[d.item.status]+' · '+d.item.priority;

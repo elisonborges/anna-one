@@ -1,3 +1,4 @@
+import {checkoutRoute} from './infinitepay.js';
 import {offerRoute} from './offers.js';
 import { neon } from '@neondatabase/serverless';
 import { serviceDeskOrigin,serviceDeskTickets,verifyServiceDeskTicket } from './service-desk.js';
@@ -73,7 +74,7 @@ export default {async fetch(request,env){
  if(origin&&origin!==ORIGIN)return send({error:'Origem não permitida.'},403);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'600'}});
  const path=new URL(request.url).pathname;
- if(path==='/health'&&request.method==='GET')return send({service:'anna-one-business',version:'1.2.0-dev.116',status:'online'});
+ if(path==='/health'&&request.method==='GET')return send({service:'anna-one-business',version:'1.2.0-dev.117',status:'online'});
  try{
   if(!env.DATABASE_URL||!UUID.test(env.INTERNAL_TENANT_ID||''))fail(503,'Serviço cadastral ainda não configurado.');
   const portalDownload=path.match(/^\/v1\/portal\/publications\/([^/]+)\/download$/);
@@ -130,7 +131,8 @@ export default {async fetch(request,env){
   }
   const crmDate=v=>{if(v===null||v===undefined||v==='')return null;if(typeof v!=='string'||! /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v)||v.slice(0,4)==='0000'||Number.isNaN(Date.parse(v+'T00:00:00Z'))||new Date(v+'T00:00:00Z').toISOString().slice(0,10)!==v)fail(400,'Data inválida.');return v;};
   const crmValue=v=>{if(v===null||v===undefined||v==='')return null;if(typeof v!=='string'||! /^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(v))fail(400,'Valor estimado inválido.');return v;};
-  if(path.startsWith('/v1/commercial-offers'))return await offerRoute({path,request,env,sql,tenant,user,execute,body,fail,send,masterLicenseModules});
+  if(path.startsWith('/v1/infinitepay-checkouts'))return await checkoutRoute({path,request,env,sql,tenant,user,execute,body,fail,send});
+   if(path.startsWith('/v1/commercial-offers'))return await offerRoute({path,request,env,sql,tenant,user,execute,body,fail,send,masterLicenseModules});
    if(path==='/v1/marketing'&&request.method==='GET'){
    const company=new URL(request.url).searchParams.get('company');if(company&&!UUID.test(company))fail(400,'Empresa inválida.');
    const r=await execute(sql,tenant,user,`WITH companies AS (SELECT c.party_id AS id,p.legal_name AS name FROM business.companies c JOIN core.parties p ON p.tenant_id=c.tenant_id AND p.id=c.party_id WHERE c.tenant_id=$1::uuid AND p.status='active' AND business.hr_admin(c.tenant_id)), campaigns AS (SELECT c.id,c.company_id,c.code,c.name,c.objective,c.start_on::text,c.end_on::text,c.budget::text,COALESCE(e.status,'draft') AS status,COALESCE(e.revision,0) AS revision FROM business.marketing_campaigns c LEFT JOIN LATERAL(SELECT status,revision FROM business.marketing_campaign_events e WHERE e.tenant_id=c.tenant_id AND e.campaign_id=c.id ORDER BY revision DESC LIMIT 1)e ON true WHERE c.tenant_id=$1::uuid AND c.company_id=$2::uuid ORDER BY c.created_at DESC LIMIT 200),

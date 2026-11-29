@@ -45,6 +45,15 @@ export function createOffersPanel({host,status,refresh,request,authorized}){
      form(card,'Revogar oferta',[['Justificativa',input('reason','text',300)]],'/v1/commercial-offers/'+o.id+'/revoke',v=>({reason:v.reason}));
     }host.append(card);
    }
+   const checkout=n('section',undefined,'business-card');checkout.append(n('h3','Checkout InfinitePay'),n('p','Pedidos convertidos. Link não confirma pagamento.'));host.append(checkout);
+   const pay=await request('/v1/infinitepay-checkouts');if(!alive(r))return;
+   if(!pay.configured)checkout.append(n('p','Integração aguardando configuração segura no servidor.'));
+   for(const order of pay.items||[]){const card=n('article',undefined,'corporate-box');card.append(n('p','Pedido '+order.code+' · '+order.title+' · R$ '+order.total));
+    if(order.checkout_url){const link=n('a','Abrir link InfinitePay');try{const u=new URL(order.checkout_url);if(u.protocol==='https:'&&u.hostname==='checkout.infinitepay.com.br'&&!u.username&&!u.password&&!u.port){link.href=u.href;link.target='_blank';link.rel='noopener noreferrer';card.append(link);}}catch{}card.append(n('p','Expira em '+order.expires_at));}
+    else if(order.checkout_id)card.append(n('p','Tentativa reservada; requer conferência. Não repetir.'));
+    else form(card,'Gerar link de pagamento',[],'/v1/infinitepay-checkouts/'+order.id,()=>({}));
+    checkout.append(card);
+   }
    host.hidden=false;status.textContent='Até 200 ofertas e tabelas, 1.000 preços e 100 promoções por oferta.';
   }catch(e){if(alive(r)){host.replaceChildren();host.hidden=true;status.textContent=e.message;}}finally{if(alive(r))refresh.disabled=false;}
  }

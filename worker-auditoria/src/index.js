@@ -148,6 +148,30 @@ export default {
         return json({ connected: rows[0]?.ok === 1 }, rows[0]?.ok === 1 ? 200 : 503, cors);
       } catch { return json({ connected: false, error: "Banco indisponível" }, 503, cors); }
     }
+    // AnnA Display: entitlement scoped to each institution, never inferred from aggregated modules or Master status.
+    if(url.pathname==="/v1/display/context"&&request.method==="GET"){
+      let identity;
+      try{identity=await verifyBearer(request,env)}catch{return json({error:"Autenticação necessária"},401,cors)}
+      if(!env.DATABASE_URL)return json({error:"Banco indisponível"},503,cors);
+      try{
+        const sql=neon(env.DATABASE_URL);
+        const rows=await sql`SELECT i.id,i.name,i.parent_institution_id,mb.role,
+          EXISTS(SELECT 1 FROM public.institution_modules im
+          JOIN public.modules mo ON mo.id=im.module_id
+          JOIN public.user_module_permissions up ON up.module_id=mo.id AND up.institution_id=i.id AND up.user_id=mb.user_id
+          WHERE im.institution_id=i.id AND im.enabled=true AND mo.code='anna-display'
+          AND mo.status='available' AND up.enabled=true
+          AND (i.parent_institution_id IS NULL OR EXISTS(
+            SELECT 1 FROM public.institutions parent JOIN public.institution_modules pim ON pim.institution_id=parent.id AND pim.module_id=mo.id
+            WHERE parent.id=i.parent_institution_id AND parent.status='active' AND pim.enabled=true
+          ))) AS display_enabled
+          FROM public.memberships mb JOIN public.institutions i ON i.id=mb.institution_id
+          WHERE mb.user_id=${identity.userId}::uuid AND mb.active=true AND i.status='active'
+          ORDER BY i.name LIMIT 100`;
+        const m=await sql`SELECT EXISTS(SELECT 1 FROM public.platform_admins WHERE user_id=${identity.userId}::uuid) AS ok`;
+        return json({authenticated:true,master:m[0]?.ok===true,institutions:rows,scope:"display-context-v1"},200,cors);
+      }catch(e){console.error("display context",e?.code||"db_error");return json({error:"Consulta indisponível"},503,cors)}
+    }
     // Administração de módulos por login: Master ou administrador da própria instituição.
     if(url.pathname==="/v1/admin/user-modules"&&["GET","PUT"].includes(request.method)){
       let identity;

@@ -22,6 +22,23 @@ Deno.serve(async(req:Request)=>{
  if(!sb||!serviceKey)return reply({error:"integration_storage_not_configured"},503);
  const api=(table:string)=>sb+"/rest/v1/"+table;
  const svcHeaders={apikey:serviceKey,Authorization:"Bearer "+serviceKey,"content-type":"application/json"};
+ const mode=new URL(req.url).searchParams.get("mode");
+ if(mode==="diagnostic"){
+  if(req.method!=="GET")return reply({error:"method_denied"},405);
+  const checks:Record<string,{status:string,detail:string}>={authorization:{status:"ok",detail:"Master confirmado pelo Worker"},agenda_neon:{status:"pending",detail:"Nao verificado"},connect_storage:{status:"pending",detail:"Nao verificado"},core_institutions:{status:"pending",detail:"Nao verificado"}};
+  const probes=await Promise.allSettled([
+   (async()=>{const sqlProbe=postgres(connection,{max:1,connect_timeout:5,idle_timeout:2,ssl:"require"});try{await sqlProbe`select 1 as ok`;return true}finally{await sqlProbe.end({timeout:2}).catch(()=>{})}})(),
+   (async()=>{const r=await fetch(api("connect_institution_links")+"?select=id&limit=1",{headers:svcHeaders,signal:AbortSignal.timeout(9000),cache:"no-store"});return r.ok})(),
+   (async()=>{const r=await fetch(WORKER+"/v1/admin/institutions",{headers:{Authorization:auth,Origin:ORIGIN},signal:AbortSignal.timeout(9000),cache:"no-store"});if(!r.ok)return false;const j=await r.json();return Array.isArray(j?.items)})()
+  ]);
+  for(const [i,key] of ["agenda_neon","connect_storage","core_institutions"].entries()){
+   const result=probes[i];const ok=result.status==="fulfilled"&&result.value===true;
+   checks[key]={status:ok?"ok":"unavailable",detail:ok?"Consulta de leitura bem-sucedida":"Consulta nao concluida ou indisponivel"};
+  }
+  const healthy=Object.values(checks).every(v=>v.status==="ok");
+  return reply({schema_version:"1.1",generated_at:new Date().toISOString(),overall:healthy?"ready":"degraded",checks,read_only:true,session_required:true},healthy?200:503);
+ }
+ if(mode!==null)return reply({error:"invalid_mode"},400);
  const sql=postgres(connection,{max:1,connect_timeout:5,idle_timeout:3,ssl:"require"});
  try{
   const coreResponse=await fetch(WORKER+"/v1/admin/institutions",{headers:{Authorization:auth,Origin:ORIGIN},signal:AbortSignal.timeout(8000),cache:"no-store"});

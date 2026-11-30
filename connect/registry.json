@@ -1,0 +1,361 @@
+{
+  "schema_version": "1.0",
+  "catalog_version": "0.4.0",
+  "updated_on": "2026-11-30",
+  "scope": "Metadados de arquitetura sem segredos; nao equivale a disponibilidade",
+  "evidence_legend": {
+    "verified": "Estrutura ou codigo verificado por conector",
+    "historical": "Registrado no historico; aguardando revalidacao",
+    "planned": "Previsto, sem integracao comprovada"
+  },
+  "systems": [
+    {
+      "id": "hub",
+      "name": "AnnA Hub",
+      "kind": "application",
+      "state": "verified",
+      "environment": "web",
+      "notes": "Portal de entrada; sessao Neon Auth e autorizacao Cloudflare Worker no codigo"
+    },
+    {
+      "id": "connect",
+      "name": "AnnA One Connect",
+      "kind": "application",
+      "state": "verified",
+      "environment": "web",
+      "notes": "Catalogo e painel de autorizacao; sem API propria"
+    },
+    {
+      "id": "neon-core",
+      "name": "Neon AnnA One",
+      "kind": "database",
+      "state": "verified",
+      "environment": "cloud",
+      "notes": "PostgreSQL, instituicoes, memberships, modulos e auth"
+    },
+    {
+      "id": "neon-agenda",
+      "name": "Neon Agenda",
+      "kind": "database",
+      "state": "verified",
+      "environment": "cloud",
+      "notes": "PostgreSQL e Neon Auth, unidades e vinculos"
+    },
+    {
+      "id": "neon-desk",
+      "name": "Neon Service Desk",
+      "kind": "database",
+      "state": "verified",
+      "environment": "cloud",
+      "notes": "PostgreSQL de desenvolvimento e esquema service_desk"
+    },
+    {
+      "id": "sb-health",
+      "name": "Supabase Health Monitor",
+      "kind": "database",
+      "state": "verified",
+      "environment": "cloud",
+      "notes": "Metricas, historico e Edge Functions"
+    },
+    {
+      "id": "sb-projects",
+      "name": "Supabase Projetos Escolares",
+      "kind": "database",
+      "state": "verified",
+      "environment": "cloud",
+      "notes": "Entregas, Auth, Storage e Edge Functions"
+    },
+    {
+      "id": "d1",
+      "name": "Cloudflare D1 Atendimento",
+      "kind": "database",
+      "state": "historical",
+      "environment": "cloud",
+      "notes": "Banco relatorio historico; nao inspecionado diretamente"
+    },
+    {
+      "id": "workers",
+      "name": "Cloudflare Workers",
+      "kind": "service",
+      "state": "verified",
+      "environment": "cloud",
+      "notes": "API de autorizacao referenciada no codigo do Hub; demais Workers dependem de validacao"
+    },
+    {
+      "id": "resend",
+      "name": "Resend",
+      "kind": "service",
+      "state": "verified",
+      "environment": "cloud",
+      "notes": "Envios e notificacoes implementados; entrega final nao aferida"
+    },
+    {
+      "id": "github",
+      "name": "GitHub Pages e Actions",
+      "kind": "service",
+      "state": "verified",
+      "environment": "cloud",
+      "notes": "Hospedagem e agendamentos; repositorios inspecionados"
+    },
+    {
+      "id": "gmail",
+      "name": "Gmail Atendimento",
+      "kind": "service",
+      "state": "historical",
+      "environment": "cloud",
+      "notes": "Destino de encaminhamento informado no historico"
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini",
+      "kind": "ai",
+      "state": "historical",
+      "environment": "cloud",
+      "notes": "API utilizada pela assistente AnnA Virtual"
+    },
+    {
+      "id": "groq",
+      "name": "Groq",
+      "kind": "ai",
+      "state": "historical",
+      "environment": "cloud",
+      "notes": "IA da Revisora"
+    },
+    {
+      "id": "agenda",
+      "name": "AnnA Agenda Educacional",
+      "kind": "application",
+      "state": "verified",
+      "environment": "web",
+      "notes": "Estrutura Neon e fluxo pedagógico"
+    },
+    {
+      "id": "projects",
+      "name": "Projetos Escolares",
+      "kind": "application",
+      "state": "verified",
+      "environment": "web",
+      "notes": "Portal de entregas e biblioteca digital"
+    },
+    {
+      "id": "health",
+      "name": "AnnA Health Monitor",
+      "kind": "application",
+      "state": "verified",
+      "environment": "cloud",
+      "notes": "Historico e alertas; nao substituir por Connect"
+    },
+    {
+      "id": "desk",
+      "name": "AnnA Service Desk",
+      "kind": "application",
+      "state": "verified",
+      "environment": "web",
+      "notes": "Desenvolvimento inicial; banco e repositorio"
+    },
+    {
+      "id": "lab",
+      "name": "AnnA LabManager / Agent",
+      "kind": "local",
+      "state": "historical",
+      "environment": "lan",
+      "notes": "Comunicacao local documentada; preservar autonomia"
+    },
+    {
+      "id": "labpc",
+      "name": "Central LabPC",
+      "kind": "local",
+      "state": "verified",
+      "environment": "offline",
+      "notes": "Portal e recursos offline opcionais"
+    },
+    {
+      "id": "virtual",
+      "name": "AnnA Virtual",
+      "kind": "ai",
+      "state": "historical",
+      "environment": "mixed",
+      "notes": "Python, voz, Gemini e experiencia Cloudflare"
+    },
+    {
+      "id": "revisora",
+      "name": "AnnA Revisora IA",
+      "kind": "ai",
+      "state": "historical",
+      "environment": "cloud",
+      "notes": "Fluxo Groq/Workers em estudo"
+    },
+    {
+      "id": "atendimento",
+      "name": "AnnA One Atendimento",
+      "kind": "application",
+      "state": "historical",
+      "environment": "cloud",
+      "notes": "Worker e D1 para recebimento e deduplicacao de emails"
+    }
+  ],
+  "connections": [
+    {
+      "id": "c01",
+      "from": "hub",
+      "to": "neon-core",
+      "type": "identity_data",
+      "state": "verified",
+      "evidence": "Estruturas de autenticação e vinculos confirmadas; fluxo completo nao auditado",
+      "verified_operation": false
+    },
+    {
+      "id": "c02",
+      "from": "hub",
+      "to": "workers",
+      "type": "authorization",
+      "state": "verified",
+      "evidence": "Codigo do Hub chama /v1/admin/authorize e /v1/institution/me",
+      "verified_operation": false
+    },
+    {
+      "id": "c03",
+      "from": "agenda",
+      "to": "neon-agenda",
+      "type": "database",
+      "state": "verified",
+      "evidence": "Esquema institucional e auth no Neon",
+      "verified_operation": false
+    },
+    {
+      "id": "c04",
+      "from": "desk",
+      "to": "neon-desk",
+      "type": "database",
+      "state": "verified",
+      "evidence": "Tabelas do schema service_desk no Neon; API ainda nao verificada",
+      "verified_operation": false
+    },
+    {
+      "id": "c05",
+      "from": "projects",
+      "to": "sb-projects",
+      "type": "database_storage",
+      "state": "verified",
+      "evidence": "Tabelas, dados e Edge Functions ativos",
+      "verified_operation": false
+    },
+    {
+      "id": "c06",
+      "from": "health",
+      "to": "sb-health",
+      "type": "monitoring",
+      "state": "verified",
+      "evidence": "Historico armazenado e funcoes ativas",
+      "verified_operation": false
+    },
+    {
+      "id": "c07",
+      "from": "projects",
+      "to": "resend",
+      "type": "email",
+      "state": "verified",
+      "evidence": "Registros sent com IDs de provedor e funcao com chamada API",
+      "verified_operation": false
+    },
+    {
+      "id": "c08",
+      "from": "health",
+      "to": "resend",
+      "type": "email",
+      "state": "verified",
+      "evidence": "Notificacoes accepted e Edge Function com chamada API",
+      "verified_operation": false
+    },
+    {
+      "id": "c09",
+      "from": "github",
+      "to": "health",
+      "type": "scheduled_checks",
+      "state": "verified",
+      "evidence": "Workflow GitHub Actions de monitoramento e metricas",
+      "verified_operation": false
+    },
+    {
+      "id": "c10",
+      "from": "atendimento",
+      "to": "d1",
+      "type": "email_state",
+      "state": "historical",
+      "evidence": "Historico relata worker com tabela emails_processados",
+      "verified_operation": false
+    },
+    {
+      "id": "c11",
+      "from": "resend",
+      "to": "atendimento",
+      "type": "email_inbound",
+      "state": "historical",
+      "evidence": "Historico relata webhook email.received",
+      "verified_operation": false
+    },
+    {
+      "id": "c12",
+      "from": "atendimento",
+      "to": "gmail",
+      "type": "email_forward",
+      "state": "historical",
+      "evidence": "Historico relata encaminhamento para Gmail",
+      "verified_operation": false
+    },
+    {
+      "id": "c13",
+      "from": "virtual",
+      "to": "gemini",
+      "type": "ai_inference",
+      "state": "historical",
+      "evidence": "Dossie da AnnA Virtual e testes anteriores",
+      "verified_operation": false
+    },
+    {
+      "id": "c14",
+      "from": "revisora",
+      "to": "groq",
+      "type": "ai_inference",
+      "state": "historical",
+      "evidence": "Testes e registros da Revisora IA",
+      "verified_operation": false
+    },
+    {
+      "id": "c15",
+      "from": "lab",
+      "to": "desk",
+      "type": "incidents",
+      "state": "planned",
+      "evidence": "Integração de inventario e incidentes prevista",
+      "verified_operation": false
+    },
+    {
+      "id": "c16",
+      "from": "connect",
+      "to": "agenda",
+      "type": "federation",
+      "state": "planned",
+      "evidence": "Nao implementado; exige correspondencia institucional",
+      "verified_operation": false
+    },
+    {
+      "id": "c17",
+      "from": "connect",
+      "to": "labpc",
+      "type": "optional_sync",
+      "state": "planned",
+      "evidence": "Offline deve continuar funcionando independentemente",
+      "verified_operation": false
+    },
+    {
+      "id": "c18",
+      "from": "connect",
+      "to": "virtual",
+      "type": "authorized_tools",
+      "state": "planned",
+      "evidence": "Consultas da IA dependem de autorização por ação",
+      "verified_operation": false
+    }
+  ]
+}

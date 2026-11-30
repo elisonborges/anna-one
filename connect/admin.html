@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0c2646"><title>Connect | Administração v0.4</title>
+<meta name="theme-color" content="#0c2646"><title>Connect | Administração v0.5</title>
 <link rel="icon" href="../assets/anna-symbol.svg" type="image/svg+xml">
 <style>
 :root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#1a324a;background:#f3f7fd}*{box-sizing:border-box}
@@ -14,7 +14,7 @@ main{max-width:1050px;margin:auto;padding:22px 20px 60px}.panel{background:#fff;
 button,.button{border:0;border-radius:9px;padding:11px 16px;background:#145c9a;color:#fff;font-weight:700;font:inherit;cursor:pointer;display:inline-block;text-decoration:none}.button.alt{background:#e6eff8;color:#16476c}button:focus-visible,a:focus-visible{outline:3px solid #ffc658;outline-offset:2px}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.muted{color:#586e85;font-size:13px;line-height:1.6}#private{display:none}#private[aria-hidden="false"]{display:block}#retry{display:none}
 footer{font-size:12px;color:#697d8d;margin-top:24px} @media(max-width:680px){.cards{grid-template-columns:1fr}}
 </style></head>
-<body><header><nav><span>AnnA One · Connect</span><a href="./">← Catálogo</a></nav><h1>Administração do Connect</h1><p>V0.4 · acesso administrativo associado à autenticação AnnA One</p></header>
+<body><header><nav><span>AnnA One · Connect</span><a href="./">← Catálogo</a></nav><h1>Administração do Connect</h1><p>V0.5 · acesso administrativo associado à autenticação AnnA One</p></header>
 <main>
 <section class="panel" id="gate" role="status" aria-live="polite"><div><strong id="status">Validando autenticação e permissão Master…</strong><p id="detail">Esta área não utiliza senhas ou permissões próprias.</p><div class="row"><a id="login" class="button alt" style="display:none" href="../app/login-neon.html">Entrar no AnnA One</a><button id="retry" type="button">Verificar novamente</button></div></div></section>
 <div id="private" aria-hidden="true">
@@ -25,21 +25,31 @@ footer{font-size:12px;color:#697d8d;margin-top:24px} @media(max-width:680px){.ca
 <article class="card"><strong>Unidades e ambientes locais</strong><p>LabManager, Agent, Service Desk e sistemas offline, preservando cada aplicação.</p><span class="pill">Planejado</span></article>
 </div></section>
 <section class="panel"><h2>Estado desta entrega</h2><p class="muted">Autenticação compartilhada e autorização Master por endpoint existente: implementadas nesta página. Catálogo técnico: disponível em página pública. Configuração, sincronização, monitoramento em tempo real e acesso a bancos: não implementados.</p><a class="button alt" href="./">Ver catálogo</a></section>
-<section class="panel" id="registry-section"><div class="row" style="justify-content:space-between"><div><h2>Registro de integrações — v0.4</h2><p class="muted">Inventário versionado no GitHub, consultado em tempo de execução. Evidência técnica não significa disponibilidade em tempo real.</p></div><button id="refresh-registry" type="button">Atualizar inventário</button></div>
+<section class="panel" id="live-integration"><h2>Integração operacional — AnnA One ↔ Agenda</h2>
+<p class="muted">Consulta autorizada aos cadastros institucionais dos dois sistemas. Vínculos são explícitos e não alteram os registros originais. Os dados só aparecem após autenticação Master e consulta à API.</p>
+<div class="row"><button id="check-live" type="button">Consultar bancos agora</button><span id="live-status" class="muted" role="status" aria-live="polite">Aguardando consulta.</span></div>
+<div id="live-data" hidden>
+<div id="live-summary" class="cards" style="margin:15px 0"></div>
+<div class="panel" style="background:#f7fafd"><h2>Criar correspondência institucional</h2><p class="muted">Associe somente instituições que você confirmou serem equivalentes. Não há sincronização nem alteração de cadastros nesta etapa.</p>
+<form id="link-form"><div class="row"><label>Instituição AnnA One <select id="core-id" required style="padding:10px;border:1px solid #cbd8e5;border-radius:8px;max-width:300px;width:100%"></select></label><label>Instituição Agenda <select id="agenda-id" required style="padding:10px;border:1px solid #cbd8e5;border-radius:8px;max-width:300px;width:100%"></select></label></div>
+<div class="row" style="margin-top:12px"><button id="save-link" type="submit">Registrar correspondência</button><span id="link-message" class="muted" role="status" aria-live="polite"></span></div></form></div>
+<h2>Correspondências registradas</h2><div id="links-list" class="muted"></div>
+</div></section>
+<section class="panel" id="registry-section"><div class="row" style="justify-content:space-between"><div><h2>Registro de integrações — v0.5</h2><p class="muted">Inventário versionado no GitHub, consultado em tempo de execução. Evidência técnica não significa disponibilidade em tempo real.</p></div><button id="refresh-registry" type="button">Atualizar inventário</button></div>
 <div class="row" style="margin:12px 0"><label>Filtrar situação <select id="registry-status" style="padding:9px;border:1px solid #cad8e9;border-radius:8px"><option value="">Todas</option><option value="verified">Verificado</option><option value="historical">Histórico</option><option value="planned">Planejado</option></select></label>
 <label>Pesquisar <input id="registry-search" type="search" placeholder="Serviço, vínculo ou evidência" style="padding:9px;border:1px solid #cad8e9;border-radius:8px;max-width:235px"></label></div>
 <p id="registry-message" class="muted" role="status" aria-live="polite">Aguardando autorização Master.</p>
 <div id="registry-summary" class="cards" style="margin-bottom:15px"></div><div id="registry-rows" style="display:grid;gap:10px"></div>
 <p class="muted">Os registros são somente leitura nesta versão. Inclusões e correções são versionadas em <code>connect/registry.json</code>. A edição persistente no painel depende de uma API autenticada própria, ainda não implantada.</p></section>
 </div>
-<footer>AnnA One Connect v0.4 · nenhuma credencial é armazenada por esta página · acesso negado por padrão quando a autorização não responde.</footer>
+<footer>AnnA One Connect v0.5 · nenhuma credencial é armazenada por esta página · acesso negado por padrão quando a autorização não responde.</footer>
 </main>
 <script type="module">
 const authUrl='https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth';
 const authorizeUrl='https://anna-one-auditoria.elisonborg.workers.dev/v1/admin/authorize';
 const status=document.getElementById('status'),detail=document.getElementById('detail'),gate=document.getElementById('gate'),privatePanel=document.getElementById('private'),retry=document.getElementById('retry'),login=document.getElementById('login');
-let authClient=null;
-function showBlocked(title,why,showLogin=false){privatePanel.setAttribute('aria-hidden','true');status.textContent=title;detail.textContent=why;retry.style.display='inline-block';login.style.display=showLogin?'inline-block':'none'}
+let authClient=null;let currentJwt=null;
+function showBlocked(title,why,showLogin=false){currentJwt=null;privatePanel.setAttribute('aria-hidden','true');status.textContent=title;detail.textContent=why;retry.style.display='inline-block';login.style.display=showLogin?'inline-block':'none'}
 async function authorize(){
  privatePanel.setAttribute('aria-hidden','true');retry.style.display='none';login.style.display='none';
  status.textContent='Validando autenticação e permissão Master…';detail.textContent='Consulta ao Neon Auth e à API de autorização do AnnA One.';
@@ -60,7 +70,7 @@ async function authorize(){
   const data=await response.json();
   if(data?.admin_authorized!==true){showBlocked('Acesso restrito','Esta versão administrativa é reservada a perfis Master autorizados.');return}
   status.textContent='Acesso Master autorizado';detail.textContent='Autenticação e autorização confirmadas pelo serviço do AnnA One.';
-  retry.style.display='none';privatePanel.setAttribute('aria-hidden','false');await loadRegistry();
+  currentJwt=jwt;retry.style.display='none';privatePanel.setAttribute('aria-hidden','false');await loadRegistry();
  }catch{showBlocked('Não foi possível validar o acesso','Falha de rede, sessão ou autorização. O painel permanece bloqueado.',true)}
 }
 retry.addEventListener('click',authorize);
@@ -93,6 +103,54 @@ function renderRegistry(){
 document.getElementById('refresh-registry').addEventListener('click',loadRegistry);
 document.getElementById('registry-status').addEventListener('change',renderRegistry);
 document.getElementById('registry-search').addEventListener('input',renderRegistry);
+
+
+const liveUrl='https://tnvghprwltbziivlxeod.supabase.co/functions/v1/anna-connect-institutions';
+let live=null;
+function makeSelect(id,items){
+ const el=document.getElementById(id);el.replaceChildren();
+ const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent=items.length?'Selecione uma instituição':'Nenhuma instituição cadastrada';el.append(placeholder);
+ for(const item of items){const o=document.createElement('option');o.value=item.id;o.textContent=item.name;el.append(o)}
+}
+function renderLive(data){
+ live=data;const sum=document.getElementById('live-summary');sum.replaceChildren();
+ for(const [label,value] of [['Instituições AnnA One',data.core_institutions.length],['Instituições Agenda',data.agenda_institutions.length],['Unidades na Agenda',data.agenda_units_count]]){
+  const c=document.createElement('div');c.className='card';const n=document.createElement('strong');n.style.fontSize='26px';n.textContent=String(value);const p=document.createElement('p');p.textContent=label;c.append(n,p);sum.append(c);
+ }
+ makeSelect('core-id',data.core_institutions);makeSelect('agenda-id',data.agenda_institutions);
+ document.getElementById('save-link').disabled=!data.core_institutions.length||!data.agenda_institutions.length;
+ const list=document.getElementById('links-list');list.replaceChildren();
+ if(!data.links.length){list.textContent='Nenhuma correspondência registrada.'}
+ else for(const item of data.links){const a=data.core_institutions.find(x=>x.id===item.core_institution_id),b=data.agenda_institutions.find(x=>x.id===item.agenda_institution_id);const p=document.createElement('p');p.textContent=(a?.name||'Instituição indisponível')+' ↔ '+(b?.name||'Instituição indisponível');list.append(p)}
+ document.getElementById('live-data').hidden=false;
+}
+async function checkLive(){
+ const st=document.getElementById('live-status'),btn=document.getElementById('check-live');
+ if(!currentJwt||privatePanel.getAttribute('aria-hidden')!=='false')return;
+ st.textContent='Consultando…';btn.disabled=true;
+ try{
+  const response=await fetch(liveUrl,{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(16000)});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'http_'+response.status);
+  if(!Array.isArray(data.core_institutions)||!Array.isArray(data.agenda_institutions)||!Array.isArray(data.links))throw Error('resposta_invalida');
+  renderLive(data);st.textContent='Consulta realizada: '+new Date().toLocaleString('pt-BR')+'.';
+ }catch(e){live=null;document.getElementById('live-data').hidden=true;st.textContent='Consulta indisponível ('+(e?.message||'erro')+'). Nenhum cadastro foi alterado.'}
+ finally{btn.disabled=false}
+}
+document.getElementById('check-live').addEventListener('click',checkLive);
+document.getElementById('link-form').addEventListener('submit',async event=>{
+ event.preventDefault();if(!live||!currentJwt)return;
+ const a=document.getElementById('core-id').value,b=document.getElementById('agenda-id').value,msg=document.getElementById('link-message'),button=document.getElementById('save-link');
+ if(!a||!b)return;
+ if(!window.confirm('Confirmar que as duas instituições representam a mesma entidade? Esta ação registra somente a correspondência.'))return;
+ button.disabled=true;msg.textContent='Registrando correspondência…';
+ try{
+  const result=await fetch(liveUrl,{method:'POST',headers:{Authorization:'Bearer '+currentJwt,'Content-Type':'application/json'},body:JSON.stringify({action:'link',core_institution_id:a,agenda_institution_id:b}),signal:AbortSignal.timeout(16000)});
+  const data=await result.json().catch(()=>({}));if(!result.ok)throw Error(data.error||'http_'+result.status);
+  msg.textContent='Correspondência registrada com sucesso.';await checkLive();
+ }catch(e){msg.textContent='Não foi possível registrar: '+(e?.message||'erro')+'.'}
+ finally{button.disabled=false}
+});
 
 authorize();
 </script></body></html>

@@ -17,9 +17,7 @@ Deno.serve(async(req:Request)=>{
   if((await check.json())?.admin_authorized!==true)return reply({error:"forbidden"},403);
  }catch{return reply({error:"authorization_unavailable"},503)}
  const connection=Deno.env.get("AGENDA_NEON_DATABASE_URL");
- if(!connection)return reply({error:"agenda_connection_not_configured"},503);
  const sb=Deno.env.get("SUPABASE_URL"),serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
- if(!sb||!serviceKey)return reply({error:"integration_storage_not_configured"},503);
  const api=(table:string)=>sb+"/rest/v1/"+table;
  const svcHeaders={apikey:serviceKey,Authorization:"Bearer "+serviceKey,"content-type":"application/json"};
  const mode=new URL(req.url).searchParams.get("mode");
@@ -27,8 +25,8 @@ Deno.serve(async(req:Request)=>{
   if(req.method!=="GET")return reply({error:"method_denied"},405);
   const checks:Record<string,{status:string,detail:string}>={authorization:{status:"ok",detail:"Master confirmado pelo Worker"},agenda_neon:{status:"pending",detail:"Nao verificado"},connect_storage:{status:"pending",detail:"Nao verificado"},core_institutions:{status:"pending",detail:"Nao verificado"}};
   const probes=await Promise.allSettled([
-   (async()=>{const sqlProbe=postgres(connection,{max:1,connect_timeout:5,idle_timeout:2,ssl:"require"});try{await sqlProbe`select 1 as ok`;return true}finally{await sqlProbe.end({timeout:2}).catch(()=>{})}})(),
-   (async()=>{const r=await fetch(api("connect_institution_links")+"?select=id&limit=1",{headers:svcHeaders,signal:AbortSignal.timeout(9000),cache:"no-store"});return r.ok})(),
+   (async()=>{if(!connection)return false;const sqlProbe=postgres(connection,{max:1,connect_timeout:5,idle_timeout:2,ssl:"require"});try{await sqlProbe`select 1 as ok`;return true}finally{await sqlProbe.end({timeout:2}).catch(()=>{})}})(),
+   (async()=>{if(!sb||!serviceKey)return false;const r=await fetch(api("connect_institution_links")+"?select=id&limit=1",{headers:svcHeaders,signal:AbortSignal.timeout(9000),cache:"no-store"});return r.ok})(),
    (async()=>{const r=await fetch(WORKER+"/v1/admin/institutions",{headers:{Authorization:auth,Origin:ORIGIN},signal:AbortSignal.timeout(9000),cache:"no-store"});if(!r.ok)return false;const j=await r.json();return Array.isArray(j?.items)})()
   ]);
   for(const [i,key] of ["agenda_neon","connect_storage","core_institutions"].entries()){
@@ -39,6 +37,8 @@ Deno.serve(async(req:Request)=>{
   return reply({schema_version:"1.1",generated_at:new Date().toISOString(),overall:healthy?"ready":"degraded",checks,read_only:true,session_required:true},healthy?200:503);
  }
  if(mode!==null)return reply({error:"invalid_mode"},400);
+ if(!connection)return reply({error:"agenda_connection_not_configured"},503);
+ if(!sb||!serviceKey)return reply({error:"integration_storage_not_configured"},503);
  const sql=postgres(connection,{max:1,connect_timeout:5,idle_timeout:3,ssl:"require"});
  try{
   const coreResponse=await fetch(WORKER+"/v1/admin/institutions",{headers:{Authorization:auth,Origin:ORIGIN},signal:AbortSignal.timeout(8000),cache:"no-store"});

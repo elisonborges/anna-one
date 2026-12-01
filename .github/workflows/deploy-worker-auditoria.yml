@@ -1,6 +1,9 @@
 name: Publicar Worker AnnA One
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy-worker-auditoria.yml']
 permissions:
   contents: read
 jobs:
@@ -19,6 +22,11 @@ jobs:
         working-directory: worker-auditoria
         run: |
           npm install --no-save --no-package-lock @neondatabase/serverless
+      - name: Validar código e autenticação antes do deploy
+        working-directory: worker-auditoria
+        run: |
+          npm run check
+          npm test
       - name: Publicar Worker no Cloudflare
         working-directory: worker-auditoria
         env:
@@ -40,3 +48,13 @@ jobs:
           export CLOUDFLARE_API_TOKEN="$CLEAN_TOKEN"
           export CLOUDFLARE_ACCOUNT_ID="$CLEAN_ACCOUNT"
           npx --yes wrangler@4 deploy
+
+      - name: Verificar rotas públicas e proteção da Agenda
+        run: |
+          set -euo pipefail
+          BASE='https://anna-one-auditoria.elisonborg.workers.dev'
+          curl --fail --silent --show-error --retry 3 "$BASE/health" >/dev/null
+          for route in access study-guides/pending-tasks study-guides/institutional-report study-guides/print-jobs; do
+            status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -H 'Origin: https://agenda.annaone.com.br' "$BASE/v1/agenda/$route")
+            test "$status" = 401 || { echo "Rota $route: HTTP $status (esperado 401)"; exit 1; }
+          done

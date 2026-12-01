@@ -1,6 +1,6 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0e2e52"><meta name="description" content="Painel de integrações AnnA One Connect.">
-<title>AnnA One Connect | Administração v0.9</title><link rel="icon" href="../assets/anna-symbol.svg" type="image/svg+xml">
+<title>AnnA One Connect | Administração v1.0</title><link rel="icon" href="../assets/anna-symbol.svg" type="image/svg+xml">
 <style>:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f5f7fb;color:#182d46}
 *{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}
 a{color:inherit}.topbar{background:#0e2e52;color:#fff;padding:13px max(20px,calc((100vw - 1080px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
@@ -40,7 +40,7 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-siz
 @media(max-width:830px){.shell{grid-template-columns:1fr}.side{position:static;display:flex;overflow:auto;gap:5px}.side button{white-space:nowrap;width:auto;flex:1;justify-content:center}.side button[aria-selected="true"]{box-shadow:inset 0 -3px #1675be}}
 @media(max-width:570px){.hero{padding-top:20px}.panel{padding:16px}.quickgrid,.cards{grid-template-columns:1fr}.side button{font-size:12px;min-height:42px;padding:9px}.toplinks{gap:10px}.row>button{flex-shrink:0}#run-diagnostics,#check-live{width:100%}.formarea button{width:100%}}</style></head><body>
 <header class="topbar"><a class="brand" href="../"><img src="../assets/anna-symbol.svg" alt=""><span>AnnA One<small>CONNECT · INTEGRAÇÕES</small></span></a><div class="toplinks"><a href="./">Ver catálogo</a><a href="../app/">Voltar ao Hub</a></div></header>
-<div class="hero"><div class="eyebrow">Painel administrativo · v0.9</div><h1>Integrações do ecossistema</h1><p>Verifique as conexões, consulte instituições e explore os serviços em um só lugar.</p></div>
+<div class="hero"><div class="eyebrow">Painel administrativo · v1.0</div><h1>Integrações do ecossistema</h1><p>Verifique as conexões, consulte instituições e explore os serviços em um só lugar.</p></div>
 <main>
 <section class="panel" id="gate" role="status" aria-live="polite"><div><strong id="status">Verificando acesso ao AnnA One…</strong><p id="detail">Você precisa de uma conta Master autorizada para usar este painel.</p><div class="row"><a id="login" class="button alt" style="display:none" href="../app/login-neon.html">Entrar no AnnA One</a><button id="retry" type="button">Tentar novamente</button></div></div></section>
 <div id="private" aria-hidden="true">
@@ -50,6 +50,7 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-siz
 <button type="button" role="tab" data-view="overview" aria-selected="true" aria-controls="view-overview">Início</button>
 <button type="button" role="tab" data-view="institutions" aria-selected="false" aria-controls="view-institutions">Instituições</button>
 <button type="button" role="tab" data-view="registry" aria-selected="false" aria-controls="view-registry">Integrações</button>
+<button type="button" role="tab" data-view="monitoring" aria-selected="false" aria-controls="view-monitoring">Monitoramento</button>
 <button type="button" role="tab" data-view="tools" aria-selected="false" aria-controls="view-tools">Ferramentas</button>
 </nav>
 <div class="workspace">
@@ -57,7 +58,7 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-siz
 <section class="panel"><div class="eyebrow">POR ONDE COMEÇAR</div><h2 style="margin-top:8px">O que você deseja fazer?</h2><p class="muted">Escolha uma ação. As informações técnicas ficam nas abas ao lado.</p>
 <div class="quickgrid">
 <div class="quick"><strong>1. Verificar conexões</strong><p>Confira se a autorização, a Agenda e os serviços do Connect respondem.</p><button type="button" data-go="overview" data-run="diagnostic">Verificar agora</button></div>
-<div class="quick"><strong>2. Consultar instituições</strong><p>Veja os cadastros do AnnA One e da Agenda e suas correspondências.</p><button type="button" data-go="institutions">Consultar instituições</button></div>
+<div class="quick"><strong>2. Consultar instituições</strong><p>Veja os cadastros do AnnA One e da Agenda e suas correspondências.</p><button type="button" data-go="institutions">Consultar instituições</button></div><div class="quick"><strong>3. Monitorar serviços</strong><p>Confira as últimas verificações registradas pelo Health Monitor.</p><button type="button" data-go="monitoring">Ver monitoramento</button></div>
 </div></section>
 <section class="panel" id="diagnostic-panel"><div class="step"><span class="step-number">1</span><div><h2>Saúde das conexões</h2><p class="muted">A consulta é protegida, somente leitura e não altera cadastros.</p></div></div>
 <div class="row"><button id="run-diagnostics" type="button">Executar diagnóstico</button><span id="diagnostic-status" class="muted" role="status" aria-live="polite">Ainda não verificado nesta sessão.</span></div>
@@ -81,13 +82,20 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-siz
 <div id="registry-summary" class="cards"></div><div id="registry-rows"></div>
 <p class="hint">Este mapa é um inventário versionado. “Verificado” não significa que o serviço está disponível neste instante. Alterações persistentes ainda não são oferecidas nesta tela.</p>
 </section></div>
+<div id="view-monitoring" class="view" role="tabpanel" hidden>
+<section class="panel">
+<div class="sectionbar"><div><h2>Monitoramento dos serviços</h2><p class="muted" style="margin:0">Últimas verificações registradas pelo AnnA Health Monitor.</p></div><button id="refresh-health" type="button">Atualizar medições</button></div>
+<p id="health-status" class="muted" role="status" aria-live="polite">Use “Atualizar medições” para consultar o histórico.</p>
+<div id="health-summary" class="cards" style="margin:15px 0"></div><div id="health-services" class="cards" aria-live="polite"></div>
+<p class="hint">As informações são amostras armazenadas, não uma garantia de disponibilidade atual. Medições com mais de 60 minutos são sinalizadas como antigas. Detalhes internos, credenciais e histórico completo não são expostos.</p>
+</section></div>
 <div id="view-tools" class="view" role="tabpanel" hidden>
 <section class="panel"><h2>Ferramentas e informações técnicas</h2><p class="muted">Recursos adicionais para manutenção e acompanhamento. Eles não são necessários para consultar as instituições.</p></section>
 <section class="panel" id="smoke-status"><h3>Testes automatizados de segurança</h3><p class="muted">O GitHub Actions verifica bloqueios de requisições não autorizadas, sem usar credenciais institucionais.</p><a class="button alt" href="https://github.com/elisonborges/anna-one/actions/workflows/connect-smoke.yml" target="_blank" rel="noopener noreferrer">Ver testes no GitHub</a></section>
 <section class="panel"><h3>Integrações futuras</h3><div class="cards"><article class="card"><strong>Identidade e instituições</strong><p>A autenticação Master já é reutilizada; outras permissões ainda exigem ampliação.</p><span class="pill">Em evolução</span></article><article class="card"><strong>Bancos e serviços</strong><p>Neon, Supabase, Cloudflare D1, Workers, Resend e GitHub.</p><span class="pill">Parcial</span></article><article class="card"><strong>Ambientes locais</strong><p>LabManager, agentes, Service Desk e ferramentas offline.</p><span class="pill">Planejado</span></article></div></section>
 </div>
 </div></div></div></main>
-<footer>AnnA One Connect v0.9 · Acesso administrativo somente para Master · Ações indisponíveis não são simuladas.</footer>
+<footer>AnnA One Connect v1.0 · Acesso administrativo somente para Master · Ações indisponíveis não são simuladas.</footer>
 <script>
 (()=>{const tabs=[...document.querySelectorAll('.side [role="tab"]')];
 function show(view){for(const t of tabs){const chosen=t.dataset.view===view;t.setAttribute('aria-selected',String(chosen));document.getElementById('view-'+t.dataset.view).hidden=!chosen}history.replaceState(null,'',location.pathname+'#'+view)}
@@ -222,6 +230,34 @@ document.getElementById('run-diagnostics').addEventListener('click',async()=>{
  }catch(error){status.textContent='Não foi possível realizar diagnóstico ('+(error?.message||'erro')+').'}
  finally{btn.disabled=false}
 });
+
+
+async function loadHealth(){
+ if(!currentJwt||privatePanel.getAttribute('aria-hidden')!=='false')return;
+ const status=document.getElementById('health-status'),button=document.getElementById('refresh-health'),summary=document.getElementById('health-summary'),container=document.getElementById('health-services');
+ status.textContent='Consultando histórico…';button.disabled=true;
+ try{
+  const response=await fetch(liveUrl+'?mode=health',{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(18000)});
+  const body=await response.json().catch(()=>null);
+  if(!response.ok||!body||!Array.isArray(body.services))throw Error(body?.error||'resposta_indisponivel');
+  const services=body.services,recents=services.filter(s=>s.freshness==='recent'),healthy=recents.filter(s=>s.healthy===true).length;
+  summary.replaceChildren();container.replaceChildren();
+  for(const [label,value] of [['Serviços com histórico',services.length],['Medições recentes',recents.length],['Últimas medições saudáveis e recentes',healthy]]){
+   const card=document.createElement('article');card.className='card';const strong=document.createElement('strong');strong.style.fontSize='25px';strong.textContent=String(value);const p=document.createElement('p');p.textContent=label;card.append(strong,p);summary.append(card);
+  }
+  if(!services.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='Nenhuma medição encontrada.';container.append(empty)}
+  for(const item of services){
+   const card=document.createElement('article');card.className='card';const title=document.createElement('strong');title.textContent=item.code.replaceAll('_',' ');
+   const fresh=item.freshness==='recent';const state=document.createElement('span');state.className='pill';state.textContent=!fresh?'Medição antiga':item.healthy===true?'Última medição saudável':'Falha na última medição';
+   const date=document.createElement('p');const dt=new Date(item.checked_at);date.textContent='Verificado em: '+(Number.isNaN(dt.getTime())?'data indisponível':dt.toLocaleString('pt-BR'));
+   const latency=document.createElement('p');latency.textContent=typeof item.latency_ms==='number'?'Latência registrada: '+item.latency_ms+' ms':'Latência não registrada';
+   card.append(title,state,date,latency);container.append(card);
+  }
+  status.textContent='Histórico consultado em '+new Date().toLocaleString('pt-BR')+'. '+(body.truncated?'Consulta limitada aos últimos 1.000 registros.':'');
+ }catch(e){summary.replaceChildren();container.replaceChildren();status.textContent='Não foi possível carregar as medições ('+(e?.message||'erro')+').'}
+ finally{button.disabled=false}
+}
+document.getElementById('refresh-health').addEventListener('click',loadHealth);
 
 authorize();
 </script></body></html>

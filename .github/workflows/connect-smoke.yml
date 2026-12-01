@@ -1,0 +1,48 @@
+name: AnnA Connect - Smoke de Seguranca
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/connect-smoke.yml"
+      - "connect/backend/anna-connect-institutions.ts"
+permissions:
+  contents: read
+jobs:
+  check-api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verificar controles de acesso sem credenciais
+        env:
+          CONNECT_URL: https://tnvghprwltbziivlxeod.supabase.co/functions/v1/anna-connect-institutions
+        run: |
+          python3 - <<'PY'
+          import os, urllib.request, urllib.error, sys, json
+          base=os.environ["CONNECT_URL"]
+          allowed="https://elisonborges.github.io"
+          checks=[
+            ("sem-origin", "GET", base+"?mode=diagnostic", {}, {403}),
+            ("origin-nao-autorizada", "GET", base+"?mode=diagnostic", {"Origin":"https://example.org"}, {403}),
+            ("sem-token", "GET", base+"?mode=diagnostic", {"Origin":allowed}, {401}),
+            ("token-invalido", "GET", base+"?mode=diagnostic", {"Origin":allowed,"Authorization":"Bearer invalid"}, {403, 503}),
+            ("preflight", "OPTIONS", base+"?mode=diagnostic", {"Origin":allowed}, {204}),
+          ]
+          failed=0
+          for label, method, url, headers, expected in checks:
+            req=urllib.request.Request(url, headers=headers, method=method)
+            try:
+              with urllib.request.urlopen(req, timeout=15) as r:
+                code=r.status
+            except urllib.error.HTTPError as exc:
+              code=exc.code
+            except Exception as exc:
+              print(f"{label}: erro de rede: {type(exc).__name__}")
+              failed+=1
+              continue
+            ok=code in expected
+            print(f"{label}: HTTP {code} - {'OK' if ok else 'FALHA'}")
+            if not ok: failed+=1
+          if failed:
+            sys.exit(f"Falha em {failed} verificacoes da API Connect")
+          print("Smoke de controles de acesso aprovado; integracao Master autenticada ainda requer teste proprio.")
+          PY

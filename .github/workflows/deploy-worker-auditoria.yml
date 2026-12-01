@@ -70,7 +70,7 @@ jobs:
           set -euo pipefail
           BASE='https://anna-one-auditoria.elisonborg.workers.dev'
           curl --fail --silent --show-error --retry 3 "$BASE/health" >/dev/null
-          for route in access study-guides/pending-tasks study-guides/institutional-report study-guides/print-jobs study-guides/class-diary; do
+          for route in access study-guides/pending-tasks study-guides/institutional-report study-guides/print-jobs study-guides/class-diary study-guides/class-diary/calendar; do
             status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -H 'Origin: https://agenda.annaone.com.br' "$BASE/v1/agenda/$route")
             test "$status" = 401 || { echo "Rota $route: HTTP $status (esperado 401)"; exit 1; }
           done

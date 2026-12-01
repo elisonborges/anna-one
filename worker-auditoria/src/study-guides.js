@@ -5,6 +5,7 @@ import {agendaPendingTasks} from "./agenda-pending-tasks.js";
 import {handleClassDiary} from "./agenda-class-diary.js";
 import {handleDiaryCalendar} from "./agenda-diary-calendar.js";
 import {handleDiaryReplication} from "./agenda-diary-replication.js";
+import {handleDiaryClosure} from "./agenda-diary-closure.js";
 
 const reply=(body,status=200,cors={})=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...cors}});
 const uuid=x=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
@@ -53,6 +54,9 @@ export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
     }
     if(url.pathname===base+"/class-diary/replicate"){
       return await handleDiaryReplication(request,url,sql,{institution,user,manager,teacher:grant.role==="teacher"},cors);
+    }
+    if(url.pathname===base+"/class-diary/closure"){
+      return await handleDiaryClosure(request,url,sql,{institution,user,manager,teacher:grant.role==="teacher"},cors);
     }
     if(url.pathname===base+"/class-diary"){
       return await handleClassDiary(request,url,sql,{institution,user,manager,teacher:grant.role==="teacher",name:grant.name},cors);
@@ -418,5 +422,5 @@ export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
       return rows.length?reply({saved:true},200,cors):reply({error:"Roteiro não encontrado"},404,cors);
     }
     return reply({error:"Operação não encontrada"},404,cors);
-  }catch(error){console.error("study-guides",error?.code||"server_error");return reply({error:"Não foi possível processar a operação"},503,cors)}
+  }catch(error){if(error?.code==="P7501"||String(error?.message||"").includes("DIARY_PERIOD_LOCKED"))return reply({error:"Período encaminhado ou fechado. Solicite a devolução/reabertura à gestão antes de alterar."},409,cors);console.error("study-guides",error?.code||"server_error");return reply({error:"Não foi possível processar a operação"},503,cors)}
 }

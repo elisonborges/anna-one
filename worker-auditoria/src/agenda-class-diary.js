@@ -5,7 +5,14 @@ export const validDiaryYear=x=>typeof x==="string"&&/^\d{4}$/.test(x)&&Number(x)
 export function validDiaryConfirmation(b){
  return !!b&&uuid(b.entry_id)&&b.confirmed===true&&Number.isInteger(b.lesson_count)&&b.lesson_count>=1&&b.lesson_count<=20&&typeof b.taught_content==="string"&&b.taught_content.trim().length>0&&b.taught_content.trim().length<=24000;
 }
-export async function handleClassDiary(request,url,sql,{institution,user,manager,teacher,name},cors){
+// Relógio interno injetável nos testes; nenhuma data de confirmação é aceita da requisição.
+export function diaryToday(clock=()=>new Date()){
+ const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Fortaleza",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(clock());
+ const part=k=>parts.find(p=>p.type===k).value;
+ return part("year")+"-"+part("month")+"-"+part("day");
+}
+export async function handleClassDiary(request,url,sql,{institution,user,manager,teacher,name},cors,clock){
+ const today=diaryToday(clock);
  if(!manager&&!teacher)return reply({error:"Acesso restrito ao docente e à gestão"},403,cors);
  if(request.method==="GET"){
   const raw=url.searchParams.get("year"),assignment=url.searchParams.get("assignment_id");
@@ -24,7 +31,7 @@ export async function handleClassDiary(request,url,sql,{institution,user,manager
     ELSE NULL END AS source_content,
     d.lesson_count,d.taught_content,d.confirmed_at,
     CASE WHEN d.entry_id IS NOT NULL THEN e.updated_at>d.source_updated_at ELSE false END AS source_changed,
-    (a.active AND e.author_id=${user}::uuid AND a.teacher_user_id=${user}::uuid AND e.agenda_date<=(now() AT TIME ZONE 'America/Fortaleza')::date) AS can_confirm
+    (a.active AND e.author_id=${user}::uuid AND a.teacher_user_id=${user}::uuid AND e.agenda_date<=${today}::date) AS can_confirm
     FROM public.agenda_daily_entries e JOIN public.agenda_teaching_assignments a ON a.id=e.assignment_id
     LEFT JOIN public.agenda_class_diary d ON d.entry_id=e.id
     WHERE a.id=${assignment}::uuid AND a.institution_id=${institution}::uuid AND a.academic_year=${year}
@@ -42,7 +49,7 @@ export async function handleClassDiary(request,url,sql,{institution,user,manager
     SELECT e.id,e.updated_at FROM public.agenda_daily_entries e JOIN public.agenda_teaching_assignments a ON a.id=e.assignment_id
     WHERE e.id=${b.entry_id}::uuid AND a.institution_id=${institution}::uuid AND a.active=true AND a.teacher_user_id=${user}::uuid AND e.author_id=${user}::uuid
       AND a.academic_year>=2027 AND a.academic_year<=2100 AND EXTRACT(YEAR FROM e.agenda_date)=a.academic_year
-      AND e.agenda_date<=(now() AT TIME ZONE 'America/Fortaleza')::date
+      AND e.agenda_date<=${today}::date
   ), changed AS (
     INSERT INTO public.agenda_class_diary(entry_id,confirmed_by,lesson_count,taught_content,source_updated_at)
     SELECT id,${user}::uuid,${b.lesson_count},${b.taught_content.trim()},updated_at FROM source

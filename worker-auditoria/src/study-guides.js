@@ -1,5 +1,6 @@
 import { neon } from "@neondatabase/serverless";
 import { verifyBearer } from "./auth.js";
+import {institutionalReport,validReportPeriod} from "./agenda-institutional-report.js";
 
 const reply=(body,status=200,cors={})=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...cors}});
 const uuid=x=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
@@ -36,6 +37,14 @@ export async function handleStudyGuides(request,env,cors,url){
     const printRoute=url.pathname===base+"/print-jobs";
     const printOperation=printRoute&&["GET","PATCH"].includes(request.method);
     if(printOperator&&!printOperation)return reply({error:"Perfil Reprografia: acesso exclusivo à fila e confirmação de cópias"},403,cors);
+    if(url.pathname===base+"/institutional-report"){
+      if(!manager)return reply({error:"Acesso restrito à gestão institucional"},403,cors);
+      if(request.method!=="GET")return reply({error:"Método não permitido"},405,cors);
+      const from=url.searchParams.get("from"),to=url.searchParams.get("to");
+      if(!validReportPeriod(from,to))return reply({error:"Informe datas válidas, com intervalo de até 366 dias"},400,cors);
+      const report=await institutionalReport(sql,institution,from,to);
+      return reply({institution:{id:institution,name:grant.name},period:{from,to},...report},200,cors);
+    }
     if(url.pathname===base+"/guide-print"){
       if(!manager)return reply({error:"Acesso restrito à coordenação"},403,cors);
       if(request.method!=="POST")return reply({error:"Método não permitido"},405,cors);

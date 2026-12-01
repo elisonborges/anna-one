@@ -1,6 +1,6 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0e2e52"><meta name="description" content="Painel de integrações AnnA One Connect.">
-<title>AnnA One Connect | Administração v1.2</title><link rel="icon" href="../assets/anna-symbol.svg" type="image/svg+xml">
+<title>AnnA One Connect | Administração v1.3</title><link rel="icon" href="../assets/anna-symbol.svg" type="image/svg+xml">
 <style>:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f5f7fb;color:#182d46}
 *{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}
 a{color:inherit}.topbar{background:#0e2e52;color:#fff;padding:13px max(20px,calc((100vw - 1080px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
@@ -48,11 +48,13 @@ label select,label input{display:block;margin-top:7px;width:100%}
 .history-failures{display:grid;gap:8px}
 .history-failure{background:#fff8f6;border:1px solid #f3dcd8;border-radius:9px;padding:10px 13px;font-size:13px;color:#7e3e35}
 .history-empty{font-size:13px;color:#64768a;padding:12px 0}
+.event-list{display:grid;gap:10px}.event-item{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:15px;background:#fbfdff;border:1px solid #dfe8f2;border-radius:12px}.event-item strong{font-size:14px}.event-item p{margin:6px 0 0;font-size:12px;color:#5b7187}.event-item time{font-size:12px;color:#5c7187;white-space:nowrap}.event-pill{display:inline-block;margin:7px 0 0;padding:4px 9px;border-radius:20px;font-size:11px;font-weight:750;background:#ebf2fa;color:#2a5b87}.event-pill.warning{background:#fff1d6;color:#856021}.event-pill.error{background:#fde5e5;color:#933434}
+@media(max-width:570px){.event-item{display:block}.event-item time{display:block;margin-top:10px}}
 footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-size:11px;line-height:1.6}
 @media(max-width:830px){.shell{grid-template-columns:1fr}.side{position:static;display:flex;overflow:auto;gap:5px}.side button{white-space:nowrap;width:auto;flex:1;justify-content:center}.side button[aria-selected="true"]{box-shadow:inset 0 -3px #1675be}}
 @media(max-width:570px){.overview-metrics{grid-template-columns:1fr}.hero{padding-top:20px}.panel{padding:16px}.quickgrid,.cards{grid-template-columns:1fr}.side button{font-size:12px;min-height:42px;padding:9px}.toplinks{gap:10px}.row>button{flex-shrink:0}#run-diagnostics,#check-live{width:100%}.formarea button{width:100%}}</style></head><body>
 <header class="topbar"><a class="brand" href="../"><img src="../assets/anna-symbol.svg" alt=""><span>AnnA One<small>CONNECT · INTEGRAÇÕES</small></span></a><div class="toplinks"><a href="./">Ver catálogo</a><a href="../app/">Voltar ao Hub</a></div></header>
-<div class="hero"><div class="eyebrow">Painel administrativo · v1.2</div><h1>Integrações do ecossistema</h1><p>Verifique as conexões, consulte instituições e explore os serviços em um só lugar.</p></div>
+<div class="hero"><div class="eyebrow">Painel administrativo · v1.3</div><h1>Integrações do ecossistema</h1><p>Verifique as conexões, consulte instituições e explore os serviços em um só lugar.</p></div>
 <main>
 <section class="panel" id="gate" role="status" aria-live="polite"><div><strong id="status">Verificando acesso ao AnnA One…</strong><p id="detail">Você precisa de uma conta Master autorizada para usar este painel.</p><div class="row"><a id="login" class="button alt" style="display:none" href="../app/login-neon.html">Entrar no AnnA One</a><button id="retry" type="button">Tentar novamente</button></div></div></section>
 <div id="private" aria-hidden="true">
@@ -63,6 +65,7 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-siz
 <button type="button" role="tab" data-view="institutions" aria-selected="false" aria-controls="view-institutions">Instituições</button>
 <button type="button" role="tab" data-view="registry" aria-selected="false" aria-controls="view-registry">Integrações</button>
 <button type="button" role="tab" data-view="monitoring" aria-selected="false" aria-controls="view-monitoring">Monitoramento</button>
+<button type="button" role="tab" data-view="events" aria-selected="false" aria-controls="view-events">Eventos</button>
 <button type="button" role="tab" data-view="tools" aria-selected="false" aria-controls="view-tools">Ferramentas</button>
 </nav>
 <div class="workspace">
@@ -127,13 +130,26 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-siz
 </section>
 <p class="hint">As informações são amostras armazenadas, não uma garantia de disponibilidade atual. Medições com mais de 60 minutos são sinalizadas como antigas. Detalhes internos, credenciais e histórico completo não são expostos.</p>
 </section></div>
+<div id="view-events" class="view" role="tabpanel" hidden>
+<section class="panel">
+<div class="sectionbar"><div><h2>Histórico de eventos</h2><p class="muted" style="margin:0">Acontecimentos do Connect, separados das medições do Health Monitor.</p></div>
+<button id="events-refresh" type="button">Consultar eventos</button></div>
+<div class="row" style="margin:15px 0"><label style="flex:1;min-width:150px">Tipo
+<select id="events-type"><option value="">Todos</option><option value="diagnostic_completed">Diagnóstico concluído</option><option value="diagnostic_degraded">Diagnóstico com problemas</option><option value="mapping_created">Correspondência criada</option><option value="integration_error">Falha de integração</option></select></label>
+<label style="flex:1;min-width:150px">Prioridade
+<select id="events-severity"><option value="">Todas</option><option value="info">Informativo</option><option value="warning">Atenção</option><option value="error">Erro</option></select></label></div>
+<p id="events-status" role="status" aria-live="polite" class="muted">Consulte os eventos para visualizar o histórico.</p>
+<div id="events-list" class="event-list" aria-live="polite"></div>
+<div class="row" style="justify-content:space-between;margin-top:13px"><button id="events-prev" type="button" class="button alt" disabled>Anterior</button><span id="events-page" class="muted"></span><button id="events-next" type="button" class="button alt" disabled>Próxima página</button></div>
+<p class="hint">Eventos gerados por ações autorizadas do Connect. O histórico do Health Monitor continua na aba Monitoramento. Ainda não há notificações automáticas por e-mail ou aplicativos.</p>
+</section></div>
 <div id="view-tools" class="view" role="tabpanel" hidden>
 <section class="panel"><h2>Ferramentas e informações técnicas</h2><p class="muted">Recursos adicionais para manutenção e acompanhamento. Eles não são necessários para consultar as instituições.</p></section>
 <section class="panel" id="smoke-status"><h3>Testes automatizados de segurança</h3><p class="muted">O GitHub Actions verifica bloqueios de requisições não autorizadas, sem usar credenciais institucionais.</p><a class="button alt" href="https://github.com/elisonborges/anna-one/actions/workflows/connect-smoke.yml" target="_blank" rel="noopener noreferrer">Ver testes no GitHub</a></section>
 <section class="panel"><h3>Integrações futuras</h3><div class="cards"><article class="card"><strong>Identidade e instituições</strong><p>A autenticação Master já é reutilizada; outras permissões ainda exigem ampliação.</p><span class="pill">Em evolução</span></article><article class="card"><strong>Bancos e serviços</strong><p>Neon, Supabase, Cloudflare D1, Workers, Resend e GitHub.</p><span class="pill">Parcial</span></article><article class="card"><strong>Ambientes locais</strong><p>LabManager, agentes, Service Desk e ferramentas offline.</p><span class="pill">Planejado</span></article></div></section>
 </div>
 </div></div></div></main>
-<footer>AnnA One Connect v1.2 · Acesso administrativo somente para Master · Ações indisponíveis não são simuladas.</footer>
+<footer>AnnA One Connect v1.3 · Acesso administrativo somente para Master · Ações indisponíveis não são simuladas.</footer>
 <script>
 (()=>{const tabs=[...document.querySelectorAll('.side [role="tab"]')];
 function show(view){for(const t of tabs){const chosen=t.dataset.view===view;t.setAttribute('aria-selected',String(chosen));document.getElementById('view-'+t.dataset.view).hidden=!chosen}history.replaceState(null,'',location.pathname+'#'+view)}
@@ -382,6 +398,46 @@ async function loadHistory(){
  finally{button.disabled=false}
 }
 document.getElementById('history-load').addEventListener('click',loadHistory);
+
+
+let eventsOffset=0;
+let eventsBusy=false;
+const eventLabels={diagnostic_completed:"Diagnóstico concluído",diagnostic_degraded:"Diagnóstico com problemas",mapping_created:"Correspondência criada",integration_error:"Falha de integração"};
+const eventSeverity={info:"Informativo",warning:"Atenção",error:"Erro"};
+async function loadEvents(reset=false){
+ if(!currentJwt||privatePanel.getAttribute('aria-hidden')!=='false')return;
+ if(eventsBusy)return;
+ if(reset)eventsOffset=0;
+ const status=document.getElementById('events-status'),list=document.getElementById('events-list'),prev=document.getElementById('events-prev'),next=document.getElementById('events-next'),page=document.getElementById('events-page'),refresh=document.getElementById('events-refresh');
+ eventsBusy=true;refresh.disabled=true;prev.disabled=true;next.disabled=true;status.textContent='Consultando eventos…';
+ try{
+  const params=new URLSearchParams({mode:'events',offset:String(eventsOffset)});
+  const type=document.getElementById('events-type').value,severity=document.getElementById('events-severity').value;
+  if(type)params.set('type',type);if(severity)params.set('severity',severity);
+  const response=await fetch(liveUrl+'?'+params.toString(),{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(18000)});
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||!data||!Array.isArray(data.events))throw Error(data?.error||'consulta_indisponivel');
+  list.replaceChildren();
+  for(const e of data.events){
+   const row=document.createElement('article');row.className='event-item';
+   const left=document.createElement('div'),name=document.createElement('strong'),description=document.createElement('p'),pill=document.createElement('span'),date=document.createElement('time');
+   name.textContent=eventLabels[e.event_type]||'Evento do Connect';description.textContent=String(e.summary||'Sem descrição');
+   pill.className='event-pill '+(e.severity==='error'?'error':e.severity==='warning'?'warning':'');
+   pill.textContent=eventSeverity[e.severity]||'Informativo';left.append(name,description,pill);
+   const dt=new Date(e.occurred_at);date.textContent=Number.isNaN(dt.getTime())?'Data indisponível':dt.toLocaleString('pt-BR');if(!Number.isNaN(dt.getTime()))date.dateTime=dt.toISOString();
+   row.append(left,date);list.append(row);
+  }
+  if(!data.events.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='Nenhum evento registrado para os filtros selecionados.';list.append(empty)}
+  prev.disabled=eventsOffset===0;next.disabled=!data.has_more||eventsOffset>=500;page.textContent='Página '+(Math.floor(eventsOffset/50)+1);
+  status.textContent=data.events.length+' evento(s) exibido(s). Histórico consultado em '+new Date().toLocaleString('pt-BR')+'.';
+ }catch(e){list.replaceChildren();status.textContent='Não foi possível consultar os eventos ('+(e?.message||'erro')+').';page.textContent='';prev.disabled=true;next.disabled=true}
+ finally{eventsBusy=false;refresh.disabled=false}
+}
+document.getElementById('events-refresh').addEventListener('click',()=>loadEvents(true));
+document.getElementById('events-prev').addEventListener('click',()=>{eventsOffset=Math.max(0,eventsOffset-50);loadEvents()});
+document.getElementById('events-next').addEventListener('click',()=>{eventsOffset=Math.min(500,eventsOffset+50);loadEvents()});
+document.getElementById('events-type').addEventListener('change',()=>loadEvents(true));
+document.getElementById('events-severity').addEventListener('change',()=>loadEvents(true));
 
 authorize();
 </script></body></html>

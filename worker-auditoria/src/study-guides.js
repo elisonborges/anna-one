@@ -3,6 +3,7 @@ import { verifyBearer } from "./auth.js";
 import {institutionalReport,validReportPeriod} from "./agenda-institutional-report.js";
 import {agendaPendingTasks} from "./agenda-pending-tasks.js";
 import {handleClassDiary} from "./agenda-class-diary.js";
+import {handleDiaryCalendar} from "./agenda-diary-calendar.js";
 
 const reply=(body,status=200,cors={})=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...cors}});
 const uuid=x=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
@@ -46,6 +47,9 @@ export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
       return reply({institution:{id:institution,name:grant.name},role:grant.role,...tasks},200,cors);
     }
     if(printOperator&&!printOperation)return reply({error:"Perfil Reprografia: acesso exclusivo à fila e confirmação de cópias"},403,cors);
+    if(url.pathname===base+"/class-diary/calendar"){
+      return await handleDiaryCalendar(request,url,sql,{institution,user,manager,teacher:grant.role==="teacher",name:grant.name},cors);
+    }
     if(url.pathname===base+"/class-diary"){
       return await handleClassDiary(request,url,sql,{institution,user,manager,teacher:grant.role==="teacher",name:grant.name},cors);
     }

@@ -1,0 +1,36 @@
+name: AnnA Agenda - Validar fechamento P5
+on:
+  push:
+    branches: [feature/agenda-diario-fechamento-p5]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    services:
+      agenda-test:
+        image: postgres:16
+        env:
+          POSTGRES_USER: agenda_test
+          POSTGRES_PASSWORD: agenda_test
+          POSTGRES_DB: agenda_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U agenda_test -d agenda_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - working-directory: worker-auditoria
+        run: npm install --no-save --no-package-lock @neondatabase/serverless pg
+      - working-directory: worker-auditoria
+        env:
+          AGENDA_TEST_DATABASE_URL: postgresql://agenda_test:agenda_test@127.0.0.1:5432/agenda_test
+        run: |
+          npm run check
+          npm test

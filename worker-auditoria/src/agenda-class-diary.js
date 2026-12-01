@@ -44,7 +44,8 @@ export async function handleClassDiary(request,url,sql,{institution,user,manager
     ELSE NULL END AS source_content,
     d.lesson_count,d.taught_content,d.confirmed_at,
     CASE WHEN d.entry_id IS NOT NULL THEN e.updated_at>d.source_updated_at ELSE false END AS source_changed,
-    (a.active AND e.author_id=${user}::uuid AND a.teacher_user_id=${user}::uuid AND e.agenda_date<=${today}::date) AS can_confirm
+    EXISTS(SELECT 1 FROM public.agenda_diary_closures c WHERE c.assignment_id=a.id AND c.status IN ('submitted','closed') AND e.agenda_date BETWEEN c.period_start AND c.period_end) AS locked,
+    (a.active AND e.author_id=${user}::uuid AND a.teacher_user_id=${user}::uuid AND e.agenda_date<=${today}::date AND NOT EXISTS(SELECT 1 FROM public.agenda_diary_closures c WHERE c.assignment_id=a.id AND c.status IN ('submitted','closed') AND e.agenda_date BETWEEN c.period_start AND c.period_end)) AS can_confirm
     FROM public.agenda_daily_entries e JOIN public.agenda_teaching_assignments a ON a.id=e.assignment_id
     LEFT JOIN public.agenda_class_diary d ON d.entry_id=e.id
     WHERE a.id=${assignment}::uuid AND a.institution_id=${institution}::uuid AND a.academic_year=${year}

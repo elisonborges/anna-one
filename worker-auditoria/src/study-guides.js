@@ -31,6 +31,11 @@ export async function handleStudyGuides(request,env,cors,url){
     if(!grant)return reply({error:"Instituição não autorizada"},403,cors);
     const manager=isMaster||["institution_admin","manager","coordinator","coordenacao","coordenador"].includes(grant.role);
     const base="/v1/agenda/study-guides";
+    // O técnico com Agenda liberada é operador exclusivo de reprografia nesta instituição.
+    const printOperator=!isMaster&&grant.role==="technician";
+    const printRoute=url.pathname===base+"/print-jobs";
+    const printOperation=printRoute&&["GET","PATCH"].includes(request.method);
+    if(printOperator&&!printOperation)return reply({error:"Perfil Reprografia: acesso exclusivo à fila e confirmação de cópias"},403,cors);
     if(url.pathname===base+"/guide-print"){
       if(!manager)return reply({error:"Acesso restrito à coordenação"},403,cors);
       if(request.method!=="POST")return reply({error:"Método não permitido"},405,cors);
@@ -55,8 +60,10 @@ export async function handleStudyGuides(request,env,cors,url){
         return reply({suggestion:{topics:suggestion.topics,materials:suggestion.materials},requires_human_review:true},200,cors);
       }catch{return reply({error:"Não foi possível gerar sugestão; revisão manual disponível"},502,cors)}
     }
-    if(url.pathname===base+"/print-jobs"){
-      if(!manager)return reply({error:"Acesso restrito à coordenação"},403,cors);
+    if(printRoute){
+      if(!manager&&!printOperator)return reply({error:"Acesso restrito à coordenação e reprografia"},403,cors);
+      if(!["GET","POST","PATCH"].includes(request.method))return reply({error:"Método não permitido"},405,cors);
+      if(request.method==="POST"&&!manager)return reply({error:"Liberação restrita à coordenação"},403,cors);
       if(request.method==="GET"){
         const jobs=await sql`SELECT j.*,COALESCE((SELECT sum(e.copies) FROM public.agenda_print_events e WHERE e.job_id=j.id),0) AS printed_copies FROM public.agenda_print_jobs j WHERE institution_id=${institution}::uuid ORDER BY created_at DESC LIMIT 100`;
         return reply({jobs},200,cors);

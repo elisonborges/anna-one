@@ -21,6 +21,50 @@ Deno.serve(async(req:Request)=>{
  const api=(table:string)=>sb+"/rest/v1/"+table;
  const svcHeaders={apikey:serviceKey,Authorization:"Bearer "+serviceKey,"content-type":"application/json"};
  const mode=new URL(req.url).searchParams.get("mode");
+ if(mode==="health_history"){
+  if(req.method!=="GET")return reply({error:"method_denied"},405);
+  if(!sb||!serviceKey)return reply({error:"health_source_not_configured"},503);
+  const params=new URL(req.url).searchParams;
+  const service=params.get("service")||"";
+  const period=params.get("period")||"24h";
+  if(!/^[a-zA-Z0-9_-]{1,64}$/.test(service)||!["24h","7d"].includes(period))return reply({error:"invalid_history_filter"},400);
+  const now=Date.now(),hours=period==="7d"?168:24,from=new Date(now-hours*3600000),stepMs=(period==="7d"?6:1)*3600000;
+  try{
+   const samples:Array<{checked_at:string;healthy:boolean;latency_ms:number|null}>=[];
+   const maxPages=4,pageSize=1000;let truncated=false;
+   for(let page=0;page<maxPages;page++){
+    const url=new URL(api("health_monitor_checks"));
+    url.searchParams.set("select","checked_at,healthy,latency_ms");
+    url.searchParams.set("service_code","eq."+service);
+    url.searchParams.set("checked_at","gte."+from.toISOString());
+    url.searchParams.set("order","checked_at.desc");
+    url.searchParams.set("limit",String(pageSize));
+    url.searchParams.set("offset",String(page*pageSize));
+    const response=await fetch(url,{headers:svcHeaders,cache:"no-store",signal:AbortSignal.timeout(9000)});
+    if(!response.ok)return reply({error:"health_history_unavailable"},503);
+    const rows=await response.json();
+    if(!Array.isArray(rows))return reply({error:"health_history_invalid"},503);
+    for(const row of rows){
+     const t=Date.parse(row?.checked_at),healthy=row?.healthy;
+     if(!Number.isFinite(t)||t>now||t<from.getTime()||typeof healthy!=="boolean")continue;
+     samples.push({checked_at:new Date(t).toISOString(),healthy,latency_ms:Number.isInteger(row.latency_ms)&&row.latency_ms>=0?row.latency_ms:null});
+    }
+    if(rows.length<pageSize)break;
+    if(page===maxPages-1)truncated=true;
+   }
+   const buckets=new Map<number,{start:string;total:number;healthy:number;failures:number;latency_sum:number;latency_count:number}>();
+   for(const sample of samples){
+    const time=Date.parse(sample.checked_at),key=Math.floor(time/stepMs)*stepMs;
+    let b=buckets.get(key);
+    if(!b){b={start:new Date(key).toISOString(),total:0,healthy:0,failures:0,latency_sum:0,latency_count:0};buckets.set(key,b)}
+    b.total++;if(sample.healthy)b.healthy++;else b.failures++;
+    if(sample.latency_ms!==null){b.latency_sum+=sample.latency_ms;b.latency_count++}
+   }
+   const timeline=Array.from(buckets.values()).sort((a,b)=>a.start.localeCompare(b.start)).map(b=>({start:b.start,total:b.total,healthy:b.healthy,failures:b.failures,success_rate_pct:Math.round(1000*b.healthy/b.total)/10,avg_latency_ms:b.latency_count?Math.round(b.latency_sum/b.latency_count):null}));
+   const failures=samples.filter(s=>!s.healthy).slice(0,20).map(s=>({checked_at:s.checked_at,latency_ms:s.latency_ms}));
+   return reply({schema_version:"1.0",source:"supabase.health_monitor_checks",service,period,from:from.toISOString(),to:new Date(now).toISOString(),generated_at:new Date().toISOString(),sample_count:samples.length,truncated,timeline,failures,warning:"Historico de amostras, nao uptime continuo. Intervalos sem registros nao sao assumidos como saudaveis."});
+  }catch{return reply({error:"health_history_unavailable"},503)}
+ }
  if(mode==="health"){
   if(req.method!=="GET")return reply({error:"method_denied"},405);
   if(!sb||!serviceKey)return reply({error:"health_source_not_configured"},503);

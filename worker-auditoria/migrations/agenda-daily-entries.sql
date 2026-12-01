@@ -21,12 +21,3 @@ CREATE TABLE IF NOT EXISTS public.agenda_daily_entry_history (
  created_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE public.agenda_daily_entry_history ENABLE ROW LEVEL SECURITY;
-CREATE OR REPLACE FUNCTION public.agenda_daily_entry_audit() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
- INSERT INTO public.agenda_daily_entry_history(entry_id,actor_id,snapshot)
- VALUES(NEW.id,CASE WHEN NEW.status IN ('approved','needs_clarification') THEN NEW.reviewer_id ELSE NEW.author_id END,to_jsonb(NEW));
- RETURN NEW;
-END;
-$$;
-DROP TRIGGER IF EXISTS agenda_daily_entry_audit ON public.agenda_daily_entries;
-CREATE TRIGGER agenda_daily_entry_audit AFTER INSERT OR UPDATE ON public.agenda_daily_entries FOR EACH ROW EXECUTE FUNCTION public.agenda_daily_entry_audit();

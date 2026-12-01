@@ -1,6 +1,6 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0e2e52"><meta name="description" content="Painel de integrações AnnA One Connect.">
-<title>AnnA One Connect | Administração v1.4</title><link rel="icon" href="../assets/anna-symbol.svg" type="image/svg+xml">
+<title>AnnA One Connect | Administração v1.5</title><link rel="icon" href="../assets/anna-symbol.svg" type="image/svg+xml">
 <style>:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f5f7fb;color:#182d46}
 *{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}
 a{color:inherit}.topbar{background:#0e2e52;color:#fff;padding:13px max(20px,calc((100vw - 1080px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
@@ -51,11 +51,12 @@ label select,label input{display:block;margin-top:7px;width:100%}
 .event-list{display:grid;gap:10px}.event-item{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:15px;background:#fbfdff;border:1px solid #dfe8f2;border-radius:12px}.event-item strong{font-size:14px}.event-item p{margin:6px 0 0;font-size:12px;color:#5b7187}.event-item time{font-size:12px;color:#5c7187;white-space:nowrap}.event-pill{display:inline-block;margin:7px 0 0;padding:4px 9px;border-radius:20px;font-size:11px;font-weight:750;background:#ebf2fa;color:#2a5b87}.event-pill.warning{background:#fff1d6;color:#856021}.event-pill.error{background:#fde5e5;color:#933434}
 @media(max-width:570px){.event-item{display:block}.event-item time{display:block;margin-top:10px}}
 .ops-list{display:grid;gap:9px}.ops-item{padding:14px;border:1px solid #e0e8f1;background:#fbfdff;border-radius:12px}.ops-item strong{font-size:14px;display:block;line-height:1.4}.ops-item p{font-size:12px;line-height:1.55;color:#5c7389;margin:6px 0 0}.ops-item time{display:block;color:#697e92;font-size:11px;margin-top:6px}.ops-empty{background:#f5f8fc;border:1px dashed #d7e2ed;border-radius:10px;padding:14px;color:#59718a;font-size:13px}
+.occ-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.occ-actions button{min-height:37px;padding:8px 11px;font-size:12px}.occ-actions textarea{width:100%;max-width:490px;min-height:58px;font:inherit;font-size:13px;border-radius:9px;padding:10px;border:1px solid #c8d8e7}.occ-history{margin-top:12px;padding-top:10px;border-top:1px solid #e1eaf2}.occ-history summary{cursor:pointer;font-size:12px;color:#31618e}.occ-history p{font-size:12px;color:#5d7389;margin:7px 0}.occ-state{display:inline-block;padding:4px 9px;border-radius:20px;background:#eaf2fc;color:#235d95;font-size:11px;font-weight:750;margin-top:6px}.occ-state.resolved{background:#e5f4ea;color:#287249}.occ-state.reopened{background:#fff0d6;color:#946822}
 footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-size:11px;line-height:1.6}
 @media(max-width:830px){.shell{grid-template-columns:1fr}.side{position:static;display:flex;overflow:auto;gap:5px}.side button{white-space:nowrap;width:auto;flex:1;justify-content:center}.side button[aria-selected="true"]{box-shadow:inset 0 -3px #1675be}}
 @media(max-width:570px){.overview-metrics{grid-template-columns:1fr}.hero{padding-top:20px}.panel{padding:16px}.quickgrid,.cards{grid-template-columns:1fr}.side button{font-size:12px;min-height:42px;padding:9px}.toplinks{gap:10px}.row>button{flex-shrink:0}#run-diagnostics,#check-live{width:100%}.formarea button{width:100%}}</style></head><body>
 <header class="topbar"><a class="brand" href="../"><img src="../assets/anna-symbol.svg" alt=""><span>AnnA One<small>CONNECT · INTEGRAÇÕES</small></span></a><div class="toplinks"><a href="./">Ver catálogo</a><a href="../app/">Voltar ao Hub</a></div></header>
-<div class="hero"><div class="eyebrow">Painel administrativo · v1.4</div><h1>Integrações do ecossistema</h1><p>Verifique as conexões, consulte instituições e explore os serviços em um só lugar.</p></div>
+<div class="hero"><div class="eyebrow">Painel administrativo · v1.5</div><h1>Integrações do ecossistema</h1><p>Verifique as conexões, consulte instituições e explore os serviços em um só lugar.</p></div>
 <main>
 <section class="panel" id="gate" role="status" aria-live="polite"><div><strong id="status">Verificando acesso ao AnnA One…</strong><p id="detail">Você precisa de uma conta Master autorizada para usar este painel.</p><div class="row"><a id="login" class="button alt" style="display:none" href="../app/login-neon.html">Entrar no AnnA One</a><button id="retry" type="button">Tentar novamente</button></div></div></section>
 <div id="private" aria-hidden="true">
@@ -67,6 +68,7 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-siz
 <button type="button" role="tab" data-view="registry" aria-selected="false" aria-controls="view-registry">Integrações</button>
 <button type="button" role="tab" data-view="monitoring" aria-selected="false" aria-controls="view-monitoring">Monitoramento</button>
 <button type="button" role="tab" data-view="operations" aria-selected="false" aria-controls="view-operations">Operações</button>
+<button type="button" role="tab" data-view="occurrences" aria-selected="false" aria-controls="view-occurrences">Ocorrências</button>
 <button type="button" role="tab" data-view="events" aria-selected="false" aria-controls="view-events">Eventos</button>
 <button type="button" role="tab" data-view="tools" aria-selected="false" aria-controls="view-tools">Ferramentas</button>
 </nav>
@@ -145,6 +147,21 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-siz
 <div class="row" style="margin-top:17px"><button type="button" class="button alt" data-go="events">Ver todos os eventos</button><button type="button" class="button alt" data-go="overview">Voltar ao resumo</button></div>
 <p class="hint" style="margin-top:14px">Relatório baseado em eventos gravados pelo Connect. Ausência de registros não comprova que todos os serviços estejam funcionando; nenhuma notificação externa é enviada.</p>
 </section></div>
+<div id="view-occurrences" class="view" role="tabpanel" hidden>
+<section class="panel">
+<div class="sectionbar"><div><h2>Acompanhamento de ocorrências</h2><p class="muted" style="margin:0">Registre o acompanhamento dos problemas identificados pelo Connect. Não interfere nos chamados do AnnA Service Desk.</p></div><button id="occurrences-refresh" type="button">Atualizar ocorrências</button></div>
+<div class="row" style="margin:16px 0"><label style="flex:1;min-width:160px">Situação
+<select id="occurrences-status"><option value="">Todas</option><option value="open">Abertas</option><option value="in_progress">Em análise</option><option value="resolved">Resolvidas</option><option value="reopened">Reabertas</option></select></label></div>
+<p id="occurrences-message" role="status" aria-live="polite" class="muted">Use “Atualizar ocorrências” para consultar os registros.</p>
+<div id="occurrences-summary" class="cards" style="margin:14px 0"></div>
+<div id="occurrences-list" class="ops-list" aria-live="polite"></div>
+</section>
+<section class="panel">
+<h3>Abrir ocorrência a partir de um evento</h3><p class="muted">Somente eventos reais de alerta ou erro podem originar uma ocorrência. O histórico de eventos e os dados do Health Monitor permanecem inalterados.</p>
+<button id="occurrences-candidates-refresh" type="button" class="button alt">Buscar eventos com problemas</button>
+<p id="occurrences-candidates-message" class="muted" role="status" aria-live="polite">Consulte os eventos para iniciar um acompanhamento.</p>
+<div id="occurrences-candidates" class="ops-list" aria-live="polite"></div>
+</section></div>
 <div id="view-events" class="view" role="tabpanel" hidden>
 <section class="panel">
 <div class="sectionbar"><div><h2>Histórico de eventos</h2><p class="muted" style="margin:0">Acontecimentos do Connect, separados das medições do Health Monitor.</p></div>
@@ -164,7 +181,7 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-siz
 <section class="panel"><h3>Integrações futuras</h3><div class="cards"><article class="card"><strong>Identidade e instituições</strong><p>A autenticação Master já é reutilizada; outras permissões ainda exigem ampliação.</p><span class="pill">Em evolução</span></article><article class="card"><strong>Bancos e serviços</strong><p>Neon, Supabase, Cloudflare D1, Workers, Resend e GitHub.</p><span class="pill">Parcial</span></article><article class="card"><strong>Ambientes locais</strong><p>LabManager, agentes, Service Desk e ferramentas offline.</p><span class="pill">Planejado</span></article></div></section>
 </div>
 </div></div></div></main>
-<footer>AnnA One Connect v1.4 · Acesso administrativo somente para Master · Ações indisponíveis não são simuladas.</footer>
+<footer>AnnA One Connect v1.5 · Acesso administrativo somente para Master · Ações indisponíveis não são simuladas.</footer>
 <script>
 (()=>{const tabs=[...document.querySelectorAll('.side [role="tab"]')];
 function show(view){for(const t of tabs){const chosen=t.dataset.view===view;t.setAttribute('aria-selected',String(chosen));document.getElementById('view-'+t.dataset.view).hidden=!chosen}history.replaceState(null,'',location.pathname+'#'+view)}
@@ -485,6 +502,101 @@ async function loadOperations(){
 }
 document.getElementById('operations-refresh').addEventListener('click',loadOperations);
 document.getElementById('operations-period').addEventListener('change',loadOperations);
+
+
+const occurrenceStates={open:'Aberta',in_progress:'Em análise',resolved:'Resolvida',reopened:'Reaberta'};
+let occurrencesLoading=false;
+function occurrenceElement(tag,textValue,className=''){
+ const el=document.createElement(tag);el.textContent=String(textValue);if(className)el.className=className;return el;
+}
+function formatOccurrenceDate(dateValue){
+ const d=new Date(dateValue);return Number.isNaN(d.getTime())?'Data indisponível':d.toLocaleString('pt-BR');
+}
+async function occurrenceApi(method,body=null,status=''){
+ if(!currentJwt)throw Error('sem_sessao');
+ const url=liveUrl+'?mode=occurrences'+(status?'&status='+encodeURIComponent(status):'');
+ const r=await fetch(url,{method,headers:{Authorization:'Bearer '+currentJwt,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(18000)});
+ const data=await r.json().catch(()=>null);
+ if(!r.ok)throw Error(data?.error||'http_'+r.status);
+ return data;
+}
+async function loadOccurrences(){
+ if(!currentJwt||privatePanel.getAttribute('aria-hidden')!=='false'||occurrencesLoading)return;
+ occurrencesLoading=true;
+ const button=document.getElementById('occurrences-refresh'),message=document.getElementById('occurrences-message'),list=document.getElementById('occurrences-list'),summary=document.getElementById('occurrences-summary');
+ button.disabled=true;message.textContent='Carregando ocorrências…';list.replaceChildren();summary.replaceChildren();
+ try{
+  const result=await occurrenceApi('GET',null,document.getElementById('occurrences-status').value);
+  if(!Array.isArray(result.items))throw Error('resposta_invalida');
+  const items=result.items;
+  for(const [label,num] of [['Ocorrências exibidas',items.length],['Abertas ou reabertas',items.filter(x=>x.status==='open'||x.status==='reopened').length],['Em análise',items.filter(x=>x.status==='in_progress').length]]){
+   const card=document.createElement('article');card.className='card';const strong=occurrenceElement('strong',num),p=occurrenceElement('p',label);strong.style.fontSize='23px';card.append(strong,p);summary.append(card);
+  }
+  if(!items.length)list.append(occurrenceElement('p','Nenhuma ocorrência cadastrada para este filtro.','ops-empty'));
+  for(const item of items){
+   const card=document.createElement('article');card.className='ops-item';
+   const e=item.connect_events||{},name=occurrenceElement('strong',e.summary||'Evento do Connect');
+   const state=occurrenceElement('span',occurrenceStates[item.status]||item.status,'occ-state '+item.status);
+   const meta=occurrenceElement('p','Ocorrência #'+item.id+' · Evento #'+item.event_id+' · Atualizada em '+formatOccurrenceDate(item.updated_at));
+   card.append(name,state,meta);
+   const actionRow=document.createElement('div');actionRow.className='occ-actions';
+   const moves={open:[['in_progress','Iniciar análise'],['resolved','Resolver']],in_progress:[['resolved','Resolver']],resolved:[['reopened','Reabrir']],reopened:[['in_progress','Retomar análise'],['resolved','Resolver']]};
+   const note=document.createElement('textarea');note.maxLength=240;note.placeholder='Nota opcional (até 240 caracteres)';note.setAttribute('aria-label','Nota para ocorrência '+item.id);
+   if((moves[item.status]||[]).length){actionRow.append(note);
+    for(const [next,label] of moves[item.status]){
+     const b=document.createElement('button');b.type='button';b.textContent=label;
+     b.addEventListener('click',async()=>{
+      if(!window.confirm('Confirmar mudança para '+(occurrenceStates[next]||next)+'?'))return;
+      for(const x of actionRow.querySelectorAll('button'))x.disabled=true;
+      try{await occurrenceApi('POST',{action:'transition',occurrence_id:item.id,expected_status:item.status,next_status:next,note:note.value});message.textContent='Situação atualizada e registrada no histórico.';await loadOccurrences()}
+      catch(err){message.textContent='Alteração não concluída ('+(err?.message||'erro')+'). Atualize a lista antes de tentar novamente.';for(const x of actionRow.querySelectorAll('button'))x.disabled=false}
+     });actionRow.append(b);
+    }
+    card.append(actionRow);
+   }
+   const details=document.createElement('details');details.className='occ-history';
+   const sum=occurrenceElement('summary','Histórico de alterações');details.append(sum);
+   if(!Array.isArray(item.actions)||!item.actions.length)details.append(occurrenceElement('p','Nenhuma alteração registrada.'));
+   else for(const a of item.actions){const row=occurrenceElement('p',formatOccurrenceDate(a.acted_at)+' · '+(occurrenceStates[a.old_status]||'Início')+' → '+(occurrenceStates[a.new_status]||a.new_status)+(a.note?' · '+a.note:''));details.append(row)}
+   card.append(details);list.append(card);
+  }
+  message.textContent=items.length+' ocorrência(s) exibida(s).'+(items.length===100?' Consulta limitada a 100 registros.':'');
+ }catch(err){message.textContent='Não foi possível carregar ocorrências ('+(err?.message||'erro')+').'}
+ finally{button.disabled=false;occurrencesLoading=false}
+}
+async function loadOccurrenceCandidates(){
+ if(!currentJwt||privatePanel.getAttribute('aria-hidden')!=='false')return;
+ const button=document.getElementById('occurrences-candidates-refresh'),message=document.getElementById('occurrences-candidates-message'),list=document.getElementById('occurrences-candidates');
+ button.disabled=true;message.textContent='Buscando eventos relevantes…';list.replaceChildren();
+ try{
+  const request=async(severity)=>{
+   const params=new URLSearchParams({mode:'events',severity,offset:'0'});
+   const r=await fetch(liveUrl+'?'+params,{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(18000)});
+   const body=await r.json().catch(()=>null);if(!r.ok||!Array.isArray(body?.events))throw Error(body?.error||'consulta_indisponivel');return body.events;
+  };
+  const [errors,warnings]=await Promise.all([request('error'),request('warning')]);
+  const events=[...errors,...warnings].sort((a,b)=>Date.parse(b.occurred_at)-Date.parse(a.occurred_at)).slice(0,30);
+  if(!events.length)list.append(occurrenceElement('p','Nenhum evento de atenção ou erro registrado.','ops-empty'));
+  for(const event of events){
+   const item=document.createElement('article');item.className='ops-item';
+   item.append(occurrenceElement('strong',event.summary||'Evento do Connect'));
+   item.append(occurrenceElement('p',(event.severity==='error'?'Erro':'Alerta')+' · '+formatOccurrenceDate(event.occurred_at)));
+   const button=document.createElement('button');button.type='button';button.className='button alt';button.textContent='Abrir acompanhamento';
+   button.addEventListener('click',async()=>{
+    if(!window.confirm('Abrir acompanhamento para este evento do Connect?'))return;
+    button.disabled=true;
+    try{const result=await occurrenceApi('POST',{action:'open',event_id:event.id});message.textContent=result.result?.created?'Ocorrência aberta.':'Este evento já possui acompanhamento.';await loadOccurrences()}
+    catch(err){message.textContent='Não foi possível abrir ocorrência ('+(err?.message||'erro')+').'}
+    finally{button.disabled=false}
+   });item.append(button);list.append(item);
+  }
+  message.textContent=events.length+' evento(s) recente(s) de alerta ou erro. A busca considera as primeiras 50 ocorrências de cada prioridade.';
+ }catch(err){message.textContent='Não foi possível consultar eventos ('+(err?.message||'erro')+').'}
+ finally{button.disabled=false}
+}
+document.getElementById('occurrences-refresh').addEventListener('click',loadOccurrences);
+document.getElementById('occurrences-status').addEventListener('change',loadOccurrences);
+document.getElementById('occurrences-candidates-refresh').addEventListener('click',loadOccurrenceCandidates);
 
 authorize();
 </script></body></html>

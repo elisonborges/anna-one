@@ -139,6 +139,48 @@ Deno.serve(async(req:Request)=>{
    return reply({schema_version:"1.0",period,generated_at:new Date().toISOString(),source:"connect_events",total_events:items.length,important_events:important.length,warnings:items.filter((e:any)=>e.severity==="warning").length,errors:items.filter((e:any)=>e.severity==="error").length,by_type:byType,recurring_sources:recurring,latest_important:important.slice(0,10).map((e:any)=>({occurred_at:e.occurred_at,event_type:e.event_type,severity:e.severity,summary:String(e.summary||"").slice(0,240)})),truncated:items.length===1000,recurrence_rule:"3 ou mais eventos de alerta/erro por fonte no período. Fonte não especificada agrupa ocorrências sem identificação e não implica causa comum.",note:"Somente eventos do Connect; não inclui medições do Health Monitor."});
   }catch{return reply({error:"operations_source_unavailable"},503)}
  }
+ if(mode==="record_detail"){
+  if(req.method!=="GET")return reply({error:"method_denied"},405);
+  if(!sb||!serviceKey)return reply({error:"detail_source_not_configured"},503);
+  const params=new URL(req.url).searchParams,kind=params.get("kind"),idText=params.get("id")||"";
+  const id=Number(idText);
+  if(!["event","occurrence"].includes(kind||"")||!/^[1-9][0-9]{0,14}$/.test(idText)||!Number.isSafeInteger(id))return reply({error:"invalid_detail_request"},400);
+  const getOne=async(table:string,filters:Record<string,string>,fields:string)=>{
+   const url=new URL(api(table));
+   url.searchParams.set("select",fields);
+   url.searchParams.set("limit","1");
+   for(const [k,v] of Object.entries(filters))url.searchParams.set(k,"eq."+v);
+   const response=await fetch(url,{headers:svcHeaders,cache:"no-store",signal:AbortSignal.timeout(8500)});
+   if(!response.ok)throw Error("detail_unavailable");
+   const rows=await response.json();
+   if(!Array.isArray(rows))throw Error("detail_invalid");
+   return rows[0]||null;
+  };
+  try{
+   let event:any=null,occurrence:any=null,actions:any[]=[];
+   if(kind==="event"){
+    event=await getOne("connect_events",{id:idText},"id,occurred_at,source,event_type,severity,summary,context");
+    if(!event)return reply({error:"event_not_found"},404);
+    occurrence=await getOne("connect_occurrences",{event_id:idText},"id,event_id,status,created_at,updated_at");
+   }else{
+    occurrence=await getOne("connect_occurrences",{id:idText},"id,event_id,status,created_at,updated_at");
+    if(!occurrence)return reply({error:"occurrence_not_found"},404);
+    event=await getOne("connect_events",{id:String(occurrence.event_id)},"id,occurred_at,source,event_type,severity,summary,context");
+   }
+   if(occurrence){
+    const url=new URL(api("connect_occurrence_actions"));
+    url.searchParams.set("select","old_status,new_status,acted_at,note");
+    url.searchParams.set("occurrence_id","eq."+occurrence.id);
+    url.searchParams.set("order","acted_at.desc");
+    url.searchParams.set("limit","100");
+    const response=await fetch(url,{headers:svcHeaders,cache:"no-store",signal:AbortSignal.timeout(8500)});
+    if(!response.ok)throw Error("history_unavailable");
+    actions=await response.json();
+    if(!Array.isArray(actions))throw Error("history_invalid");
+   }
+   return reply({schema_version:"1.0",kind,generated_at:new Date().toISOString(),event,occurrence,actions,history_limit:100,read_only:true});
+  }catch{return reply({error:"detail_source_unavailable"},503)}
+ }
  if(mode==="events"){
   if(req.method!=="GET")return reply({error:"method_denied"},405);
   if(!sb||!serviceKey)return reply({error:"events_source_not_configured"},503);

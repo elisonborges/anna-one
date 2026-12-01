@@ -19,7 +19,13 @@ export async function handleDiaryClosure(request,url,sql,{institution,user,manag
  if(request.method==="GET"){
   const records=await sql`SELECT id,period_start,period_end,status,revision,updated_at FROM public.agenda_diary_closures WHERE assignment_id=${assignment}::uuid ORDER BY period_start,period_end`;
   const existing=await sql`SELECT * FROM public.agenda_diary_closures WHERE assignment_id=${assignment}::uuid AND period_start=${lo}::date AND period_end=${hi}::date`;
-  const c=existing[0]??null,history=c?await sql`SELECT id,action,note,created_at,actor_id,version FROM public.agenda_diary_closure_history WHERE closure_id=${c.id}::uuid ORDER BY created_at DESC,id`:[];
+  const c=existing[0]??null,history=c?await sql`SELECT id,action,note,created_at,actor_id,version->>'revision' AS revision,version->>'status' AS status FROM public.agenda_diary_closure_history WHERE closure_id=${c.id}::uuid ORDER BY created_at DESC,id`:[];
+  const versionId=url.searchParams.get("version_id");
+  if(versionId){
+   if(!c||!uuid(versionId))return reply({error:"Versão indisponível"},404,cors);
+   const versions=await sql`SELECT id,action,note,created_at,actor_id,version FROM public.agenda_diary_closure_history WHERE id=${versionId}::uuid AND closure_id=${c.id}::uuid`;
+   return versions.length?reply({history_version:versions[0]},200,cors):reply({error:"Versão indisponível"},404,cors);
+  }
   const preview=(c&&["submitted","closed"].includes(c.status))?c.snapshot:(await sql`SELECT public.agenda_diary_snapshot(${assignment}::uuid,${lo}::date,${hi}::date,${today}::date) AS snapshot`)[0].snapshot;
   return reply({manager,can_submit,today,bounds,records,closure:c,history,preview},200,cors);
  }

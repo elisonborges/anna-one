@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0c2646"><title>Connect | Administração v0.6</title>
+<meta name="theme-color" content="#0c2646"><title>Connect | Administração v0.7</title>
 <link rel="icon" href="../assets/anna-symbol.svg" type="image/svg+xml">
 <style>
 :root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#1a324a;background:#f3f7fd}*{box-sizing:border-box}
@@ -14,7 +14,7 @@ main{max-width:1050px;margin:auto;padding:22px 20px 60px}.panel{background:#fff;
 button,.button{border:0;border-radius:9px;padding:11px 16px;background:#145c9a;color:#fff;font-weight:700;font:inherit;cursor:pointer;display:inline-block;text-decoration:none}.button.alt{background:#e6eff8;color:#16476c}button:focus-visible,a:focus-visible{outline:3px solid #ffc658;outline-offset:2px}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.muted{color:#586e85;font-size:13px;line-height:1.6}#private{display:none}#private[aria-hidden="false"]{display:block}#retry{display:none}
 footer{font-size:12px;color:#697d8d;margin-top:24px} @media(max-width:680px){.cards{grid-template-columns:1fr}}
 </style></head>
-<body><header><nav><span>AnnA One · Connect</span><a href="./">← Catálogo</a></nav><h1>Administração do Connect</h1><p>V0.6 · acesso administrativo associado à autenticação AnnA One</p></header>
+<body><header><nav><span>AnnA One · Connect</span><a href="./">← Catálogo</a></nav><h1>Administração do Connect</h1><p>V0.7 · acesso administrativo associado à autenticação AnnA One</p></header>
 <main>
 <section class="panel" id="gate" role="status" aria-live="polite"><div><strong id="status">Validando autenticação e permissão Master…</strong><p id="detail">Esta área não utiliza senhas ou permissões próprias.</p><div class="row"><a id="login" class="button alt" style="display:none" href="../app/login-neon.html">Entrar no AnnA One</a><button id="retry" type="button">Verificar novamente</button></div></div></section>
 <div id="private" aria-hidden="true">
@@ -25,7 +25,13 @@ footer{font-size:12px;color:#697d8d;margin-top:24px} @media(max-width:680px){.ca
 <article class="card"><strong>Unidades e ambientes locais</strong><p>LabManager, Agent, Service Desk e sistemas offline, preservando cada aplicação.</p><span class="pill">Planejado</span></article>
 </div></section>
 <section class="panel"><h2>Estado desta entrega</h2><p class="muted">Autenticação compartilhada e autorização Master por endpoint existente: implementadas nesta página. Catálogo técnico: disponível em página pública. Configuração, sincronização, monitoramento em tempo real e acesso a bancos: não implementados.</p><a class="button alt" href="./">Ver catálogo</a></section>
-<section class="panel" id="diagnostic-panel"><h2>Diagnóstico das conexões — v0.6</h2>
+<section class="panel" id="smoke-status">
+<h2>Segurança da API — testes automatizados</h2>
+<p class="muted">O Connect possui um workflow independente de testes negativos no GitHub Actions. Ele testa bloqueios de requisições sem origem, com origem indevida, sem token, com token inválido e preflight CORS. Não usa credenciais nem consulta dados institucionais.</p>
+<p class="muted">Os testes de autorização Master e leitura das instituições devem ser executados no diagnóstico autenticado abaixo. Resultados do workflow são consultados no GitHub, não presumidos por esta página.</p>
+<a class="button alt" href="https://github.com/elisonborges/anna-one/actions/workflows/connect-smoke.yml" target="_blank" rel="noopener noreferrer">Consultar testes de segurança no GitHub</a>
+</section>
+<section class="panel" id="diagnostic-panel"><h2>Diagnóstico das conexões — v0.7</h2>
 <p class="muted">Verificações independentes, somente leitura, executadas no servidor após autorização Master. Não enviam e-mails, não criam instituições e não alteram os vínculos.</p>
 <div class="row"><button id="run-diagnostics" type="button">Verificar conexões</button><span id="diagnostic-status" class="muted" role="status" aria-live="polite">Diagnóstico não executado nesta sessão.</span></div>
 <div id="diagnostic-results" class="cards" style="margin-top:14px" aria-live="polite"></div></section>
@@ -39,14 +45,14 @@ footer{font-size:12px;color:#697d8d;margin-top:24px} @media(max-width:680px){.ca
 <div class="row" style="margin-top:12px"><button id="save-link" type="submit">Registrar correspondência</button><span id="link-message" class="muted" role="status" aria-live="polite"></span></div></form></div>
 <h2>Correspondências registradas</h2><div id="links-list" class="muted"></div>
 </div></section>
-<section class="panel" id="registry-section"><div class="row" style="justify-content:space-between"><div><h2>Registro de integrações — v0.6</h2><p class="muted">Inventário versionado no GitHub, consultado em tempo de execução. Evidência técnica não significa disponibilidade em tempo real.</p></div><button id="refresh-registry" type="button">Atualizar inventário</button></div>
+<section class="panel" id="registry-section"><div class="row" style="justify-content:space-between"><div><h2>Registro de integrações — v0.7</h2><p class="muted">Inventário versionado no GitHub, consultado em tempo de execução. Evidência técnica não significa disponibilidade em tempo real.</p></div><button id="refresh-registry" type="button">Atualizar inventário</button></div>
 <div class="row" style="margin:12px 0"><label>Filtrar situação <select id="registry-status" style="padding:9px;border:1px solid #cad8e9;border-radius:8px"><option value="">Todas</option><option value="verified">Verificado</option><option value="historical">Histórico</option><option value="planned">Planejado</option></select></label>
 <label>Pesquisar <input id="registry-search" type="search" placeholder="Serviço, vínculo ou evidência" style="padding:9px;border:1px solid #cad8e9;border-radius:8px;max-width:235px"></label></div>
 <p id="registry-message" class="muted" role="status" aria-live="polite">Aguardando autorização Master.</p>
 <div id="registry-summary" class="cards" style="margin-bottom:15px"></div><div id="registry-rows" style="display:grid;gap:10px"></div>
 <p class="muted">Os registros são somente leitura nesta versão. Inclusões e correções são versionadas em <code>connect/registry.json</code>. A edição persistente no painel depende de uma API autenticada própria, ainda não implantada.</p></section>
 </div>
-<footer>AnnA One Connect v0.6 · nenhuma credencial é armazenada por esta página · acesso negado por padrão quando a autorização não responde.</footer>
+<footer>AnnA One Connect v0.7 · nenhuma credencial é armazenada por esta página · acesso negado por padrão quando a autorização não responde.</footer>
 </main>
 <script type="module">
 const authUrl='https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth';

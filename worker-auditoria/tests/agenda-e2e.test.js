@@ -1,3 +1,4 @@
+import {validateCalendar,validateSchedule,calculateDiaryPlan} from "../src/agenda-diary-calendar.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
@@ -12,6 +13,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  const db=new Client({connectionString:url});await db.connect();t.after(()=>db.end());
  await db.query(await readFile(new URL("./agenda-schema.sql",import.meta.url),"utf8"));
  await db.query(await readFile(new URL("../migrations/agenda-class-diary.sql",import.meta.url),"utf8"));
+ await db.query(await readFile(new URL("../migrations/agenda-diary-calendar.sql",import.meta.url),"utf8"));
  const [a,b,teacher,other,manager,printer,foreign,revoked,module,assignment]=Array.from({length:10},()=>randomUUID());
  const q=(sql,...p)=>db.query(sql,p);
  await q("INSERT INTO institutions(id,name,slug) VALUES ($1,'Escola fictícia A','e2e-a'),($2,'Escola fictícia B','e2e-b')",a,b);
@@ -131,8 +133,25 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  assert.equal(records.entries.length,3);assert.equal(records.entries.find(x=>x.entry_id===diaryEntry).lesson_count,3);
  assert.equal(records.entries.find(x=>x.agenda_date==="2027-01-13").editorial_status,"draft");
  assert.equal(Number((await q("SELECT count(*) AS n FROM agenda_class_diary_history WHERE snapshot->>'origin' IN ('csv','manual')")).rows[0].n),2);
+ const calendarConfig={start:"2027-01-11",end:"2027-01-16",exceptions:[{date:"2027-01-14",kind:"closed",reason:"Recesso fictício"},{date:"2027-01-16",kind:"replacement",weekday:1,reason:"Reposição fictícia"}]};
+ const scheduleConfig={weekly:[1,2,3,4,5].map(weekday=>({weekday,slots:[{start:"07:00",end:"07:50"},{start:"07:50",end:"08:40"}]})),exceptions:[{date:"2027-01-13",reason:"Horário especial",slots:[{start:"07:00",end:"07:50"}]}]};
+ await call(teacher,"/class-diary/calendar","PUT",{kind:"calendar",config:calendarConfig},403,a,{year:"2027"});
+ await call(printer,"/class-diary/calendar","GET",null,403,a,{year:"2027"});
+ await call(manager,"/class-diary/calendar","GET",null,400,a,{year:"2026"});
+ await call(manager,"/class-diary/calendar","PUT",{kind:"calendar",config:calendarConfig},200,a,{year:"2027"});
+ await call(manager,"/class-diary/calendar","PUT",{kind:"schedule",config:scheduleConfig},200,a,params);
+ await call(other,"/class-diary/calendar","GET",null,403,a,params);
+ await call(foreign,"/class-diary/calendar","GET",null,403,a,params);
+ const calendarRead=await call(teacher,"/class-diary/calendar","GET",null,200,a,params);
+ assert.equal(calendarRead.plan.configured,true);assert.equal(calendarRead.plan.totals.expected_lessons,9);assert.equal(calendarRead.plan.totals.expected_minutes,450);
+ assert.equal(calendarRead.plan.rows.find(x=>x.date==="2027-01-14").planned,0);
+ assert.equal(calendarRead.plan.rows.find(x=>x.date==="2027-01-16").planned,2);
+ assert.equal((await call(foreign,"/class-diary/calendar","GET",null,200,b,{year:"2027"})).calendar,null);
+ assert.equal(Number((await q("SELECT count(*) AS n FROM agenda_calendar_history WHERE institution_id=$1",a)).rows[0].n),2);
  await q("UPDATE user_module_permissions SET enabled=false WHERE user_id=$1",teacher);
  await call(teacher,"/pending-tasks","GET",null,403);
 });
 
  test("Diário: validação de ano, confirmação e horário local",()=>{assert.equal(validDiaryYear("2026"),false);assert.equal(validDiaryYear("2027"),true);assert.equal(validDiaryYear("2101"),false);const b={entry_id:randomUUID(),confirmed:true,lesson_count:2,taught_content:"Aula"};assert.equal(validDiaryConfirmation(b),true);assert.equal(validDiaryConfirmation({...b,confirmed:false}),false);assert.equal(validDiaryConfirmation({...b,lesson_count:0}),false);assert.equal(validDiaryConfirmation({...b,taught_content:" "}),false);assert.equal(diaryToday(()=>new Date("2027-01-01T02:59:59Z")),"2026-12-31");});
+
+ test("Calendário: cálculo de reposição, feriado, lacunas e divergências",()=>{const year=2027,c=validateCalendar({start:"2027-01-11",end:"2027-01-17",exceptions:[{date:"2027-01-14",kind:"closed",reason:"Feriado"},{date:"2027-01-16",kind:"replacement",weekday:1,reason:"Reposição"}]},year),schedule=validateSchedule({weekly:[1,2,3,4,5].map(weekday=>({weekday,slots:[{start:"07:00",end:"07:50"},{start:"07:50",end:"08:40"}]})),exceptions:[{date:"2027-01-13",reason:"Especial",slots:[{start:"07:00",end:"07:50"}]}]},year);assert.ok(c&&schedule);const p=calculateDiaryPlan(c,schedule,[{agenda_date:"2027-01-12",lesson_count:1,confirmed_at:"yes"},{agenda_date:"2027-01-13",lesson_count:2,confirmed_at:"yes"},{agenda_date:"2027-01-15",lesson_count:null,confirmed_at:null}],"2027-01-15");assert.equal(p.totals.expected_lessons,9);assert.equal(p.totals.elapsed_lessons,7);assert.equal(p.totals.confirmed_lessons,3);assert.equal(p.totals.missing_dates,1);assert.equal(p.totals.partial_dates,1);assert.equal(p.totals.extra_dates,1);assert.equal(p.totals.unconfirmed_dates,1);assert.equal(p.rows.find(x=>x.date==="2027-01-16").status,"future");assert.equal(calculateDiaryPlan(null,schedule,[],"2027-01-15").configured,false);assert.equal(validateCalendar({...c,start:"2027-02-30"},year),null);assert.equal(validateSchedule({weekly:[{weekday:1,slots:[{start:"07:00",end:"08:00"},{start:"07:30",end:"08:30"}]}],exceptions:[]},year),null);});

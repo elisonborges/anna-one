@@ -31,7 +31,7 @@ export async function handleClassDiary(request,url,sql,{institution,user,manager
   const raw=url.searchParams.get("year"),assignment=url.searchParams.get("assignment_id");
   if(!validDiaryYear(raw)||assignment&&!uuid(assignment))return reply({error:"Informe ano letivo a partir de 2027 e atribuição válida"},400,cors);
   const year=Number(raw);
-  const assignments=await sql`SELECT a.id,a.grade,a.classroom,a.subject,a.academic_year,a.active,a.teacher_user_id,COALESCE(NULLIF(u.display_name,''),'Docente') AS teacher_name
+  const assignments=await sql`SELECT a.id,a.grade,a.classroom,a.subject,a.academic_year,a.active,a.teacher_user_id,(a.active AND a.teacher_user_id=${user}::uuid) AS can_import,COALESCE(NULLIF(u.display_name,''),'Docente') AS teacher_name
     FROM public.agenda_teaching_assignments a JOIN public.app_users u ON u.id=a.teacher_user_id
     WHERE a.institution_id=${institution}::uuid AND a.academic_year=${year} AND (${manager} OR a.teacher_user_id=${user}::uuid)
     ORDER BY a.grade,a.classroom,a.subject,u.display_name,a.id`;

@@ -1,3 +1,4 @@
+import {handleDiaryClosure,closureBounds} from "../src/agenda-diary-closure.js";
 import {handleDiaryReplication,validateReplication} from "../src/agenda-diary-replication.js";
 import {validateCalendar,validateSchedule,calculateDiaryPlan} from "../src/agenda-diary-calendar.js";
 import test from "node:test";
@@ -15,6 +16,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await db.query(await readFile(new URL("./agenda-schema.sql",import.meta.url),"utf8"));
  await db.query(await readFile(new URL("../migrations/agenda-class-diary.sql",import.meta.url),"utf8"));
  await db.query(await readFile(new URL("../migrations/agenda-diary-calendar.sql",import.meta.url),"utf8"));
+ await db.query(await readFile(new URL("../migrations/agenda-diary-closures.sql",import.meta.url),"utf8"));
  const [a,b,teacher,other,manager,printer,foreign,revoked,module,assignment]=Array.from({length:10},()=>randomUUID());
  const q=(sql,...p)=>db.query(sql,p);
  await q("INSERT INTO institutions(id,name,slug) VALUES ($1,'Escola fictícia A','e2e-a'),($2,'Escola fictícia B','e2e-b')",a,b);
@@ -175,6 +177,47 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  assert.equal((await call(teacher,"/class-diary","GET",null,200,a,params)).entries.find(x=>x.entry_id===diaryEntry).lesson_count,3);
  await call(printer,"/class-diary/replicate","GET",null,403,a,{year:"2027",source_entry_id:diaryEntry});
  await call(foreign,"/class-diary/replicate","GET",null,403,a,{year:"2027",source_entry_id:diaryEntry});
+ // P5: fechamento sem lacunas, snapshot imutável, reabertura e bloqueios no banco.
+ const closeAssignment=randomUUID();
+ await q("INSERT INTO agenda_teaching_assignments(id,institution_id,teacher_user_id,academic_year,grade,classroom,subject) VALUES($1,$2,$3,2027,'7º','A','História')",closeAssignment,a,teacher);
+ const cp={year:"2027",assignment_id:closeAssignment,mode:"monthly",index:"1"};
+ const closure=async(actor,method,body,expected,mode="monthly",index=1,inst=a)=>{
+  const u=new URL("https://worker.invalid/v1/agenda/study-guides/class-diary/closure?year=2027&assignment_id="+closeAssignment+"&mode="+mode+"&index="+index);
+  const response=await handleDiaryClosure(new Request(u,{method,headers:{"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})}),u,adapter(),{institution:inst,user:actor,manager:actor===manager,teacher:actor===teacher||actor===other},{},()=>new Date("2027-12-31T15:00:00Z"));
+  const result=await response.json();assert.equal(response.status,expected,JSON.stringify(result));return result;
+ };
+ const simpleSchedule={weekly:[],exceptions:[{date:"2027-01-12",reason:"Aula",slots:[{start:"07:00",end:"07:50"}]}]};
+ await call(manager,"/class-diary/calendar","PUT",{kind:"schedule",config:simpleSchedule},200,a,{year:"2027",assignment_id:closeAssignment});
+ assert.equal((await closure(teacher,"GET",null,200)).preview.ready,false);
+ await closure(teacher,"POST",{action:"submit",confirmed:true},409);
+ await closure(other,"GET",null,403);await closure(teacher,"GET",null,403,"monthly",1,b);
+ const ci={assignment_id:closeAssignment,year:"2027",source:"manual",confirmed:true,rows:[{date:"2027-01-12",lesson_count:1,taught_content:"Aula confirmada"}]};
+ await runDiary(teacher,"teacher","POST",ci,200,fixed);
+ const ready=await closure(teacher,"GET",null,200);assert.equal(ready.preview.ready,true);assert.equal(ready.preview.totals.confirmed_lessons,1);assert.equal(ready.preview.totals.expected_minutes,50);
+ await closure(manager,"POST",{action:"submit",confirmed:true},403);
+ const submitted=await closure(teacher,"POST",{action:"submit",confirmed:true},200);assert.equal(submitted.closure.status,"submitted");
+ const entry=(await call(teacher,"/class-diary","GET",null,200,a,{year:"2027",assignment_id:closeAssignment})).entries[0];assert.equal(entry.locked,true);assert.equal(entry.can_confirm,false);
+ await assert.rejects(()=>runDiary(teacher,"teacher","PATCH",{entry_id:entry.entry_id,lesson_count:1,taught_content:"Alteração",confirmed:true},200,fixed),e=>e.code==="P7501");
+ await assert.rejects(()=>q("UPDATE agenda_daily_entries SET status='submitted' WHERE id=$1",entry.entry_id),e=>e.code==="P7501");
+ await assert.rejects(()=>runDiary(teacher,"teacher","POST",{...ci,rows:[{date:"2027-01-13",lesson_count:1,taught_content:"Bloqueada"}]},200,fixed),e=>e.code==="P7501");
+ await call(manager,"/class-diary/calendar","PUT",{kind:"schedule",config:{weekly:[],exceptions:[]}},409,a,{year:"2027",assignment_id:closeAssignment});
+ await call(manager,"/class-diary/calendar","PUT",{kind:"schedule",config:{...simpleSchedule,exceptions:[...simpleSchedule.exceptions,{date:"2027-02-01",reason:"Futura",slots:[]}]}},200,a,{year:"2027",assignment_id:closeAssignment});
+ await closure(teacher,"POST",{action:"close",confirmed:true},403);
+ await closure(manager,"POST",{action:"return",confirmed:true},400);
+ await closure(manager,"POST",{action:"return",confirmed:true,note:"Revisar conteúdo"},200);
+ await runDiary(teacher,"teacher","PATCH",{entry_id:entry.entry_id,lesson_count:1,taught_content:"Conteúdo corrigido",confirmed:true},200,fixed);
+ const secondSubmit=await closure(teacher,"POST",{action:"submit",confirmed:true},200);assert.equal(secondSubmit.closure.revision,2);
+ const approved=await closure(manager,"POST",{action:"close",confirmed:true},200);assert.equal(approved.closure.snapshot.entries[0].content,"Conteúdo corrigido");
+ const history=await closure(teacher,"GET",null,200);assert.equal(history.history.length,4);assert.equal(history.closure.status,"closed");
+ await closure(teacher,"POST",{action:"submit",confirmed:true},200,"annual",1);
+ await closure(manager,"POST",{action:"close",confirmed:true},200,"annual",1);
+ await closure(manager,"POST",{action:"reopen",confirmed:true,note:"Corrigir"},409);
+ await closure(manager,"POST",{action:"reopen",confirmed:true,note:"Corrigir anual"},200,"annual",1);
+ await closure(manager,"POST",{action:"reopen",confirmed:true,note:"Corrigir janeiro"},200);
+ const oldVersion=(await q("SELECT version FROM agenda_diary_closure_history WHERE closure_id=$1 AND action='close'",approved.closure.id)).rows[0].version;
+ await runDiary(teacher,"teacher","PATCH",{entry_id:entry.entry_id,lesson_count:1,taught_content:"Nova correção",confirmed:true},200,fixed);
+ assert.equal(oldVersion.snapshot.entries[0].content,"Conteúdo corrigido");
+ await call(printer,"/class-diary/closure","GET",null,403,a,cp);
  await q("UPDATE user_module_permissions SET enabled=false WHERE user_id=$1",teacher);
  await call(teacher,"/pending-tasks","GET",null,403);
 });
@@ -184,3 +227,5 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  test("Calendário: cálculo de reposição, feriado, lacunas e divergências",()=>{const year=2027,c=validateCalendar({start:"2027-01-11",end:"2027-01-17",exceptions:[{date:"2027-01-14",kind:"closed",reason:"Feriado"},{date:"2027-01-16",kind:"replacement",weekday:1,reason:"Reposição"}]},year),schedule=validateSchedule({weekly:[1,2,3,4,5].map(weekday=>({weekday,slots:[{start:"07:00",end:"07:50"},{start:"07:50",end:"08:40"}]})),exceptions:[{date:"2027-01-13",reason:"Especial",slots:[{start:"07:00",end:"07:50"}]}]},year);assert.ok(c&&schedule);const p=calculateDiaryPlan(c,schedule,[{agenda_date:"2027-01-12",lesson_count:1,confirmed_at:"yes"},{agenda_date:"2027-01-13",lesson_count:2,confirmed_at:"yes"},{agenda_date:"2027-01-15",lesson_count:null,confirmed_at:null}],"2027-01-15");assert.equal(p.totals.expected_lessons,9);assert.equal(p.totals.elapsed_lessons,7);assert.equal(p.totals.confirmed_lessons,3);assert.equal(p.totals.missing_dates,1);assert.equal(p.totals.partial_dates,1);assert.equal(p.totals.extra_dates,1);assert.equal(p.totals.unconfirmed_dates,1);assert.equal(p.rows.find(x=>x.date==="2027-01-16").status,"future");assert.equal(calculateDiaryPlan(null,schedule,[],"2027-01-15").configured,false);assert.equal(validateCalendar({...c,start:"2027-02-30"},year),null);assert.equal(validateSchedule({weekly:[{weekday:1,slots:[{start:"07:00",end:"08:00"},{start:"07:30",end:"08:30"}]}],exceptions:[]},year),null);});
 
  test("Replicação: confirmação, limites e datas válidas",()=>{const id=randomUUID(),x={assignment_id:id,date:"2027-02-28",lesson_count:1,taught_content:"Aula",confirmed:true},b={source_entry_id:randomUUID(),confirmed:true,targets:[x]};assert.ok(validateReplication(b,2027,"2027-03-01"));assert.equal(validateReplication({...b,confirmed:false},2027,"2027-03-01"),null);assert.equal(validateReplication({...b,targets:[{...x,date:"2027-02-30"}]},2027,"2027-03-01"),null);assert.equal(validateReplication({...b,targets:[{...x,date:"2026-02-28"}]},2027,"2027-03-01"),null);assert.equal(validateReplication({...b,targets:[x,x]},2027,"2027-03-01"),null);});
+
+ test("Fechamento: limites civis de período",()=>{assert.deepEqual(closureBounds("2028","monthly",2),{lo:"2028-02-01",hi:"2028-02-29"});assert.equal(closureBounds("2026","annual",1),null);assert.equal(closureBounds("2027","bimonthly",7),null);});

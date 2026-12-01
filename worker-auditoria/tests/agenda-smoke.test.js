@@ -1,0 +1,11 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../src/index.js";
+import {validReportPeriod} from "../src/agenda-institutional-report.js";
+const origin="https://agenda.annaone.com.br";
+const env={APP_ORIGIN:"https://annaone.com.br",AUTH_ISSUER:"https://example.invalid",AUTH_JWKS_URL:"https://example.invalid/jwks"};
+const req=(path,method="GET",headers={})=>worker.fetch(new Request("https://worker.invalid"+path,{method,headers:{Origin:origin,...headers}}),env);
+test("períodos válidos e datas inexistentes",()=>{assert.equal(validReportPeriod("2026-11-01","2026-11-30"),true);assert.equal(validReportPeriod("2026-02-30","2026-03-01"),false);assert.equal(validReportPeriod("2026-12-01","2026-11-30"),false);assert.equal(validReportPeriod("2025-01-01","2026-12-31"),false)});
+test("rotas da Agenda recusam acesso sem sessão",async()=>{for(const path of ["/v1/agenda/access","/v1/agenda/people","/v1/agenda/study-guides","/v1/agenda/study-guides/daily-entries","/v1/agenda/study-guides/print-jobs","/v1/agenda/study-guides/communications","/v1/agenda/study-guides/editorial-inbox","/v1/agenda/study-guides/editorial-distribution","/v1/agenda/study-guides/notifications","/v1/agenda/study-guides/institutional-report","/v1/agenda/study-guides/pending-tasks"]){const r=await req(path);assert.equal(r.status,401,path);assert.equal(r.headers.get("access-control-allow-origin"),origin,path)}});
+test("preflight permitido e origem externa bloqueada",async()=>{assert.equal((await req("/v1/agenda/study-guides","OPTIONS")).status,204);assert.equal((await req("/v1/agenda/study-guides","OPTIONS",{Origin:"https://example.invalid"})).status,403)});
+test("credencial malformada não autoriza mutações",async()=>{for(const method of ["POST","PATCH","DELETE"]){const r=await req("/v1/agenda/study-guides/print-jobs",method,{Authorization:"Bearer invalid"});assert.equal(r.status,401)}});

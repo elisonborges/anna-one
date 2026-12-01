@@ -29,6 +29,52 @@ Deno.serve(async(req:Request)=>{
   }catch{return false}
  };
  const mode=new URL(req.url).searchParams.get("mode");
+ if(mode==="occurrences"){
+  if(!sb||!serviceKey)return reply({error:"occurrences_source_not_configured"},503);
+  const read=async(table:string,query:string)=>{
+    const resp=await fetch(api(table)+query,{headers:svcHeaders,cache:"no-store",signal:AbortSignal.timeout(8000)});
+    if(!resp.ok)throw Error("source_unavailable");
+    const data=await resp.json();
+    if(!Array.isArray(data))throw Error("source_invalid");
+    return data;
+  };
+  if(req.method==="GET"){
+   const status=new URL(req.url).searchParams.get("status")||"";
+   if(status&&!["open","in_progress","resolved","reopened"].includes(status))return reply({error:"invalid_status"},400);
+   try{
+    const query="?select=id,event_id,status,created_at,updated_at,connect_events(id,occurred_at,event_type,severity,summary)&order=updated_at.desc&limit=100"+(status?"&status=eq."+status:"");
+    const items=await read("connect_occurrences",query);
+    const ids=items.map((x:any)=>x.id).filter((x:any)=>Number.isInteger(x)&&x>0);
+    let actions:any[]=[];
+    if(ids.length)actions=await read("connect_occurrence_actions","?select=occurrence_id,old_status,new_status,acted_at,note&occurrence_id=in.("+ids.join(",")+")&order=acted_at.desc&limit=500");
+    const byId=new Map<number,any[]>();
+    for(const a of actions){if(!byId.has(a.occurrence_id))byId.set(a.occurrence_id,[]);byId.get(a.occurrence_id)!.push(a)}
+    return reply({schema_version:"1.0",generated_at:new Date().toISOString(),items:items.map((x:any)=>({...x,actions:byId.get(x.id)||[]})),limit:100,events_scope:"connect_only",history_limited:actions.length===500});
+   }catch{return reply({error:"occurrences_source_unavailable"},503)}
+  }
+  if(req.method!=="POST")return reply({error:"method_denied"},405);
+  if(Number(req.headers.get("content-length")||0)>1024)return reply({error:"request_too_large"},413);
+  let data:any;
+  try{const raw=await req.text();if(raw.length>1024)return reply({error:"request_too_large"},413);data=JSON.parse(raw)}catch{return reply({error:"invalid_json"},400)}
+  const positive=(x:unknown)=>Number.isSafeInteger(x)&&Number(x)>0;
+  let rpc="",payload:Record<string,unknown>={};
+  if(data?.action==="open"&&positive(data.event_id)){
+   rpc="connect_start_occurrence";payload={p_event_id:data.event_id};
+  }else if(data?.action==="transition"&&positive(data.occurrence_id)&&["open","in_progress","resolved","reopened"].includes(data.expected_status)&&["in_progress","resolved","reopened"].includes(data.next_status)&&typeof data.note==="string"&&data.note.length<=240){
+   rpc="connect_change_occurrence";payload={p_id:data.occurrence_id,p_expected:data.expected_status,p_status:data.next_status,p_note:data.note};
+  }else return reply({error:"invalid_action"},400);
+  try{
+   const result=await fetch(sb+"/rest/v1/rpc/"+rpc,{method:"POST",headers:svcHeaders,body:JSON.stringify(payload),signal:AbortSignal.timeout(8500)});
+   const body=await result.json().catch(()=>null);
+   if(!result.ok){
+    const message=typeof body?.message==="string"?body.message:"";
+    if(["event_not_eligible","occurrence_not_found"].includes(message))return reply({error:message},404);
+    if(["invalid_transition","status_conflict"].includes(message))return reply({error:message},409);
+    return reply({error:"occurrence_write_unavailable"},503);
+   }
+   return reply({ok:true,result:body},rpc==="connect_start_occurrence"?201:200);
+  }catch{return reply({error:"occurrence_write_unavailable"},503)}
+ }
  if(mode==="operations"){
   if(req.method!=="GET")return reply({error:"method_denied"},405);
   if(!sb||!serviceKey)return reply({error:"events_source_not_configured"},503);

@@ -7,11 +7,11 @@ const reply=(body,status=200,cors={})=>new Response(JSON.stringify(body),{status
 const uuid=x=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 const clean=(v,n)=>typeof v==="string"?v.trim().slice(0,n):"";
 const date=x=>x===null||x===""||typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x);
-export async function handleStudyGuides(request,env,cors,url){
+export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
   let identity;
   try{identity=await verifyBearer(request,env)}catch{return reply({error:"Autenticação central necessária"},401,cors)}
   if(!env.DATABASE_URL)return reply({error:"Banco central indisponível"},503,cors);
-  const sql=neon(env.DATABASE_URL),user=identity.userId;
+  const sql=sqlFactory(env.DATABASE_URL),user=identity.userId;
   try{
     const master=await sql`SELECT EXISTS(SELECT 1 FROM public.platform_admins WHERE user_id=${user}::uuid) AS ok`;
     const isMaster=master[0]?.ok===true;
@@ -381,7 +381,7 @@ export async function handleStudyGuides(request,env,cors,url){
         SET topics=${clean(body.topics,20000)},materials=${clean(body.materials,20000)},status=${status},updated_at=now()
         FROM public.agenda_study_guides g
         WHERE s.id=${id}::uuid AND s.guide_id=g.id AND g.institution_id=${institution}::uuid
-          AND g.status<>'published' AND ( ${manager} OR (s.teacher_user_id=${user}::uuid AND g.status='open' AND ${body.action} IN ('draft','submitted')))
+          AND g.status<>'published' AND ( ${manager} OR (s.teacher_user_id=${user}::uuid AND (g.status='open' OR (g.status='review' AND s.status IN ('pending','revision'))) AND ${body.action} IN ('draft','submitted')))
           AND ( ${manager} OR s.status IN ('pending','revision','submitted'))
         RETURNING s.id,s.guide_id,s.teacher_user_id,s.updated_at,s.subject), notices AS (INSERT INTO public.agenda_notifications(institution_id,recipient_id,guide_id,event_key,title,message) SELECT ${institution}::uuid,c.teacher_user_id,c.guide_id,c.id::text||':'||${status}||':'||c.updated_at::text,CASE WHEN ${status}='approved' THEN 'Disciplina aprovada' ELSE 'Correção solicitada' END,c.subject FROM changed c WHERE ${status} IN ('approved','revision') ON CONFLICT DO NOTHING RETURNING id)  , coordinator_notices AS (INSERT INTO public.agenda_notifications(institution_id,recipient_id,guide_id,event_key,title,message)
       SELECT DISTINCT ${institution}::uuid,m.user_id,c.guide_id,c.id::text||':submitted:'||c.updated_at::text,'Disciplina enviada',c.subject FROM changed c JOIN public.memberships m ON m.institution_id=${institution}::uuid AND m.active=true AND m.role IN ('institution_admin','manager') WHERE ${status}='submitted' ON CONFLICT DO NOTHING RETURNING id) SELECT id FROM changed`;

@@ -37,7 +37,7 @@ Deno.serve(async(req:Request)=>{
   const offsetRaw=params.get("offset")||"0",offset=Number(offsetRaw);
   if(severity&&!["info","warning","error"].includes(severity))return reply({error:"invalid_severity"},400);
   if(type&&!["diagnostic_completed","diagnostic_degraded","mapping_created","integration_error"].includes(type))return reply({error:"invalid_event_type"},400);
-  if(!/^\\d{1,3}$/.test(offsetRaw)||!Number.isInteger(offset)||offset>500)return reply({error:"invalid_offset"},400);
+  if(!/^\d{1,3}$/.test(offsetRaw)||!Number.isInteger(offset)||offset>500)return reply({error:"invalid_offset"},400);
   try{
    const url=new URL(api("connect_events"));
    url.searchParams.set("select","id,occurred_at,source,event_type,severity,summary,context");

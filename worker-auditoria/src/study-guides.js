@@ -31,6 +31,26 @@ export async function handleStudyGuides(request,env,cors,url){
     if(!grant)return reply({error:"Instituição não autorizada"},403,cors);
     const manager=isMaster||["institution_admin","manager","coordinator","coordenacao","coordenador"].includes(grant.role);
     const base="/v1/agenda/study-guides";
+    if(url.pathname===base+"/print-jobs"){
+      if(!manager)return reply({error:"Acesso restrito à coordenação"},403,cors);
+      if(request.method==="GET"){
+        const jobs=await sql`SELECT j.*,COALESCE((SELECT sum(e.copies) FROM public.agenda_print_events e WHERE e.job_id=j.id),0) AS printed_copies FROM public.agenda_print_jobs j WHERE institution_id=${institution}::uuid ORDER BY created_at DESC LIMIT 100`;
+        return reply({jobs},200,cors);
+      }
+      const b=await request.json().catch(()=>null);
+      if(!Number.isInteger(b?.copies)||b.copies<1||b.copies>500)return reply({error:"Quantidade inválida"},400,cors);
+      if(request.method==="POST"){
+        const grade=clean(b.grade,100),classroom=clean(b.classroom,100),day=b.day;
+        if(!grade||typeof day!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Array.isArray(b.entry_ids)||!b.entry_ids.length||!b.entry_ids.every(uuid))return reply({error:"Turma, data ou conferência inválida"},400,cors);
+        const rows=await sql`WITH source AS (SELECT e.id,e.status,a.subject,e.review_content AS content FROM public.agenda_daily_entries e JOIN public.agenda_teaching_assignments a ON a.id=e.assignment_id WHERE a.institution_id=${institution}::uuid AND a.grade=${grade} AND a.classroom=${classroom} AND e.agenda_date=${day}::date), snapshot AS (SELECT jsonb_agg(jsonb_build_object('id',id,'subject',subject,'content',content) ORDER BY subject,id) AS entries FROM source HAVING count(*)>0 AND bool_and(status='approved') AND array_agg(id ORDER BY id)=ARRAY(SELECT DISTINCT x FROM unnest(${b.entry_ids}::uuid[]) AS x ORDER BY x)) INSERT INTO public.agenda_print_jobs(institution_id,approved_by,grade,classroom,agenda_date,snapshot,copies) SELECT ${institution}::uuid,${user}::uuid,${grade},${classroom},${day}::date,jsonb_build_object('institution',${grant.name}::text,'entries',entries),${b.copies} FROM snapshot ON CONFLICT DO NOTHING RETURNING id`;
+        return rows.length?reply(rows[0],201,cors):reply({error:"Documento já liberado ou conteúdo alterado; confira novamente"},409,cors);
+      }
+      if(request.method==="PATCH"&&uuid(b.id)&&b.confirmed===true){
+        const rows=await sql`INSERT INTO public.agenda_print_events(job_id,actor_id,copies) SELECT id,${user}::uuid,${b.copies} FROM public.agenda_print_jobs WHERE id=${b.id}::uuid AND institution_id=${institution}::uuid RETURNING id`;
+        return rows.length?reply({saved:true},200,cors):reply({error:"Documento indisponível"},404,cors);
+      }
+      return reply({error:"Ação inválida"},400,cors);
+    }
     if(url.pathname===base+"/daily-entries/suggest"){
       if(!manager)return reply({error:"Acesso restrito à revisão"},403,cors);
       if(request.method!=="POST")return reply({error:"Método não permitido"},405,cors);

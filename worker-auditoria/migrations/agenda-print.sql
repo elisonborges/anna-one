@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS public.agenda_print_jobs (
+id uuid PRIMARY KEY DEFAULT gen_random_uuid(), institution_id uuid NOT NULL REFERENCES public.institutions(id), approved_by uuid NOT NULL REFERENCES public.app_users(id), grade text NOT NULL, classroom text NOT NULL, agenda_date date NOT NULL, snapshot jsonb NOT NULL, copies integer NOT NULL CHECK(copies BETWEEN 1 AND 500), created_at timestamptz NOT NULL DEFAULT now());
+CREATE UNIQUE INDEX IF NOT EXISTS agenda_print_jobs_snapshot_idx ON public.agenda_print_jobs(institution_id,grade,classroom,agenda_date,md5(snapshot::text));
+ALTER TABLE public.agenda_print_jobs ENABLE ROW LEVEL SECURITY;
+CREATE TABLE IF NOT EXISTS public.agenda_print_events (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), job_id uuid NOT NULL REFERENCES public.agenda_print_jobs(id), actor_id uuid NOT NULL REFERENCES public.app_users(id), copies integer NOT NULL CHECK(copies BETWEEN 1 AND 500), created_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE public.agenda_print_events ENABLE ROW LEVEL SECURITY;

@@ -9,6 +9,20 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    services:
+      agenda-test:
+        image: postgres:16
+        env:
+          POSTGRES_USER: agenda_test
+          POSTGRES_PASSWORD: agenda_test
+          POSTGRES_DB: agenda_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U agenda_test -d agenda_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Obter código corrigido do Worker
         uses: actions/checkout@v4
@@ -21,9 +35,11 @@ jobs:
       - name: Instalar dependência do banco Neon
         working-directory: worker-auditoria
         run: |
-          npm install --no-save --no-package-lock @neondatabase/serverless
+          npm install --no-save --no-package-lock @neondatabase/serverless pg
       - name: Validar código e autenticação antes do deploy
         working-directory: worker-auditoria
+        env:
+          AGENDA_TEST_DATABASE_URL: postgresql://agenda_test:agenda_test@127.0.0.1:5432/agenda_test
         run: |
           npm run check
           npm test

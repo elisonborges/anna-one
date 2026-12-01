@@ -6,7 +6,7 @@ import {agendaPendingTasks} from "./agenda-pending-tasks.js";
 const reply=(body,status=200,cors={})=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...cors}});
 const uuid=x=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 const clean=(v,n)=>typeof v==="string"?v.trim().slice(0,n):"";
-const date=x=>x===null||x===""||typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x);
+const date=x=>x==null||x===""||typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x);
 export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
   let identity;
   try{identity=await verifyBearer(request,env)}catch{return reply({error:"Autenticação central necessária"},401,cors)}

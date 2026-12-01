@@ -1,60 +1,101 @@
-<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0c2646"><title>Connect | Administração v0.8</title>
-<link rel="icon" href="../assets/anna-symbol.svg" type="image/svg+xml">
-<style>
-:root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#1a324a;background:#f3f7fd}*{box-sizing:border-box}
-body{margin:0}header{background:linear-gradient(115deg,#0b294c,#145b97);color:#fff;padding:20px max(20px,calc((100vw - 1050px)/2)) 30px}
-nav{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}nav a{color:#e3f2ff;text-decoration:none;font-weight:700;font-size:13px}
-h1{margin:27px 0 8px;font-size:clamp(26px,5vw,36px)}header p{margin:0;color:#d4e5f7;line-height:1.5}
-main{max-width:1050px;margin:auto;padding:22px 20px 60px}.panel{background:#fff;border:1px solid #dce6f0;border-radius:15px;padding:20px;margin-bottom:16px}.panel h2{margin:0 0 12px;font-size:19px}
-#gate{display:flex;align-items:center;gap:12px;min-height:90px}#gate strong{display:block}#gate p{margin:5px 0;color:#65768b;font-size:14px}
-.tag{display:inline-block;background:#e5f5eb;color:#185d37;border-radius:30px;font-size:12px;padding:6px 10px;font-weight:750}
-.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.card{border:1px solid #dfebf4;border-radius:12px;padding:16px}.card strong{display:block;margin-bottom:7px}.card p{color:#546d86;font-size:13px;line-height:1.55;margin:0}.pill{font-size:11px;color:#806225;background:#fff3d7;padding:4px 8px;border-radius:20px;display:inline-block;margin-top:10px}
-button,.button{border:0;border-radius:9px;padding:11px 16px;background:#145c9a;color:#fff;font-weight:700;font:inherit;cursor:pointer;display:inline-block;text-decoration:none}.button.alt{background:#e6eff8;color:#16476c}button:focus-visible,a:focus-visible{outline:3px solid #ffc658;outline-offset:2px}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.muted{color:#586e85;font-size:13px;line-height:1.6}#private{display:none}#private[aria-hidden="false"]{display:block}#retry{display:none}
-footer{font-size:12px;color:#697d8d;margin-top:24px} @media(max-width:680px){.cards{grid-template-columns:1fr}}
-</style></head>
-<body><header><nav><span>AnnA One · Connect</span><a href="./">← Catálogo</a></nav><h1>Administração do Connect</h1><p>V0.8 · acesso administrativo associado à autenticação AnnA One</p></header>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0e2e52"><meta name="description" content="Painel de integrações AnnA One Connect.">
+<title>AnnA One Connect | Administração v0.9</title><link rel="icon" href="../assets/anna-symbol.svg" type="image/svg+xml">
+<style>:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f5f7fb;color:#182d46}
+*{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}
+a{color:inherit}.topbar{background:#0e2e52;color:#fff;padding:13px max(20px,calc((100vw - 1080px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:12px;text-decoration:none;font-weight:800;font-size:16px}.brand img{width:35px;height:35px}.brand small{display:block;color:#b9d7f5;font-size:10px;font-weight:650;letter-spacing:.5px}
+.toplinks{display:flex;gap:15px;align-items:center;font-size:13px;font-weight:700}.toplinks a{text-decoration:none;color:#d8e9fa}
+.hero{max-width:1120px;margin:auto;padding:30px 20px 19px}.eyebrow{color:#1468ac;font-weight:800;letter-spacing:1.3px;font-size:11px;text-transform:uppercase}.hero h1{font-size:clamp(25px,3.5vw,33px);margin:7px 0}.hero p{color:#61748a;line-height:1.55;margin:0;font-size:14px}
+main{max-width:1120px;margin:auto;padding:0 20px 52px}
+.panel{background:#fff;border:1px solid #dce5ef;border-radius:15px;padding:22px;margin-bottom:16px;box-shadow:0 2px 9px #173b6106}
+.panel h2{font-size:20px;letter-spacing:-.3px;margin:0 0 10px}.panel h3{font-size:16px;margin:0 0 8px}
+.muted{color:#5a7087;font-size:13px;line-height:1.6}.muted code{overflow-wrap:anywhere}.row{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+button,.button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:43px;border:0;border-radius:10px;background:#1369ad;color:#fff;text-decoration:none;font-weight:750;font-size:13px;padding:11px 16px;cursor:pointer;transition:background .12s}
+button:hover,.button:hover{background:#0d4f88}.button.alt{background:#eaf1fa;color:#174b79}.button.alt:hover{background:#d5e5f6}
+button:disabled{opacity:.55;cursor:not-allowed}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #f4b73f;outline-offset:2px}
+#gate{border-left:4px solid #7d92ac;padding:17px 22px}#gate strong{font-size:14px}#gate p{margin:5px 0 10px;color:#61748a;font-size:13px}
+#retry,#login{display:none}
+#private{display:none}#private[aria-hidden="false"]{display:block}
+.accountstrip{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:11px 15px;border:1px solid #d7e8dc;background:#f1faf3;border-radius:12px;margin:0 0 17px}
+.accountstrip .tag{font-size:12px;color:#20623c;font-weight:800}.accountstrip button{background:#fff;color:#33536d;border:1px solid #cbdde8;padding:8px 12px;min-height:36px}
+.shell{display:grid;grid-template-columns:205px minmax(0,1fr);gap:20px;align-items:start}.side{position:sticky;top:12px;background:#fff;border:1px solid #dce5ef;border-radius:14px;padding:9px;display:grid;gap:4px}
+.side button{background:transparent;color:#476079;justify-content:flex-start;text-align:left;width:100%;min-height:46px;padding:12px;border-radius:9px;font-size:13px;font-weight:700}
+.side button:hover{background:#f0f5fb;color:#174a7b}.side button[aria-selected="true"]{background:#e7f2fd;color:#0c5898;box-shadow:inset 3px 0 #1675be}
+.workspace{min-width:0}.view[hidden]{display:none!important}
+.step{display:flex;gap:13px;align-items:flex-start}.step-number{width:31px;height:31px;flex:none;border-radius:9px;background:#e4f1ff;color:#14619c;display:grid;place-items:center;font-size:15px;font-weight:850}
+.step h2{margin-top:3px}.hint{font-size:12px;color:#6b7d8f;line-height:1.6;margin-top:0}
+.quickgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0 0}
+.quick{border:1px solid #dce7f1;border-radius:12px;background:#fbfdff;padding:17px;display:flex;flex-direction:column;align-items:flex-start;gap:10px}.quick strong{font-size:15px}.quick p{color:#65788b;font-size:13px;line-height:1.5;margin:0;flex:1}.quick button{width:100%}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}.card{border:1px solid #e0e9f2;border-radius:11px;padding:16px;background:#fbfdff;min-width:0}.card strong{display:block;line-height:1.4;margin-bottom:7px}.card p{color:#61748a;font-size:12px;line-height:1.6;margin:0}.pill{font-size:11px;color:#815d20;background:#fff2d7;border-radius:25px;padding:5px 9px;display:inline-block;margin-top:10px}
+input,select{border:1px solid #c9d6e5;border-radius:9px;padding:10px;background:#fff;max-width:100%;min-height:41px;font-size:13px}
+label{font-size:13px;color:#34536e;font-weight:700}
+label select,label input{display:block;margin-top:7px;width:100%}
+#link-form label{flex:1;min-width:190px}.formarea{background:#f7faff;border-radius:12px;padding:15px;border:1px solid #e2ecf5}
+#registry-rows{display:grid;gap:9px;max-height:500px;overflow:auto}.sectionbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.sectionbar h2{margin-bottom:2px}
+#diagnostic-results,#registry-summary,#live-summary{margin-top:14px}
+footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-size:11px;line-height:1.6}
+@media(max-width:830px){.shell{grid-template-columns:1fr}.side{position:static;display:flex;overflow:auto;gap:5px}.side button{white-space:nowrap;width:auto;flex:1;justify-content:center}.side button[aria-selected="true"]{box-shadow:inset 0 -3px #1675be}}
+@media(max-width:570px){.hero{padding-top:20px}.panel{padding:16px}.quickgrid,.cards{grid-template-columns:1fr}.side button{font-size:12px;min-height:42px;padding:9px}.toplinks{gap:10px}.row>button{flex-shrink:0}#run-diagnostics,#check-live{width:100%}.formarea button{width:100%}}</style></head><body>
+<header class="topbar"><a class="brand" href="../"><img src="../assets/anna-symbol.svg" alt=""><span>AnnA One<small>CONNECT · INTEGRAÇÕES</small></span></a><div class="toplinks"><a href="./">Ver catálogo</a><a href="../app/">Voltar ao Hub</a></div></header>
+<div class="hero"><div class="eyebrow">Painel administrativo · v0.9</div><h1>Integrações do ecossistema</h1><p>Verifique as conexões, consulte instituições e explore os serviços em um só lugar.</p></div>
 <main>
-<section class="panel" id="gate" role="status" aria-live="polite"><div><strong id="status">Validando autenticação e permissão Master…</strong><p id="detail">Esta área não utiliza senhas ou permissões próprias.</p><div class="row"><a id="login" class="button alt" style="display:none" href="../app/login-neon.html">Entrar no AnnA One</a><button id="retry" type="button">Verificar novamente</button></div></div></section>
+<section class="panel" id="gate" role="status" aria-live="polite"><div><strong id="status">Verificando acesso ao AnnA One…</strong><p id="detail">Você precisa de uma conta Master autorizada para usar este painel.</p><div class="row"><a id="login" class="button alt" style="display:none" href="../app/login-neon.html">Entrar no AnnA One</a><button id="retry" type="button">Tentar novamente</button></div></div></section>
 <div id="private" aria-hidden="true">
-<section class="panel"><div class="row" style="justify-content:space-between"><div><span class="tag">Autorização Master confirmada pelo servidor</span><h2 style="margin-top:12px">Painel de integração</h2><p class="muted">Acesso administrativo validado. Não há operações de escrita nesta versão.</p></div><button id="signout" type="button">Sair da conta</button></div></section>
-<section class="panel"><h2>Áreas de integração previstas</h2><div class="cards">
-<article class="card"><strong>Identidade e instituições</strong><p>Neon Auth, instituições, vínculos e autorização. Integração de dados ainda não implantada.</p><span class="pill">Planejado</span></article>
-<article class="card"><strong>Bancos e serviços</strong><p>Neon, Supabase, Cloudflare D1 e Workers, Resend, GitHub e Health Monitor.</p><span class="pill">Planejado</span></article>
-<article class="card"><strong>Unidades e ambientes locais</strong><p>LabManager, Agent, Service Desk e sistemas offline, preservando cada aplicação.</p><span class="pill">Planejado</span></article>
+<div class="accountstrip"><span class="tag">✓ Acesso Master autorizado</span><button id="signout" type="button">Sair da conta</button></div>
+<div class="shell">
+<nav class="side" aria-label="Áreas do Connect" role="tablist">
+<button type="button" role="tab" data-view="overview" aria-selected="true" aria-controls="view-overview">Início</button>
+<button type="button" role="tab" data-view="institutions" aria-selected="false" aria-controls="view-institutions">Instituições</button>
+<button type="button" role="tab" data-view="registry" aria-selected="false" aria-controls="view-registry">Integrações</button>
+<button type="button" role="tab" data-view="tools" aria-selected="false" aria-controls="view-tools">Ferramentas</button>
+</nav>
+<div class="workspace">
+<div id="view-overview" class="view" role="tabpanel">
+<section class="panel"><div class="eyebrow">POR ONDE COMEÇAR</div><h2 style="margin-top:8px">O que você deseja fazer?</h2><p class="muted">Escolha uma ação. As informações técnicas ficam nas abas ao lado.</p>
+<div class="quickgrid">
+<div class="quick"><strong>1. Verificar conexões</strong><p>Confira se a autorização, a Agenda e os serviços do Connect respondem.</p><button type="button" data-go="overview" data-run="diagnostic">Verificar agora</button></div>
+<div class="quick"><strong>2. Consultar instituições</strong><p>Veja os cadastros do AnnA One e da Agenda e suas correspondências.</p><button type="button" data-go="institutions">Consultar instituições</button></div>
 </div></section>
-<section class="panel"><h2>Estado desta entrega</h2><p class="muted">Autenticação compartilhada e autorização Master por endpoint existente: implementadas nesta página. Catálogo técnico: disponível em página pública. Configuração, sincronização, monitoramento em tempo real e acesso a bancos: não implementados.</p><a class="button alt" href="./">Ver catálogo</a></section>
-<section class="panel" id="smoke-status">
-<h2>Segurança da API — testes automatizados</h2>
-<p class="muted">O Connect possui um workflow independente de testes negativos no GitHub Actions. Ele testa bloqueios de requisições sem origem, com origem indevida, sem token, com token inválido e preflight CORS. Não usa credenciais nem consulta dados institucionais.</p>
-<p class="muted">Os testes de autorização Master e leitura das instituições devem ser executados no diagnóstico autenticado abaixo. Resultados do workflow são consultados no GitHub, não presumidos por esta página.</p>
-<a class="button alt" href="https://github.com/elisonborges/anna-one/actions/workflows/connect-smoke.yml" target="_blank" rel="noopener noreferrer">Consultar testes de segurança no GitHub</a>
-</section>
-<section class="panel" id="diagnostic-panel"><h2>Diagnóstico das conexões — v0.8</h2>
-<p class="muted">Verificações independentes, somente leitura, executadas no servidor após autorização Master. Não enviam e-mails, não criam instituições e não alteram os vínculos.</p>
-<div class="row"><button id="run-diagnostics" type="button">Verificar conexões</button><span id="diagnostic-status" class="muted" role="status" aria-live="polite">Diagnóstico não executado nesta sessão.</span></div>
-<div id="diagnostic-results" class="cards" style="margin-top:14px" aria-live="polite"></div></section>
-<section class="panel" id="live-integration"><h2>Integração operacional — AnnA One ↔ Agenda</h2>
-<p class="muted">Validação autenticada ponta a ponta: autorização Master, leitura institucional AnnA One, leitura Neon Agenda e consulta das correspondências Supabase. Vínculos explícitos não alteram cadastros originais. Os dados só aparecem após autenticação Master e consulta à API.</p>
-<div class="row"><button id="check-live" type="button">Validar leitura ponta a ponta</button><span id="live-status" class="muted" role="status" aria-live="polite">Aguardando consulta.</span></div>
-<div id="live-data" hidden>
-<div id="live-summary" class="cards" style="margin:15px 0"></div>
-<div class="panel" style="background:#f7fafd"><h2>Criar correspondência institucional</h2><p class="muted">Associe somente instituições que você confirmou serem equivalentes. Não há sincronização nem alteração de cadastros nesta etapa.</p>
-<form id="link-form"><div class="row"><label>Instituição AnnA One <select id="core-id" required style="padding:10px;border:1px solid #cbd8e5;border-radius:8px;max-width:300px;width:100%"></select></label><label>Instituição Agenda <select id="agenda-id" required style="padding:10px;border:1px solid #cbd8e5;border-radius:8px;max-width:300px;width:100%"></select></label></div>
-<div class="row" style="margin-top:12px"><button id="save-link" type="submit">Registrar correspondência</button><span id="link-message" class="muted" role="status" aria-live="polite"></span></div></form></div>
-<h2>Correspondências registradas</h2><div id="links-list" class="muted"></div>
-</div></section>
-<section class="panel" id="registry-section"><div class="row" style="justify-content:space-between"><div><h2>Registro de integrações — v0.8</h2><p class="muted">Inventário versionado no GitHub, consultado em tempo de execução. Evidência técnica não significa disponibilidade em tempo real.</p></div><button id="refresh-registry" type="button">Atualizar inventário</button></div>
-<div class="row" style="margin:12px 0"><label>Filtrar situação <select id="registry-status" style="padding:9px;border:1px solid #cad8e9;border-radius:8px"><option value="">Todas</option><option value="verified">Verificado</option><option value="historical">Histórico</option><option value="planned">Planejado</option></select></label>
-<label>Pesquisar <input id="registry-search" type="search" placeholder="Serviço, vínculo ou evidência" style="padding:9px;border:1px solid #cad8e9;border-radius:8px;max-width:235px"></label></div>
-<p id="registry-message" class="muted" role="status" aria-live="polite">Aguardando autorização Master.</p>
-<div id="registry-summary" class="cards" style="margin-bottom:15px"></div><div id="registry-rows" style="display:grid;gap:10px"></div>
-<p class="muted">Os registros são somente leitura nesta versão. Inclusões e correções são versionadas em <code>connect/registry.json</code>. A edição persistente no painel depende de uma API autenticada própria, ainda não implantada.</p></section>
+<section class="panel" id="diagnostic-panel"><div class="step"><span class="step-number">1</span><div><h2>Saúde das conexões</h2><p class="muted">A consulta é protegida, somente leitura e não altera cadastros.</p></div></div>
+<div class="row"><button id="run-diagnostics" type="button">Executar diagnóstico</button><span id="diagnostic-status" class="muted" role="status" aria-live="polite">Ainda não verificado nesta sessão.</span></div>
+<div id="diagnostic-results" class="cards" aria-live="polite"></div></section>
+<section class="panel"><h2>Como o Connect funciona?</h2><p class="muted">O Connect organiza integrações entre os módulos da AnnA One. A consulta institucional já possui API própria; outras conexões permanecem mapeadas, mas ainda não são operacionais. O catálogo público não expõe dados administrativos.</p><button type="button" class="button alt" data-go="registry">Explorar integrações</button></section>
 </div>
-<footer>AnnA One Connect v0.8 · nenhuma credencial é armazenada por esta página · acesso negado por padrão quando a autorização não responde.</footer>
-</main>
-<script type="module">
+<div id="view-institutions" class="view" role="tabpanel" hidden>
+<section class="panel" id="live-integration"><div class="step"><span class="step-number">2</span><div><h2>Instituições e Agenda</h2><p class="muted">Confira os cadastros existentes nos dois sistemas antes de relacioná-los.</p></div></div>
+<div class="row"><button id="check-live" type="button">Consultar instituições</button><span id="live-status" class="muted" role="status" aria-live="polite">Nenhuma consulta realizada nesta sessão.</span></div>
+<div id="live-data" hidden>
+<div id="live-summary" class="cards"></div>
+<div class="formarea" style="margin:17px 0"><h3>Relacionar duas instituições</h3><p class="hint">Use apenas quando tiver certeza de que os registros representam a mesma instituição. Não cria instituições nem sincroniza dados.</p>
+<form id="link-form"><div class="row"><label>Instituição no AnnA One<select id="core-id" required></select></label><label>Instituição na Agenda<select id="agenda-id" required></select></label></div>
+<div class="row" style="margin-top:14px"><button id="save-link" type="submit">Confirmar correspondência</button><span id="link-message" class="muted" role="status" aria-live="polite"></span></div></form></div>
+<h3>Correspondências existentes</h3><div id="links-list" class="muted"></div>
+</div></section></div>
+<div id="view-registry" class="view" role="tabpanel" hidden>
+<section class="panel" id="registry-section"><div class="sectionbar"><div><h2>Mapa de integrações</h2><p class="muted" style="margin:0">Consulte conexões conhecidas e planejadas.</p></div><button id="refresh-registry" type="button" class="button alt">Atualizar lista</button></div>
+<div class="row" style="margin:16px 0"><label style="flex:1;min-width:180px">Pesquisar<input id="registry-search" type="search" placeholder="Busque um serviço ou módulo"></label><label style="flex:1;min-width:160px">Situação<select id="registry-status"><option value="">Todas</option><option value="verified">Verificado</option><option value="historical">Histórico</option><option value="planned">Planejado</option></select></label></div>
+<p id="registry-message" class="muted" role="status" aria-live="polite">Carregando inventário…</p>
+<div id="registry-summary" class="cards"></div><div id="registry-rows"></div>
+<p class="hint">Este mapa é um inventário versionado. “Verificado” não significa que o serviço está disponível neste instante. Alterações persistentes ainda não são oferecidas nesta tela.</p>
+</section></div>
+<div id="view-tools" class="view" role="tabpanel" hidden>
+<section class="panel"><h2>Ferramentas e informações técnicas</h2><p class="muted">Recursos adicionais para manutenção e acompanhamento. Eles não são necessários para consultar as instituições.</p></section>
+<section class="panel" id="smoke-status"><h3>Testes automatizados de segurança</h3><p class="muted">O GitHub Actions verifica bloqueios de requisições não autorizadas, sem usar credenciais institucionais.</p><a class="button alt" href="https://github.com/elisonborges/anna-one/actions/workflows/connect-smoke.yml" target="_blank" rel="noopener noreferrer">Ver testes no GitHub</a></section>
+<section class="panel"><h3>Integrações futuras</h3><div class="cards"><article class="card"><strong>Identidade e instituições</strong><p>A autenticação Master já é reutilizada; outras permissões ainda exigem ampliação.</p><span class="pill">Em evolução</span></article><article class="card"><strong>Bancos e serviços</strong><p>Neon, Supabase, Cloudflare D1, Workers, Resend e GitHub.</p><span class="pill">Parcial</span></article><article class="card"><strong>Ambientes locais</strong><p>LabManager, agentes, Service Desk e ferramentas offline.</p><span class="pill">Planejado</span></article></div></section>
+</div>
+</div></div></div></main>
+<footer>AnnA One Connect v0.9 · Acesso administrativo somente para Master · Ações indisponíveis não são simuladas.</footer>
+<script>
+(()=>{const tabs=[...document.querySelectorAll('.side [role="tab"]')];
+function show(view){for(const t of tabs){const chosen=t.dataset.view===view;t.setAttribute('aria-selected',String(chosen));document.getElementById('view-'+t.dataset.view).hidden=!chosen}history.replaceState(null,'',location.pathname+'#'+view)}
+for(const t of tabs)t.addEventListener('click',()=>show(t.dataset.view));
+for(const b of document.querySelectorAll('[data-go]'))b.addEventListener('click',()=>{show(b.dataset.go);if(b.dataset.run==='diagnostic')document.getElementById('run-diagnostics').click()});
+const initial=location.hash.slice(1);if(tabs.some(t=>t.dataset.view===initial))show(initial);
+})();
+</script><script type="module">
 const authUrl='https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth';
 const authorizeUrl='https://anna-one-auditoria.elisonborg.workers.dev/v1/admin/authorize';
 const status=document.getElementById('status'),detail=document.getElementById('detail'),gate=document.getElementById('gate'),privatePanel=document.getElementById('private'),retry=document.getElementById('retry'),login=document.getElementById('login');

@@ -29,6 +29,36 @@ Deno.serve(async(req:Request)=>{
   }catch{return false}
  };
  const mode=new URL(req.url).searchParams.get("mode");
+ if(mode==="occurrence_summary"){
+  if(req.method!=="GET")return reply({error:"method_denied"},405);
+  if(!sb||!serviceKey)return reply({error:"occurrences_source_not_configured"},503);
+  const statuses=["open","in_progress","resolved","reopened"] as const;
+  try{
+   const totals=await Promise.all(statuses.map(async status=>{
+    const url=new URL(api("connect_occurrences"));
+    url.searchParams.set("select","id");
+    url.searchParams.set("status","eq."+status);
+    url.searchParams.set("limit","0");
+    const response=await fetch(url,{headers:{...svcHeaders,Prefer:"count=exact"},cache:"no-store",signal:AbortSignal.timeout(8500)});
+    if(!response.ok)throw Error("count_unavailable");
+    const range=response.headers.get("content-range")||"";
+    const totalText=range.split("/").pop()||"";
+    const count=Number(totalText);
+    if(!totalText||totalText==="*"||!Number.isSafeInteger(count)||count<0)throw Error("count_invalid");
+    return [status,count] as const;
+   }));
+   const url=new URL(api("connect_occurrences"));
+   url.searchParams.set("select","id,event_id,status,updated_at,connect_events(occurred_at,severity,summary)");
+   url.searchParams.set("order","updated_at.desc");
+   url.searchParams.set("limit","5");
+   const latestResponse=await fetch(url,{headers:svcHeaders,cache:"no-store",signal:AbortSignal.timeout(8500)});
+   if(!latestResponse.ok)throw Error("latest_unavailable");
+   const latest=await latestResponse.json();
+   if(!Array.isArray(latest))throw Error("latest_invalid");
+   const counts=Object.fromEntries(totals);
+   return reply({schema_version:"1.0",source:"connect_occurrences",generated_at:new Date().toISOString(),counts,total:statuses.reduce((sum,key)=>sum+counts[key],0),latest:latest.map((e:any)=>({id:e.id,status:e.status,updated_at:e.updated_at,summary:String(e.connect_events?.summary||"Evento do Connect").slice(0,240),severity:e.connect_events?.severity||"info"})),note:"Contagens exatas, separadas do histórico técnico do Health Monitor. Ocorrências não são abertas automaticamente."});
+  }catch{return reply({error:"occurrence_summary_unavailable"},503)}
+ }
  if(mode==="occurrences"){
   if(!sb||!serviceKey)return reply({error:"occurrences_source_not_configured"},503);
   const read=async(table:string,query:string)=>{

@@ -21,6 +21,30 @@ Deno.serve(async(req:Request)=>{
  const api=(table:string)=>sb+"/rest/v1/"+table;
  const svcHeaders={apikey:serviceKey,Authorization:"Bearer "+serviceKey,"content-type":"application/json"};
  const mode=new URL(req.url).searchParams.get("mode");
+ if(mode==="health"){
+  if(req.method!=="GET")return reply({error:"method_denied"},405);
+  if(!sb||!serviceKey)return reply({error:"health_source_not_configured"},503);
+  try{
+   const url=new URL(api("health_monitor_checks"));
+   url.searchParams.set("select","service_code,checked_at,healthy,latency_ms");
+   url.searchParams.set("order","checked_at.desc");
+   url.searchParams.set("limit","1000");
+   const response=await fetch(url,{headers:svcHeaders,cache:"no-store",signal:AbortSignal.timeout(9000)});
+   if(!response.ok)return reply({error:"health_source_unavailable"},503);
+   const raw=await response.json();
+   if(!Array.isArray(raw))return reply({error:"health_source_invalid"},503);
+   const seen=new Set<string>(),services:Array<{code:string;checked_at:string;healthy:boolean;latency_ms:number|null;freshness:string}>=[];
+   for(const sample of raw){
+    const code=sample?.service_code;
+    if(typeof code!=="string"||!/^[a-zA-Z0-9_-]{1,64}$/.test(code)||seen.has(code))continue;
+    if(typeof sample.checked_at!=="string"||!Number.isFinite(Date.parse(sample.checked_at))||typeof sample.healthy!=="boolean")continue;
+    seen.add(code);
+    const age=Math.max(0,Date.now()-Date.parse(sample.checked_at));
+    services.push({code,checked_at:sample.checked_at,healthy:sample.healthy,latency_ms:Number.isInteger(sample.latency_ms)&&sample.latency_ms>=0?sample.latency_ms:null,freshness:age<=60*60*1000?"recent":"stale"});
+   }
+   return reply({schema_version:"1.0",source:"supabase.health_monitor_checks",generated_at:new Date().toISOString(),services,latest_samples_only:true,sample_limit:1000,truncated:raw.length===1000,disclaimer:"Ultima medicao registrada; nao representa status continuo ou em tempo real."});
+  }catch{return reply({error:"health_source_unavailable"},503)}
+ }
  if(mode==="diagnostic"){
   if(req.method!=="GET")return reply({error:"method_denied"},405);
   const checks:Record<string,{status:string,detail:string}>={authorization:{status:"ok",detail:"Master confirmado pelo Worker"},agenda_neon:{status:"pending",detail:"Nao verificado"},connect_storage:{status:"pending",detail:"Nao verificado"},core_institutions:{status:"pending",detail:"Nao verificado"}};

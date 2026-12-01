@@ -49,6 +49,14 @@ export async function handleStudyGuides(request,env,cors,url){
         return reply({suggestion:Object.fromEntries(keys.map(k=>[k,suggestion[k]])),requires_human_review:true},200,cors);
       }catch{return reply({error:"Não foi possível gerar sugestão; revisão humana disponível"},502,cors)}
     }
+    if(url.pathname===base+"/daily-entries/compile"){
+      if(!manager)return reply({error:"Acesso restrito à coordenação"},403,cors);
+      if(request.method!=="GET")return reply({error:"Método não permitido"},405,cors);
+      const day=url.searchParams.get("day"),grade=clean(url.searchParams.get("grade"),100),classroom=clean(url.searchParams.get("classroom"),100);
+      if(!day||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!grade)return reply({error:"Informe turma e data"},400,cors);
+      const rows=await sql`SELECT e.id,e.status,a.subject,CASE WHEN e.status='approved' THEN e.review_content ELSE NULL END AS content FROM public.agenda_daily_entries e JOIN public.agenda_teaching_assignments a ON a.id=e.assignment_id WHERE a.institution_id=${institution}::uuid AND a.grade=${grade} AND a.classroom=${classroom} AND e.agenda_date=${day}::date ORDER BY a.subject,e.id`;
+      return reply({institution:grant.name,grade,classroom,day,entries:rows.filter(r=>r.status==='approved'),pending:rows.filter(r=>r.status!=='approved').length},200,cors);
+    }
     if(url.pathname===base+"/daily-entries"){
       if(request.method==="GET"){
         const assignments=await sql`SELECT id,grade,classroom,subject,academic_year FROM public.agenda_teaching_assignments WHERE institution_id=${institution}::uuid AND active=true AND teacher_user_id=${user}::uuid ORDER BY grade,classroom,subject`;

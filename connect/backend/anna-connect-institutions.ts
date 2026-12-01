@@ -20,7 +20,39 @@ Deno.serve(async(req:Request)=>{
  const sb=Deno.env.get("SUPABASE_URL"),serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
  const api=(table:string)=>sb+"/rest/v1/"+table;
  const svcHeaders={apikey:serviceKey,Authorization:"Bearer "+serviceKey,"content-type":"application/json"};
+
+ const appendEvent=async(event_type:"diagnostic_completed"|"diagnostic_degraded"|"mapping_created"|"integration_error",severity:"info"|"warning"|"error",summary:string,context:Record<string,number|string|boolean>={})=>{
+  if(!sb||!serviceKey)return false;
+  try{
+   const resp=await fetch(api("connect_events"),{method:"POST",headers:{...svcHeaders,Prefer:"return=minimal"},body:JSON.stringify({source:"connect",event_type,severity,summary,context}),signal:AbortSignal.timeout(5000)});
+   return resp.ok;
+  }catch{return false}
+ };
  const mode=new URL(req.url).searchParams.get("mode");
+ if(mode==="events"){
+  if(req.method!=="GET")return reply({error:"method_denied"},405);
+  if(!sb||!serviceKey)return reply({error:"events_source_not_configured"},503);
+  const params=new URL(req.url).searchParams;
+  const severity=params.get("severity")||"",type=params.get("type")||"";
+  const offsetRaw=params.get("offset")||"0",offset=Number(offsetRaw);
+  if(severity&&!["info","warning","error"].includes(severity))return reply({error:"invalid_severity"},400);
+  if(type&&!["diagnostic_completed","diagnostic_degraded","mapping_created","integration_error"].includes(type))return reply({error:"invalid_event_type"},400);
+  if(!/^\\d{1,3}$/.test(offsetRaw)||!Number.isInteger(offset)||offset>500)return reply({error:"invalid_offset"},400);
+  try{
+   const url=new URL(api("connect_events"));
+   url.searchParams.set("select","id,occurred_at,source,event_type,severity,summary,context");
+   url.searchParams.set("order","occurred_at.desc,id.desc");
+   url.searchParams.set("limit","51");
+   url.searchParams.set("offset",String(offset));
+   if(severity)url.searchParams.set("severity","eq."+severity);
+   if(type)url.searchParams.set("event_type","eq."+type);
+   const response=await fetch(url,{headers:svcHeaders,signal:AbortSignal.timeout(8500),cache:"no-store"});
+   if(!response.ok)return reply({error:"events_source_unavailable"},503);
+   const items=await response.json();
+   if(!Array.isArray(items))return reply({error:"events_response_invalid"},503);
+   return reply({schema_version:"1.0",source:"connect_events",generated_at:new Date().toISOString(),events:items.slice(0,50),has_more:items.length>50,offset,limit:50,scope:"connect_only",note:"Eventos do Connect; as medições do Health Monitor permanecem em sua própria fonte."});
+  }catch{return reply({error:"events_source_unavailable"},503)}
+ }
  if(mode==="health_history"){
   if(req.method!=="GET")return reply({error:"method_denied"},405);
   if(!sb||!serviceKey)return reply({error:"health_source_not_configured"},503);
@@ -102,7 +134,9 @@ Deno.serve(async(req:Request)=>{
    checks[key]={status:ok?"ok":"unavailable",detail:ok?"Consulta de leitura bem-sucedida":"Consulta nao concluida ou indisponivel"};
   }
   const healthy=Object.values(checks).every(v=>v.status==="ok");
-  return reply({schema_version:"1.1",generated_at:new Date().toISOString(),overall:healthy?"ready":"degraded",checks,read_only:true,session_required:true},healthy?200:503);
+  const unavailable=Object.values(checks).filter(v=>v.status!=="ok").length;
+  const event_recorded=await appendEvent(healthy?"diagnostic_completed":"diagnostic_degraded",healthy?"info":"warning",healthy?"Diagnóstico das integrações concluído":"Diagnóstico das integrações com fontes indisponíveis",{checks_count:Object.keys(checks).length,unavailable_count:unavailable});
+  return reply({schema_version:"1.2",generated_at:new Date().toISOString(),overall:healthy?"ready":"degraded",checks,read_only:true,session_required:true,event_recorded},healthy?200:503);
  }
  if(mode!==null)return reply({error:"invalid_mode"},400);
  if(!connection)return reply({error:"agenda_connection_not_configured"},503);
@@ -134,6 +168,7 @@ Deno.serve(async(req:Request)=>{
   if(!core.some((x:any)=>x.id===data.core_institution_id)||!agenda.some((x:any)=>x.id===data.agenda_institution_id))return reply({error:"institution_not_found"},404);
   const write=await fetch(api("connect_institution_links"),{method:"POST",headers:{...svcHeaders,Prefer:"return=minimal"},body:JSON.stringify({core_institution_id:data.core_institution_id,agenda_institution_id:data.agenda_institution_id}),signal:AbortSignal.timeout(8000)});
   if(!write.ok)return reply({error:write.status===409?"mapping_conflict":"mapping_write_failed"},write.status===409?409:503);
-  return reply({ok:true,action:"linked"},201);
+  const event_recorded=await appendEvent("mapping_created","info","Correspondência institucional registrada pelo Master",{mapping_type:"core_agenda"});
+  return reply({ok:true,action:"linked",event_recorded},201);
  }catch{return reply({error:"source_or_service_unavailable"},503)}finally{await sql.end({timeout:2}).catch(()=>{})}
 });

@@ -132,6 +132,40 @@ export async function handleStudyGuides(request,env,cors,url){
       }
       return reply({error:"Método não permitido"},405,cors);
     }
+    if(url.pathname===base+"/editorial-inbox"){
+      if(request.method==="GET"){
+        const documents=await sql`SELECT d.id,d.scheduled_at,d.read_at,j.grade,j.classroom,j.agenda_date,j.snapshot FROM public.agenda_editorial_delivery d JOIN public.agenda_print_jobs j ON j.id=d.job_id AND j.institution_id=d.institution_id WHERE d.institution_id=${institution}::uuid AND d.recipient_id=${user}::uuid AND d.cancelled_at IS NULL AND d.scheduled_at<=now() ORDER BY d.scheduled_at DESC LIMIT 100`;
+        return reply({documents},200,cors);
+      }
+      if(request.method==="PATCH"){
+        const b=await request.json().catch(()=>null);
+        if(!uuid(b?.id))return reply({error:"Documento inválido"},400,cors);
+        const rows=await sql`UPDATE public.agenda_editorial_delivery SET read_at=COALESCE(read_at,now()) WHERE id=${b.id}::uuid AND institution_id=${institution}::uuid AND recipient_id=${user}::uuid AND cancelled_at IS NULL AND scheduled_at<=now() RETURNING id`;
+        return rows.length?reply({saved:true},200,cors):reply({error:"Documento indisponível"},404,cors);
+      }
+      return reply({error:"Método inválido"},405,cors);
+    }
+    if(url.pathname===base+"/editorial-distribution"){
+      if(!manager)return reply({error:"Acesso restrito à coordenação"},403,cors);
+      if(request.method==="GET"){
+        const documents=await sql`SELECT id,grade,classroom,agenda_date,COALESCE(snapshot->>'kind','daily_agenda') AS kind,COALESCE(snapshot->>'title','Agenda diária') AS title FROM public.agenda_print_jobs WHERE institution_id=${institution}::uuid ORDER BY created_at DESC LIMIT 100`;
+        const recipients=await sql`SELECT DISTINCT m.user_id,u.display_name,m.role FROM public.memberships m JOIN public.app_users u ON u.id=m.user_id JOIN public.institution_modules im ON im.institution_id=m.institution_id AND im.enabled=true JOIN public.modules mo ON mo.id=im.module_id AND mo.code='agenda' AND mo.status='available' LEFT JOIN public.user_module_permissions up ON up.institution_id=m.institution_id AND up.module_id=mo.id AND up.user_id=m.user_id WHERE m.institution_id=${institution}::uuid AND m.active=true AND (up.enabled=true OR (m.role='institution_admin' AND NOT EXISTS(SELECT 1 FROM public.user_module_permissions p WHERE p.institution_id=m.institution_id AND p.user_id=m.user_id))) ORDER BY u.display_name`;
+        const assignments=await sql`SELECT DISTINCT teacher_user_id AS user_id,grade,classroom,academic_year FROM public.agenda_teaching_assignments WHERE institution_id=${institution}::uuid AND active=true`;
+        const history=await sql`SELECT d.id,d.scheduled_at,d.read_at,CASE WHEN d.cancelled_at IS NOT NULL THEN 'cancelled' WHEN d.read_at IS NOT NULL THEN 'read' WHEN d.scheduled_at<=now() THEN 'available' ELSE 'pending' END AS status,u.display_name,COALESCE(j.snapshot->>'title','Agenda diária') AS title,j.grade,j.classroom FROM public.agenda_editorial_delivery d JOIN public.agenda_print_jobs j ON j.id=d.job_id AND j.institution_id=d.institution_id JOIN public.app_users u ON u.id=d.recipient_id WHERE d.institution_id=${institution}::uuid ORDER BY d.created_at DESC LIMIT 200`;
+        return reply({documents,recipients,assignments,history},200,cors);
+      }
+      const b=await request.json().catch(()=>null);
+      if(request.method==="POST"){
+        if(!uuid(b?.job_id)||!Array.isArray(b.recipient_ids)||!b.recipient_ids.length||b.recipient_ids.length>50||!b.recipient_ids.every(uuid)||typeof b.scheduled_at!=="string"||!Number.isFinite(Date.parse(b.scheduled_at)))return reply({error:"Agendamento inválido"},400,cors);
+        const rows=await sql`INSERT INTO public.agenda_editorial_delivery(institution_id,job_id,recipient_id,created_by,scheduled_at) SELECT DISTINCT j.institution_id,j.id,m.user_id,${user}::uuid,GREATEST(now(),${b.scheduled_at}::timestamptz) FROM public.agenda_print_jobs j JOIN public.memberships m ON m.institution_id=j.institution_id AND m.active=true JOIN public.institution_modules im ON im.institution_id=m.institution_id AND im.enabled=true JOIN public.modules mo ON mo.id=im.module_id AND mo.code='agenda' AND mo.status='available' LEFT JOIN public.user_module_permissions up ON up.institution_id=m.institution_id AND up.module_id=mo.id AND up.user_id=m.user_id WHERE j.id=${b.job_id}::uuid AND j.institution_id=${institution}::uuid AND m.user_id=ANY(${b.recipient_ids}::uuid[]) AND (up.enabled=true OR (m.role='institution_admin' AND NOT EXISTS(SELECT 1 FROM public.user_module_permissions p WHERE p.institution_id=m.institution_id AND p.user_id=m.user_id))) ON CONFLICT DO NOTHING RETURNING id`;
+        return reply({queued:rows.length},200,cors);
+      }
+      if(request.method==="PATCH"&&uuid(b?.id)&&b.action==="cancel"){
+        const rows=await sql`UPDATE public.agenda_editorial_delivery SET cancelled_at=now() WHERE id=${b.id}::uuid AND institution_id=${institution}::uuid AND cancelled_at IS NULL AND read_at IS NULL AND scheduled_at>now() RETURNING id`;
+        return rows.length?reply({saved:true},200,cors):reply({error:"Agendamento indisponível"},409,cors);
+      }
+      return reply({error:"Ação inválida"},400,cors);
+    }
     if(url.pathname===base+"/distribution"){
       if(!manager)return reply({error:"Acesso restrito à coordenação"},403,cors);
       if(request.method==="GET"){

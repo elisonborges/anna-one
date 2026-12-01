@@ -11,6 +11,19 @@ export function diaryToday(clock=()=>new Date()){
  const part=k=>parts.find(p=>p.type===k).value;
  return part("year")+"-"+part("month")+"-"+part("day");
 }
+// P1: lote explícito, no máximo 100 datas, sem sobrescrever registros existentes.
+export function validateDiaryImport(b,today){
+ if(!b||!uuid(b.assignment_id)||!validDiaryYear(String(b.year))||b.confirmed!==true||!["manual","csv"].includes(b.source)||!Array.isArray(b.rows)||b.rows.length<1||b.rows.length>100)return null;
+ const dates=new Set(),rows=[];
+ for(const row of b.rows){
+  const day=row?.date;
+  if(typeof day!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(day)||day.slice(0,4)!==String(b.year)||day>today||dates.has(day))return null;
+  const parsed=new Date(day+"T00:00:00Z");
+  if(!Number.isFinite(+parsed)||parsed.toISOString().slice(0,10)!==day||!Number.isInteger(row.lesson_count)||row.lesson_count<1||row.lesson_count>20||typeof row.taught_content!=="string"||!row.taught_content.trim()||row.taught_content.trim().length>12000)return null;
+  dates.add(day);rows.push({day,lesson_count:row.lesson_count,taught_content:row.taught_content.trim()});
+ }
+ return rows;
+}
 export async function handleClassDiary(request,url,sql,{institution,user,manager,teacher,name},cors,clock){
  const today=diaryToday(clock);
  if(!manager&&!teacher)return reply({error:"Acesso restrito ao docente e à gestão"},403,cors);
@@ -39,6 +52,33 @@ export async function handleClassDiary(request,url,sql,{institution,user,manager
       AND (${manager} OR (a.teacher_user_id=${user}::uuid AND e.author_id=${user}::uuid))
     ORDER BY e.agenda_date,e.id`;
   return reply({institution:{id:institution,name},year,assignments,selected,entries},200,cors);
+ }
+ if(request.method==="POST"){
+  const b=await request.json().catch(()=>null),rows=validateDiaryImport(b,today);
+  if(!rows)return reply({error:"Informe de 1 a 100 datas distintas, válidas, de 2027 em diante, não futuras, com 1 a 20 aulas e confirmação explícita"},400,cors);
+  const result=await sql`WITH authorized AS (
+    SELECT id FROM public.agenda_teaching_assignments WHERE id=${b.assignment_id}::uuid AND institution_id=${institution}::uuid AND teacher_user_id=${user}::uuid AND academic_year=${Number(b.year)} AND active=true
+  ), input AS (
+    SELECT * FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS r(day date,lesson_count integer,taught_content text)
+  ), created AS (
+    INSERT INTO public.agenda_daily_entries(assignment_id,author_id,agenda_date,content)
+    SELECT a.id,${user}::uuid,i.day,jsonb_build_object('classContent',i.taught_content,'classActivity','','homeActivity','') FROM authorized a CROSS JOIN input i
+    ON CONFLICT(assignment_id,agenda_date) DO NOTHING RETURNING *
+  ), editorial_history AS (
+    INSERT INTO public.agenda_daily_entry_history(entry_id,actor_id,snapshot) SELECT id,${user}::uuid,to_jsonb(c)||jsonb_build_object('origin','class_diary_'||${b.source}::text) FROM created c RETURNING entry_id
+  ), confirmed AS (
+    INSERT INTO public.agenda_class_diary(entry_id,confirmed_by,lesson_count,taught_content,source_updated_at)
+    SELECT c.id,${user}::uuid,i.lesson_count,i.taught_content,c.updated_at FROM created c JOIN input i ON i.day=c.agenda_date RETURNING *
+  ), audited AS (
+    INSERT INTO public.agenda_class_diary_history(entry_id,actor_id,snapshot) SELECT entry_id,${user}::uuid,to_jsonb(c)||jsonb_build_object('origin',${b.source}::text) FROM confirmed c RETURNING entry_id
+  )
+  SELECT EXISTS(SELECT 1 FROM authorized) AS authorized,
+    (SELECT count(*)::int FROM audited) AS imported,
+    (SELECT count(*)::int FROM editorial_history) AS editorial_created,
+    COALESCE((SELECT jsonb_agg(to_char(i.day,'YYYY-MM-DD') ORDER BY i.day) FROM input i WHERE NOT EXISTS(SELECT 1 FROM created c WHERE c.agenda_date=i.day)),'[]'::jsonb) AS skipped`;
+  const row=result[0];
+  if(!row.authorized)return reply({error:"Atribuição ativa do docente não encontrada neste ano"},403,cors);
+  return reply({imported:row.imported,skipped:row.skipped},200,cors);
  }
  if(request.method==="PATCH"){
   // A gestão consulta, mas não confirma aulas em nome de outro professor.

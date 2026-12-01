@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {randomUUID,generateKeyPairSync,sign} from "node:crypto";
 import {handleStudyGuides} from "../src/study-guides.js";
+import {handleClassDiary,validDiaryYear,validDiaryConfirmation,diaryToday} from "../src/agenda-class-diary.js";
 const url=process.env.AGENDA_TEST_DATABASE_URL;
 test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=>{
  assert.equal(new URL(url).hostname,"127.0.0.1","A homologação só pode utilizar banco local descartável");
@@ -10,6 +11,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  const {Client,types}=await import("pg");types.setTypeParser(1082,x=>x);
  const db=new Client({connectionString:url});await db.connect();t.after(()=>db.end());
  await db.query(await readFile(new URL("./agenda-schema.sql",import.meta.url),"utf8"));
+ await db.query(await readFile(new URL("../migrations/agenda-class-diary.sql",import.meta.url),"utf8"));
  const [a,b,teacher,other,manager,printer,foreign,revoked,module,assignment]=Array.from({length:10},()=>randomUUID());
  const q=(sql,...p)=>db.query(sql,p);
  await q("INSERT INTO institutions(id,name,slug) VALUES ($1,'Escola fictícia A','e2e-a'),($2,'Escola fictícia B','e2e-b')",a,b);
@@ -86,6 +88,37 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await call(teacher,"/institutional-report","GET",null,403,a,period);
  const rep=await call(manager,"/institutional-report","GET",null,200,a,{from:"2026-11-01",to:"2026-11-30"});assert.equal(rep.daily.approved,1);
  assert.equal((await call(foreign,"/pending-tasks","GET",null,200,b)).total,0);
+ // Diário: ano inicial, confirmação de aula, isolamento, autoria e histórico.
+ await call(teacher,"/class-diary","GET",null,400,a,{year:"2026"});
+ await call(printer,"/class-diary","GET",null,403,a,{year:"2027"});
+ const newAssignment=randomUUID(),diaryEntry=randomUUID();
+ await q("INSERT INTO agenda_teaching_assignments(id,institution_id,teacher_user_id,academic_year,grade,classroom,subject) VALUES($1,$2,$3,2027,'5º','A','Ciências')",newAssignment,a,teacher);
+ await q("INSERT INTO agenda_daily_entries(id,assignment_id,author_id,agenda_date,content) VALUES($1,$2,$3,'2027-01-15',$4::jsonb)",diaryEntry,newAssignment,teacher,JSON.stringify(text));
+ const params={year:"2027",assignment_id:newAssignment};
+ const before=await call(teacher,"/class-diary","GET",null,200,a,params);
+ assert.equal(before.entries.length,1);assert.equal(before.entries[0].lesson_count,null);
+ await call(other,"/class-diary","GET",null,403,a,params);
+ await call(foreign,"/class-diary","GET",null,403,a,params);
+ const confirmation={entry_id:diaryEntry,lesson_count:2,taught_content:"Experimento efetivamente realizado",confirmed:true};
+ await call(teacher,"/class-diary","PATCH",{...confirmation,entry_id:daily},403);
+ await call(manager,"/class-diary","PATCH",confirmation,403);
+ await call(other,"/class-diary","PATCH",confirmation,403);
+ const runDiary=async(actor,role,method,body,expected,clock)=>{
+  const u=new URL("https://worker.invalid/v1/agenda/study-guides/class-diary?year=2027&assignment_id="+newAssignment);
+  const response=await handleClassDiary(new Request(u,{method,headers:{"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})}),u,adapter(),{institution:a,user:actor,manager:role==="manager",teacher:role==="teacher",name:"Escola fictícia A"},{},clock);
+  const result=await response.json();assert.equal(response.status,expected,JSON.stringify(result));return result;
+ };
+ await runDiary(teacher,"teacher","PATCH",confirmation,403,()=>new Date("2027-01-14T15:00:00Z"));
+ const fixed=()=>new Date("2027-01-15T15:00:00Z");
+ await runDiary(teacher,"teacher","PATCH",confirmation,200,fixed);
+ await runDiary(teacher,"teacher","PATCH",{...confirmation,lesson_count:3},200,fixed);
+ const after=await call(teacher,"/class-diary","GET",null,200,a,params);assert.equal(after.entries[0].lesson_count,3);
+ const management=await call(manager,"/class-diary","GET",null,200,a,params);assert.equal(management.entries[0].taught_content,confirmation.taught_content);assert.equal(management.entries[0].source_content,null);
+ assert.equal(Number((await q("SELECT count(*) AS n FROM agenda_class_diary_history WHERE entry_id=$1",diaryEntry)).rows[0].n),2);
+ await q("UPDATE agenda_daily_entries SET updated_at=now()+interval '1 second' WHERE id=$1",diaryEntry);
+ assert.equal((await call(teacher,"/class-diary","GET",null,200,a,params)).entries[0].source_changed,true);
  await q("UPDATE user_module_permissions SET enabled=false WHERE user_id=$1",teacher);
  await call(teacher,"/pending-tasks","GET",null,403);
 });
+
+ test("Diário: validação de ano, confirmação e horário local",()=>{assert.equal(validDiaryYear("2026"),false);assert.equal(validDiaryYear("2027"),true);assert.equal(validDiaryYear("2101"),false);const b={entry_id:randomUUID(),confirmed:true,lesson_count:2,taught_content:"Aula"};assert.equal(validDiaryConfirmation(b),true);assert.equal(validDiaryConfirmation({...b,confirmed:false}),false);assert.equal(validDiaryConfirmation({...b,lesson_count:0}),false);assert.equal(validDiaryConfirmation({...b,taught_content:" "}),false);assert.equal(diaryToday(()=>new Date("2027-01-01T02:59:59Z")),"2026-12-31");});

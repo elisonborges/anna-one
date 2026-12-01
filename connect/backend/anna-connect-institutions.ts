@@ -29,6 +29,40 @@ Deno.serve(async(req:Request)=>{
   }catch{return false}
  };
  const mode=new URL(req.url).searchParams.get("mode");
+ if(mode==="operations"){
+  if(req.method!=="GET")return reply({error:"method_denied"},405);
+  if(!sb||!serviceKey)return reply({error:"events_source_not_configured"},503);
+  const period=new URL(req.url).searchParams.get("period")||"7d";
+  if(!["24h","7d"].includes(period))return reply({error:"invalid_period"},400);
+  const start=new Date(Date.now()-(period==="24h"?24:168)*3600000).toISOString();
+  try{
+   const url=new URL(api("connect_events"));
+   url.searchParams.set("select","occurred_at,event_type,severity,summary,context");
+   url.searchParams.set("occurred_at","gte."+start);
+   url.searchParams.set("order","occurred_at.desc");
+   url.searchParams.set("limit","1000");
+   const r=await fetch(url,{headers:svcHeaders,cache:"no-store",signal:AbortSignal.timeout(9000)});
+   if(!r.ok)return reply({error:"operations_source_unavailable"},503);
+   const items=await r.json();
+   if(!Array.isArray(items))return reply({error:"operations_response_invalid"},503);
+   const important=items.filter((e:any)=>e.severity==="warning"||e.severity==="error");
+   const repeated=new Map<string,{source:string;count:number;latest:string}>();
+   for(const event of important){
+    const raw=event?.context?.unavailable_sources;
+    const sources=typeof raw==="string"?raw.split(",").filter((s:string)=>/^[a-z_]{2,40}$/.test(s)).slice(0,8):[];
+    const labels=sources.length?sources:["not_specified"];
+    for(const source of new Set(labels)){
+     const old=repeated.get(source);
+     if(old)old.count++;
+     else repeated.set(source,{source,count:1,latest:event.occurred_at});
+    }
+   }
+   const recurring=[...repeated.values()].filter(x=>x.count>=3).sort((a,b)=>b.count-a.count).slice(0,12);
+   const byType:Record<string,number>={};
+   for(const e of items){if(typeof e.event_type==="string"&&/^[a-z_]{3,40}$/.test(e.event_type))byType[e.event_type]=(byType[e.event_type]||0)+1}
+   return reply({schema_version:"1.0",period,generated_at:new Date().toISOString(),source:"connect_events",total_events:items.length,important_events:important.length,warnings:items.filter((e:any)=>e.severity==="warning").length,errors:items.filter((e:any)=>e.severity==="error").length,by_type:byType,recurring_sources:recurring,latest_important:important.slice(0,10).map((e:any)=>({occurred_at:e.occurred_at,event_type:e.event_type,severity:e.severity,summary:String(e.summary||"").slice(0,240)})),truncated:items.length===1000,recurrence_rule:"3 ou mais eventos de alerta/erro por fonte no período. Fonte não especificada agrupa ocorrências sem identificação e não implica causa comum.",note:"Somente eventos do Connect; não inclui medições do Health Monitor."});
+  }catch{return reply({error:"operations_source_unavailable"},503)}
+ }
  if(mode==="events"){
   if(req.method!=="GET")return reply({error:"method_denied"},405);
   if(!sb||!serviceKey)return reply({error:"events_source_not_configured"},503);
@@ -135,7 +169,7 @@ Deno.serve(async(req:Request)=>{
   }
   const healthy=Object.values(checks).every(v=>v.status==="ok");
   const unavailable=Object.values(checks).filter(v=>v.status!=="ok").length;
-  const event_recorded=await appendEvent(healthy?"diagnostic_completed":"diagnostic_degraded",healthy?"info":"warning",healthy?"Diagnóstico das integrações concluído":"Diagnóstico das integrações com fontes indisponíveis",{checks_count:Object.keys(checks).length,unavailable_count:unavailable});
+  const event_recorded=await appendEvent(healthy?"diagnostic_completed":"diagnostic_degraded",healthy?"info":"warning",healthy?"Diagnóstico das integrações concluído":"Diagnóstico das integrações com fontes indisponíveis",{checks_count:Object.keys(checks).length,unavailable_count:unavailable,unavailable_sources:Object.entries(checks).filter(([,v])=>v.status!=="ok").map(([key])=>key).join(",")});
   return reply({schema_version:"1.2",generated_at:new Date().toISOString(),overall:healthy?"ready":"degraded",checks,read_only:true,session_required:true,event_recorded},healthy?200:503);
  }
  if(mode!==null)return reply({error:"invalid_mode"},400);

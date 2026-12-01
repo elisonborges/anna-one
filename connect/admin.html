@@ -1,6 +1,6 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0e2e52"><meta name="description" content="Painel de integrações AnnA One Connect.">
-<title>AnnA One Connect | Administração v1.1</title><link rel="icon" href="../assets/anna-symbol.svg" type="image/svg+xml">
+<title>AnnA One Connect | Administração v1.2</title><link rel="icon" href="../assets/anna-symbol.svg" type="image/svg+xml">
 <style>:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f5f7fb;color:#182d46}
 *{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}
 a{color:inherit}.topbar{background:#0e2e52;color:#fff;padding:13px max(20px,calc((100vw - 1080px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
@@ -37,11 +37,22 @@ label select,label input{display:block;margin-top:7px;width:100%}
 .sectionbar h2{margin-bottom:2px}
 #diagnostic-results,#registry-summary,#live-summary{margin-top:14px}
 .overview-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:17px 0}.overview-metric{background:#f7faff;border:1px solid #e0eaf4;border-radius:12px;padding:16px}.overview-metric strong{font-size:23px;display:block;line-height:1.2}.overview-metric small{font-size:12px;color:#5a7087;display:block;margin-top:7px}.overview-alerts{display:grid;gap:8px;margin:8px 0 15px}.overview-alert{padding:10px 13px;border:1px solid #dde7f0;background:#fbfdff;border-radius:10px;font-size:13px;line-height:1.55}.overview-alert strong{display:block}.overview-alert p{margin:3px 0 0;color:#4c6278;font-size:12px}
+.history-panel{border-top:1px solid #dce5ef;margin-top:22px;padding-top:20px}
+.history-chart{display:flex;gap:5px;min-height:220px;align-items:flex-end;overflow-x:auto;padding:14px 8px 10px;border:1px solid #e1eaf1;border-radius:12px;background:#fbfcff}
+.history-column{flex:1;min-width:16px;max-width:52px;display:flex;flex-direction:column;align-items:center;gap:6px}
+.history-bar{height:145px;width:100%;max-width:27px;border-radius:4px;overflow:hidden;background:#d5dce6;display:flex;flex-direction:column;justify-content:flex-end}
+.history-segment{width:100%;display:block;min-height:0}
+.history-label{font-size:10px;color:#61748a;text-align:center;white-space:nowrap}
+.history-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:#546c82;margin:13px 0}
+.legend-dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
+.history-failures{display:grid;gap:8px}
+.history-failure{background:#fff8f6;border:1px solid #f3dcd8;border-radius:9px;padding:10px 13px;font-size:13px;color:#7e3e35}
+.history-empty{font-size:13px;color:#64768a;padding:12px 0}
 footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-size:11px;line-height:1.6}
 @media(max-width:830px){.shell{grid-template-columns:1fr}.side{position:static;display:flex;overflow:auto;gap:5px}.side button{white-space:nowrap;width:auto;flex:1;justify-content:center}.side button[aria-selected="true"]{box-shadow:inset 0 -3px #1675be}}
 @media(max-width:570px){.overview-metrics{grid-template-columns:1fr}.hero{padding-top:20px}.panel{padding:16px}.quickgrid,.cards{grid-template-columns:1fr}.side button{font-size:12px;min-height:42px;padding:9px}.toplinks{gap:10px}.row>button{flex-shrink:0}#run-diagnostics,#check-live{width:100%}.formarea button{width:100%}}</style></head><body>
 <header class="topbar"><a class="brand" href="../"><img src="../assets/anna-symbol.svg" alt=""><span>AnnA One<small>CONNECT · INTEGRAÇÕES</small></span></a><div class="toplinks"><a href="./">Ver catálogo</a><a href="../app/">Voltar ao Hub</a></div></header>
-<div class="hero"><div class="eyebrow">Painel administrativo · v1.1</div><h1>Integrações do ecossistema</h1><p>Verifique as conexões, consulte instituições e explore os serviços em um só lugar.</p></div>
+<div class="hero"><div class="eyebrow">Painel administrativo · v1.2</div><h1>Integrações do ecossistema</h1><p>Verifique as conexões, consulte instituições e explore os serviços em um só lugar.</p></div>
 <main>
 <section class="panel" id="gate" role="status" aria-live="polite"><div><strong id="status">Verificando acesso ao AnnA One…</strong><p id="detail">Você precisa de uma conta Master autorizada para usar este painel.</p><div class="row"><a id="login" class="button alt" style="display:none" href="../app/login-neon.html">Entrar no AnnA One</a><button id="retry" type="button">Tentar novamente</button></div></div></section>
 <div id="private" aria-hidden="true">
@@ -97,6 +108,23 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-siz
 <div class="sectionbar"><div><h2>Monitoramento dos serviços</h2><p class="muted" style="margin:0">Últimas verificações registradas pelo AnnA Health Monitor.</p></div><button id="refresh-health" type="button">Atualizar medições</button></div>
 <p id="health-status" class="muted" role="status" aria-live="polite">Use “Atualizar medições” para consultar o histórico.</p>
 <div id="health-summary" class="cards" style="margin:15px 0"></div><div id="health-services" class="cards" aria-live="polite"></div>
+<section class="history-panel" aria-labelledby="history-title">
+<div class="sectionbar"><div><h3 id="history-title">Histórico de medições</h3><p class="muted" style="margin:0">Selecione um serviço para visualizar a evolução e as falhas.</p></div></div>
+<div class="row" style="margin:12px 0 15px">
+<label style="flex:2;min-width:180px">Serviço<select id="history-service"><option value="">Atualize as medições para listar os serviços</option></select></label>
+<label style="flex:1;min-width:125px">Período<select id="history-period"><option value="24h">Últimas 24 horas</option><option value="7d">Últimos 7 dias</option></select></label>
+<button id="history-load" type="button">Ver histórico</button>
+</div>
+<p id="history-status" class="muted" role="status" aria-live="polite">Selecione um serviço e consulte o histórico.</p>
+<div id="history-result" hidden>
+<div id="history-numbers" class="cards"></div>
+<div class="history-legend"><span><i class="legend-dot" style="background:#2f996a"></i> Medições saudáveis</span><span><i class="legend-dot" style="background:#d95e5e"></i> Falhas registradas</span><span><i class="legend-dot" style="background:#d5dce6"></i> Sem dados</span></div>
+<div id="history-chart" class="history-chart" role="img" aria-label="Gráfico histórico das verificações de serviço"></div>
+<h3 style="margin:20px 0 8px">Últimas ocorrências de falha</h3>
+<div id="history-failures" class="history-failures"></div>
+<p class="hint">Gráfico baseado somente nas amostras coletadas; intervalos sem registro ficam cinza. Em períodos longos, a consulta pode ser limitada a 4.000 registros por serviço. Não equivale a disponibilidade contínua.</p>
+</div>
+</section>
 <p class="hint">As informações são amostras armazenadas, não uma garantia de disponibilidade atual. Medições com mais de 60 minutos são sinalizadas como antigas. Detalhes internos, credenciais e histórico completo não são expostos.</p>
 </section></div>
 <div id="view-tools" class="view" role="tabpanel" hidden>
@@ -105,7 +133,7 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-siz
 <section class="panel"><h3>Integrações futuras</h3><div class="cards"><article class="card"><strong>Identidade e instituições</strong><p>A autenticação Master já é reutilizada; outras permissões ainda exigem ampliação.</p><span class="pill">Em evolução</span></article><article class="card"><strong>Bancos e serviços</strong><p>Neon, Supabase, Cloudflare D1, Workers, Resend e GitHub.</p><span class="pill">Parcial</span></article><article class="card"><strong>Ambientes locais</strong><p>LabManager, agentes, Service Desk e ferramentas offline.</p><span class="pill">Planejado</span></article></div></section>
 </div>
 </div></div></div></main>
-<footer>AnnA One Connect v1.1 · Acesso administrativo somente para Master · Ações indisponíveis não são simuladas.</footer>
+<footer>AnnA One Connect v1.2 · Acesso administrativo somente para Master · Ações indisponíveis não são simuladas.</footer>
 <script>
 (()=>{const tabs=[...document.querySelectorAll('.side [role="tab"]')];
 function show(view){for(const t of tabs){const chosen=t.dataset.view===view;t.setAttribute('aria-selected',String(chosen));document.getElementById('view-'+t.dataset.view).hidden=!chosen}history.replaceState(null,'',location.pathname+'#'+view)}
@@ -251,6 +279,7 @@ async function loadHealth(){
   const body=await response.json().catch(()=>null);
   if(!response.ok||!body||!Array.isArray(body.services))throw Error(body?.error||'resposta_indisponivel');
   const services=body.services,recents=services.filter(s=>s.freshness==='recent'),healthy=recents.filter(s=>s.healthy===true).length;
+  fillHistoryServices(services);
   summary.replaceChildren();container.replaceChildren();
   for(const [label,value] of [['Serviços com histórico',services.length],['Medições recentes',recents.length],['Últimas medições saudáveis e recentes',healthy]]){
    const card=document.createElement('article');card.className='card';const strong=document.createElement('strong');strong.style.fontSize='25px';strong.textContent=String(value);const p=document.createElement('p');p.textContent=label;card.append(strong,p);summary.append(card);
@@ -302,6 +331,57 @@ async function loadOverview(){
  button.disabled=false;
 }
 document.getElementById('refresh-overview').addEventListener('click',loadOverview);
+
+
+function fillHistoryServices(services){
+ const select=document.getElementById('history-service'),chosen=select.value;
+ select.replaceChildren();
+ const blank=document.createElement('option');blank.value='';blank.textContent=services.length?'Selecione um serviço':'Nenhum serviço encontrado';select.append(blank);
+ for(const item of services){const op=document.createElement('option');op.value=item.code;op.textContent=item.code.replaceAll('_',' ');select.append(op)}
+ if(services.some(item=>item.code===chosen))select.value=chosen;
+}
+async function loadHistory(){
+ if(!currentJwt||privatePanel.getAttribute('aria-hidden')!=='false')return;
+ const service=document.getElementById('history-service').value,period=document.getElementById('history-period').value;
+ const button=document.getElementById('history-load'),status=document.getElementById('history-status'),result=document.getElementById('history-result');
+ if(!/^[a-zA-Z0-9_-]{1,64}$/.test(service)){status.textContent='Selecione um serviço após atualizar as medições.';return}
+ button.disabled=true;status.textContent='Consultando histórico…';result.hidden=true;
+ try{
+  const url=liveUrl+'?mode=health_history&service='+encodeURIComponent(service)+'&period='+encodeURIComponent(period);
+  const response=await fetch(url,{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(30000)});
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||!data||!Array.isArray(data.timeline)||!Array.isArray(data.failures))throw Error(data?.error||'resposta_indisponivel');
+  const buckets=data.timeline,totals=buckets.reduce((a,b)=>({total:a.total+b.total,failures:a.failures+b.failures}),{total:0,failures:0});
+  const numbers=document.getElementById('history-numbers');numbers.replaceChildren();
+  for(const [label,value] of [['Medições no período',totals.total],['Falhas nas amostras',totals.failures],['Medições saudáveis',totals.total?Math.round(1000*(totals.total-totals.failures)/totals.total)/10+'%':'Sem dados']]){
+   const card=document.createElement('div');card.className='card';const big=document.createElement('strong');big.style.fontSize='23px';big.textContent=String(value);const small=document.createElement('p');small.textContent=label;card.append(big,small);numbers.append(card);
+  }
+  const chart=document.getElementById('history-chart');chart.replaceChildren();
+  const byStart=new Map(buckets.map(x=>[Date.parse(x.start),x])),step=period==='7d'?21600000:3600000;
+  const end=Date.now(),start=Date.parse(data.from);const first=Math.floor(start/step)*step,last=Math.floor(end/step)*step;
+  let slots=0;
+  for(let t=first;t<=last&&slots<32;t+=step,slots++){
+   const bucket=byStart.get(t),column=document.createElement('div');column.className='history-column';
+   const bar=document.createElement('div');bar.className='history-bar';
+   if(bucket?.total>0){
+    const good=document.createElement('span'),bad=document.createElement('span');
+    good.className='history-segment';bad.className='history-segment';
+    good.style.height=(100*(bucket.healthy/bucket.total))+'%';bad.style.height=(100*(bucket.failures/bucket.total))+'%';
+    good.style.background='#2f996a';bad.style.background='#d95e5e';bar.replaceChildren(good,bad);
+   }
+   const label=document.createElement('small');label.className='history-label';
+   const d=new Date(t);label.textContent=period==='7d'?d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}):d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+   column.title=(bucket?bucket.total+' medições; '+bucket.failures+' falhas':'Sem registros')+' · '+d.toLocaleString('pt-BR');column.append(bar,label);chart.append(column);
+  }
+  const failures=document.getElementById('history-failures');failures.replaceChildren();
+  if(!data.failures.length){const p=document.createElement('p');p.className='history-empty';p.textContent='Nenhuma falha registrada entre as amostras consultadas.';failures.append(p)}
+  else for(const x of data.failures){const item=document.createElement('div');item.className='history-failure';item.textContent='Falha em '+new Date(x.checked_at).toLocaleString('pt-BR')+(typeof x.latency_ms==='number'?' · '+x.latency_ms+' ms':'');failures.append(item)}
+  status.textContent='Histórico consultado: '+service.replaceAll('_',' ')+'. '+(data.truncated?'Limite de 4.000 registros atingido; resultados parciais.':'');
+  result.hidden=false;
+ }catch(e){status.textContent='Histórico indisponível ('+(e?.message||'erro')+').'}
+ finally{button.disabled=false}
+}
+document.getElementById('history-load').addEventListener('click',loadHistory);
 
 authorize();
 </script></body></html>

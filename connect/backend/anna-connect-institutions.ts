@@ -52,9 +52,12 @@ Deno.serve(async(req:Request)=>{
   if(req.method==="GET"){
     const existing=await fetch(api("connect_institution_links")+"?select=core_institution_id,agenda_institution_id&limit=200",{headers:svcHeaders,signal:AbortSignal.timeout(8000)});
     if(!existing.ok)return reply({error:"links_unavailable"},503);
-    const log=await fetch(api("connect_integration_runs"),{method:"POST",headers:{...svcHeaders,Prefer:"return=minimal"},body:JSON.stringify(health),signal:AbortSignal.timeout(8000)});
-    if(!log.ok)return reply({error:"audit_unavailable"},503);
-    return reply({schema_version:"1.0",source:"live",generated_at:new Date().toISOString(),core_institutions:core,agenda_institutions:agenda.map((x:any)=>({id:x.id,name:x.name,active:x.active})),agenda_units_count:health.unit_count,links:await existing.json(),note:"Consulta Master em tempo real; nenhuma sincronização automática"});
+    let audit_status="unavailable";
+    try{
+      const log=await fetch(api("connect_integration_runs"),{method:"POST",headers:{...svcHeaders,Prefer:"return=minimal"},body:JSON.stringify(health),signal:AbortSignal.timeout(8000)});
+      if(log.ok)audit_status="recorded";
+    }catch{ /* A falha de auditoria não deve invalidar a consulta autorizada. */ }
+    return reply({schema_version:"1.2",source:"live",generated_at:new Date().toISOString(),core_institutions:core,agenda_institutions:agenda.map((x:any)=>({id:x.id,name:x.name,active:x.active})),agenda_units_count:health.unit_count,links:await existing.json(),audit_status,note:"Consulta Master em tempo real; nenhuma sincronização automática"});
   }
   if(Number(req.headers.get("content-length")||0)>2048)return reply({error:"invalid_request"},400);
   const body=await req.text();if(body.length>2048)return reply({error:"invalid_request"},400);

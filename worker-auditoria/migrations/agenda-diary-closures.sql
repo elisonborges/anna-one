@@ -76,15 +76,19 @@ DECLARE i uuid; y integer; a uuid; oldcal jsonb; newcal jsonb; oldsch jsonb; new
 BEGIN
  IF TG_TABLE_NAME='agenda_school_calendars' THEN
   IF TG_OP='DELETE' THEN i=OLD.institution_id;y=OLD.academic_year;oldcal=OLD.config;newcal=NULL;
-  ELSIF TG_OP='INSERT' THEN i=NEW.institution_id;y=NEW.academic_year;newcal=NEW.config;oldcal=NULL;
+  ELSIF TG_OP='INSERT' THEN i=NEW.institution_id;y=NEW.academic_year;newcal=NEW.config; SELECT config INTO oldcal FROM public.agenda_school_calendars WHERE institution_id=i AND academic_year=y;
   ELSE i=NEW.institution_id;y=NEW.academic_year;oldcal=OLD.config;newcal=NEW.config; END IF;
  ELSE
   IF TG_OP='DELETE' THEN a=OLD.assignment_id;oldsch=OLD.config;newsch=NULL;
-  ELSIF TG_OP='INSERT' THEN a=NEW.assignment_id;newsch=NEW.config;oldsch=NULL;
+  ELSIF TG_OP='INSERT' THEN a=NEW.assignment_id;newsch=NEW.config; SELECT config INTO oldsch FROM public.agenda_class_schedules WHERE assignment_id=a;
   ELSE a=NEW.assignment_id;oldsch=OLD.config;newsch=NEW.config; END IF;
   SELECT institution_id,academic_year INTO i,y FROM public.agenda_teaching_assignments WHERE id=a;
  END IF;
  PERFORM public.agenda_diary_year_lock(i,y);
+ IF TG_OP='INSERT' THEN
+  IF TG_TABLE_NAME='agenda_school_calendars' THEN SELECT config INTO oldcal FROM public.agenda_school_calendars WHERE institution_id=i AND academic_year=y;
+  ELSE SELECT config INTO oldsch FROM public.agenda_class_schedules WHERE assignment_id=a; END IF;
+ END IF;
  FOR r IN SELECT c.period_start,c.period_end,cs.config AS sch,sc.config AS cal
   FROM public.agenda_diary_closures c JOIN public.agenda_teaching_assignments ta ON ta.id=c.assignment_id
   LEFT JOIN public.agenda_class_schedules cs ON cs.assignment_id=ta.id

@@ -692,6 +692,19 @@ const route=async(req,res)=>{
        .map(item=>({id:item.id,name:item.name.trim()}))
        .filter((item,index,all)=>all.findIndex(other=>other.id===item.id)===index).slice(0,20)
      :[];
+    // Somente associar um espaço Nexus quando o vínculo Master tiver sido
+    // previamente cadastrado e a conta possuir membership ativa nesse espaço.
+    if(institutions.length){
+     const linked=await sql`SELECT o.id AS workspace_id,o.master_institution_id
+       FROM teamhub.organizations o
+       JOIN teamhub.memberships m ON m.organization_id=o.id
+       WHERE m.auth_subject=${subject} AND m.active=true AND o.module_enabled=true
+         AND o.master_institution_id IS NOT NULL`;
+     institutions=institutions.map(item=>{
+      const match=linked.find(row=>String(row.master_institution_id)===item.id);
+      return {...item,workspace_id:match?.workspace_id||null};
+     });
+    }
     institutionNames=institutions.map(item=>item.name);
     institutionStatus=institutions.length?'linked':'unlinked';
    }

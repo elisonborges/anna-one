@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker from "../src/index.js";
+import worker from "../src/http-handler.js";
 import {validReportPeriod} from "../src/agenda-institutional-report.js";
 const origin="https://agenda.annaone.com.br";
 const env={APP_ORIGIN:"https://annaone.com.br",AUTH_ISSUER:"https://example.invalid",AUTH_JWKS_URL:"https://example.invalid/jwks"};

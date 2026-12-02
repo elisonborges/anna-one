@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 const AUTH='https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth';
-const state={jwt:null,org:null,role:null,projects:[],tasks:[],project:null,view:'overview',subject:null,auth:null,members:[],organizations:[],inviteOrg:null};
+const state={jwt:null,org:null,role:null,projects:[],tasks:[],project:null,view:'overview',subject:null,auth:null,members:[],organizations:[],inviteOrg:null,selectedInstitutionId:null};
 const invitationToken=()=>/^#invite=([a-f0-9]{64})$/i.exec(location.hash)?.[1]?.toLowerCase()||null;
 async function loadInvitationPreview(){
  const token=invitationToken();if(!token)return;
@@ -92,7 +92,7 @@ document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active'
  $('subtitle').textContent=view==='overview'?'Acompanhe os projetos e as atividades da sua equipe.':view==='projects'?'Organize projetos, equipes, metas e produção.':view==='board'?'Acompanhe o trabalho por etapas.':view==='team'?'Pessoas autorizadas da organização.':view==='approvals'?'Acompanhe solicitações e registre decisões autorizadas.':view==='reports'?'Histórico e tempo dedicado a pendências.':view==='notifications'?'Atribuições e avisos importantes.':view==='calendar'?'Prazos e entregas por mês.':'Atividades sob sua responsabilidade.';
 };
 async function api(route,options={}){
- const res=await fetch(route,{...options,headers:{'Content-Type':'application/json','Authorization':'Bearer '+state.jwt,...(options.headers||{})},cache:'no-store'});
+ const res=await fetch(route,{...options,headers:{'Content-Type':'application/json','Authorization':'Bearer '+state.jwt,...(state.selectedInstitutionId?{'X-Institution-ID':state.selectedInstitutionId}:{}),...(options.headers||{})},cache:'no-store'});
  let data;try{data=await res.json()}catch{throw Error('Resposta inválida do servidor');}
  if(!res.ok){if(res.status===401){state.jwt=null;$('app').hidden=true;$('signin').hidden=false;message('Sessão expirada. Entre novamente com sua conta AnnA One para continuar.',true);}throw Error(data.error||'Falha na operação');}
  return data;
@@ -2076,14 +2076,18 @@ async function boot(){
    try{
     if(!institution)return;
     if(!institution.workspace_id||!state.organizations.some(o=>o.id===institution.workspace_id)){
+     state.selectedInstitutionId=null;
      state.org=null;state.project=null;state.tasks=[];state.projects=[];
      setScopeNotice('Instituição sem espaço Nexus vinculado',
       'A instituição '+institution.name+' está vinculada à sua conta no Portal AnnA One, mas ainda não possui um espaço de trabalho Nexus associado e autorizado. Nenhum projeto de outra organização será exibido.',
       state.organizations.length>0);
      return;
     }
+    state.selectedInstitutionId=institution.id;
+    $('org').hidden=true;$('org').disabled=true;$('nexus-org-label').hidden=true;
     await activateWorkspace(institution.workspace_id);
    }catch(error){
+    state.selectedInstitutionId=null;
     state.org=null;state.project=null;state.tasks=[];state.projects=[];
     setScopeNotice('Não foi possível abrir a instituição',error.message||'Confira seus acessos institucionais.',state.organizations.length>0);
    }finally{
@@ -2095,6 +2099,8 @@ async function boot(){
    if(switchingInstitution)return;
    switchingInstitution=true;legacyButton.disabled=true;
    try{
+    state.selectedInstitutionId=null;
+    if(state.organizations.length>1){$('org').hidden=false;$('org').disabled=false;$('nexus-org-label').hidden=false;}
     await activateWorkspace(legacyWorkspaceId);
     institutionSelect.hidden=true;
     $('institution-select-label').hidden=true;
@@ -2145,6 +2151,7 @@ async function boot(){
     }
     await chooseInstitution(selected);
    }else{
+    state.selectedInstitutionId=null;
     $('org-current').hidden=false;
     $('org-current').textContent=data.institution_status==='unlinked'
      ?'Nenhuma instituição ativa vinculada no Portal AnnA One'

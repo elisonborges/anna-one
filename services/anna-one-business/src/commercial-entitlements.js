@@ -6,10 +6,19 @@ export function entitlementState(row,master){
  const m=master.modules?.find(x=>x.id===row.module_id&&x.code===row.module_code);
  return m&&m.status==='available'&&m.enabled===true&&m.parent_allowed===true?'institution_enabled':'master_blocked';
 }
-export async function entitlementRoute({request,env,sql,tenant,user,execute,fail,send,masterInstitutions}){
- if(request.method!=='GET')return send({error:'Método não permitido.'},405);
+export async function entitlementRoute({request,env,sql,tenant,user,execute,fail,send,masterInstitutions,masterLicenseModules,body}){
+ if(!['GET','POST'].includes(request.method))return send({error:'Método não permitido.'},405);
  const owner=await execute(sql,tenant,user,'SELECT 1');if(owner.role!=='owner')fail(403,'Direitos restritos ao proprietário.');
  const scope=[...await masterInstitutions(request,env)];
+ if(request.method==='POST'){
+ const b=await body(request),uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+ if(!b||b.confirmed!==true||![b.contract_id,b.line_id,b.institution_id,b.module_id,b.request_id].every(x=>typeof x==='string'&&uuid.test(x))||b.quantity!==1)fail(400,'Confirme contrato, item, módulo e beneficiário institucional.');
+ if(!scope.includes(b.institution_id.toLowerCase()))fail(403,'Instituição fora do escopo Master.');
+ const m=(await masterLicenseModules(request,env)).find(x=>x.id.toLowerCase()===b.module_id.toLowerCase());if(!m)fail(409,'Módulo não disponível no Master.');
+ let result;try{result=await execute(sql,tenant,user,'SELECT * FROM business.register_commercial_institution_right($1::uuid,$2::uuid,$3::uuid,$4::integer,$5::uuid,$6,$7::uuid[],$8::uuid)',[b.contract_id,b.line_id,b.institution_id,b.quantity,m.id,m.code,scope,b.request_id],true);}catch(e){if(e?.code==='23514'||e?.code==='40001')fail(409,'Direito incompatível, capacidade indisponível ou operação concorrente.');throw e;}
+ if(result.role!=='owner')fail(403,'Direitos restritos ao proprietário.');if(!result.rows.length)fail(409,'Condição comercial, vigência ou origem não confirmada.');
+ return send({item:result.rows[0],writes_permissions:false,scope:'institution'},result.rows[0].reused?200:201);
+ }
  const q=await execute(sql,tenant,user,`WITH clock AS (SELECT (now() AT TIME ZONE 'America/Fortaleza')::date AS today)
  SELECT a.id AS allocation_id,r.id AS right_id,a.institution_id,r.module_id,r.module_code,a.quantity,r.capacity,c.code::text AS contract_code,r.item_name,LEAST(r.valid_until,c.valid_until,c.ended_on)::text AS valid_until,
  CASE WHEN a.status<>'allocated' OR r.status<>'registered' THEN 'revoked'

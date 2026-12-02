@@ -1346,8 +1346,9 @@ $('dash-alerts').addEventListener('click',async()=>{
  }catch(e){message(e.message,true)}finally{button.disabled=!['admin','manager'].includes(state.role);}
 });
 
-async function refreshProjects(){
+async function refreshProjects({lightweight=false}={}){
  const data=await api('/api/projects'+qs());state.projects=data.projects;state.role=data.role;applyRoleMenus();renderProjects();
+ if(lightweight)return;
  await refreshApprovalQueue();
  $('new-project').disabled=!['admin','manager'].includes(state.role);
  $('projects-invite').disabled=state.role!=='admin';
@@ -2067,7 +2068,7 @@ document.querySelectorAll('[data-view]').forEach(x=>x.addEventListener('click',a
  show(view); // A tela responde imediatamente; a atualização de dados ocorre depois.
  message('Atualizando informações…');
  try{
-  if(view==='projects')await refreshProjects();
+  if(view==='projects')await refreshProjects({lightweight:true});
   if(view==='mytasks')await loadMyTasks();
   if(view==='team')await Promise.all([loadMembers(),loadInvitations()]);
   if(view==='reports')await Promise.all([loadReports(),loadAutomationMonitor()]);

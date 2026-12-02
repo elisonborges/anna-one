@@ -1,7 +1,7 @@
-name: AnnA Agenda - Validar fechamento P5
+name: AnnA Agenda - Validar Diário P5 e P6
 on:
   push:
-    branches: [feature/agenda-diario-fechamento-p5]
+    branches: [feature/agenda-diario-fechamento-p5, feature/agenda-diario-curriculo-p6]
 permissions:
   contents: read
 jobs:

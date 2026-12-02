@@ -5,32 +5,33 @@ on:
     paths: ['.github/workflows/release-business-119-120.yml']
 permissions:
   contents: read
-  actions: read
 concurrency:
   group: anna-one-business-worker
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.event.head_commit.message == 'release(business): publish approved 119-120 candidate'
+    if: >-
+      github.event.head_commit.message == 'release(business): publish approved 119-120 candidate'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Aguardar resultado do deploy Master autorizado
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Verificar Master implantado e preservação da Agenda
         run: |
           set -euo pipefail
-          for attempt in $(seq 1 36); do
-            status=$(gh api repos/elisonborges/anna-one/actions/runs/46879706000 --jq '.status')
-            if [ "$status" = completed ]; then
-              result=$(gh api repos/elisonborges/anna-one/actions/runs/46879706000 --jq '.conclusion')
-              test "$result" = success
-              exit 0
-            fi
+          BASE='https://anna-one-auditoria.elisonborg.workers.dev'
+          ok=0
+          for attempt in $(seq 1 12); do
+            status=$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' "$BASE/v1/admin/institutions/00000000-0000-4000-8000-000000000000/commercial-sources" || true)
+            echo "Master rota comercial: HTTP $status"
+            if [ "$status" = 401 ]; then ok=1; break; fi
             sleep 10
           done
-          echo "::error::Master não confirmado; publicação Business interrompida."
-          exit 1
+          test "$ok" = 1
+          curl --fail --silent --show-error "$BASE/health/db" | python3 -c 'import json,sys; assert json.load(sys.stdin).get("database")=="connected"'
+          for route in access study-guides/pending-tasks study-guides/institutional-report study-guides/print-jobs study-guides/class-diary study-guides/class-diary/calendar study-guides/class-diary/replicate study-guides/class-diary/closure study-guides/class-diary/curriculum study-guides/class-diary/interoperability; do
+            status=$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' -H 'Origin: https://agenda.annaone.com.br' "$BASE/v1/agenda/$route")
+            test "$status" = 401 || { echo "Agenda $route: HTTP $status (esperado 401)"; exit 1; }
+          done
       - uses: actions/checkout@v4
         with:
           ref: d663042a08b673529126d0e1a75a9877fb423d0e

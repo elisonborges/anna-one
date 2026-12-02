@@ -515,9 +515,7 @@ function renderProjects(){
  newProduction.textContent='+ Criar nova produção';
  newProduction.onclick=()=>{$('new-production').click();$('production-create-form').scrollIntoView({behavior:'smooth',block:'center'});};
  productionsContainer.append(newProduction);
- if(!state.projects.some(p=>p.card_type==='production')){
-  const empty=document.createElement('p');empty.className='muted';empty.textContent='Nenhuma produção cadastrada. Crie um card para definir meta, prazo e equipe.';productionsContainer.prepend(empty);
- }
+ $('production-empty-note').hidden=state.projects.some(p=>p.card_type==='production');
  $('stat-projects').textContent=state.projects.length;
 }
 function memberName(subject){

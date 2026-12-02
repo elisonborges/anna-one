@@ -4,7 +4,7 @@ DECLARE
  t uuid; actor uuid:=gen_random_uuid(); institution uuid:=gen_random_uuid(); seller uuid:=gen_random_uuid(); customer uuid:=gen_random_uuid();
  md uuid; cat uuid:=gen_random_uuid(); item uuid:=gen_random_uuid(); ic bigint; pl uuid:=gen_random_uuid(); pe uuid:=gen_random_uuid();
  offer uuid:=gen_random_uuid(); promo uuid:=gen_random_uuid(); prop uuid:=gen_random_uuid(); ln uuid:=gen_random_uuid(); ord uuid:=gen_random_uuid(); ct uuid:=gen_random_uuid();
- rid uuid; aid uuid; op uuid:=gen_random_uuid(); decision uuid; ref text; day date:=(now() AT TIME ZONE 'America/Fortaleza')::date; tag text:=replace(gen_random_uuid()::text,'-',''); n int;
+ rid uuid; aid uuid; second uuid; op uuid:=gen_random_uuid(); decision uuid; ref text; day date:=(now() AT TIME ZONE 'America/Fortaleza')::date; tag text:=replace(gen_random_uuid()::text,'-',''); n int; parent uuid:=gen_random_uuid();
 BEGIN
  BEGIN
  SELECT id INTO STRICT t FROM business.tenants WHERE kind='internal' AND status='active';
@@ -38,6 +38,14 @@ BEGIN
  op:=gen_random_uuid(); SELECT x.decision_id INTO decision FROM business.master_decide_commercial(actor,aid,institution,'approve','fixture',op) x;
  IF decision IS NULL OR NOT EXISTS(SELECT 1 FROM business.master_decide_commercial(actor,aid,institution,'approve','fixture',op) x WHERE x.reused AND x.decision_id=decision) THEN RAISE EXCEPTION 'approve retry failed'; END IF;
  IF NOT EXISTS(SELECT 1 FROM business.master_effective_institution_modules e WHERE e.institution_id=institution AND e.module_id=md AND e.enabled AND e.commercial_enabled AND NOT e.manual_enabled) THEN RAISE EXCEPTION 'commercial activation failed'; END IF;
+ -- Missing payment proof must invalidate even an approved commercial source.
+ UPDATE business.commercial_orders SET total=100 WHERE id=ord;
+ IF EXISTS(SELECT 1 FROM business.master_commercial_active WHERE allocation_id=aid) THEN RAISE EXCEPTION 'unconfirmed payment active'; END IF;
+ UPDATE business.commercial_orders SET total=0 WHERE id=ord;
+ -- Expiry at the explicit contract boundary.
+ UPDATE business.contracts SET valid_from=day-10,valid_until=day-1 WHERE id=ct;
+ IF EXISTS(SELECT 1 FROM business.master_commercial_active WHERE allocation_id=aid) THEN RAISE EXCEPTION 'expired contract active'; END IF;
+ UPDATE business.contracts SET valid_from=day-1,valid_until=day+30 WHERE id=ct;
  UPDATE business.contracts SET status='suspended' WHERE id=ct;
  IF EXISTS(SELECT 1 FROM business.master_commercial_active WHERE allocation_id=aid) THEN RAISE EXCEPTION 'suspension failed'; END IF;
  UPDATE business.contracts SET status='active' WHERE id=ct;

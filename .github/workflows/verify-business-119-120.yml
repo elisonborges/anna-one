@@ -1,0 +1,34 @@
+name: Verificar publicação integrada Business 119–120
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-business-119-120.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Confirmar portal Business e Display publicados
+        run: |
+          set -euo pipefail
+          success=0
+          for attempt in $(seq 1 24); do
+            if curl --fail --silent --show-error --max-time 15 "https://annaone.com.br/app/business/commercial-offers.js?release=120" -o /tmp/business.js &&
+               grep -q 'Registrar licença por tela Display' /tmp/business.js &&
+               curl --fail --silent --show-error --max-time 15 "https://display.annaone.com.br/player.js?release=120" -o /tmp/player.js &&
+               grep -q 'function blockManaged' /tmp/player.js &&
+               curl --fail --silent --show-error --max-time 15 "https://display.annaone.com.br/api/central-health?release=120" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("Display:",d); assert d.get("ok") is True and d.get("transport")=="service-binding" and d.get("entitlement_rpc") is True'; then
+              success=1; break
+            fi
+            echo "Tentativa $attempt: aguardando propagação ou autorização central."
+            sleep 10
+          done
+          test "$success" = 1
+      - name: Confirmar serviços Business e Master
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error https://anna-one-business.elisonborg.workers.dev/health | python3 -c 'import json,sys; d=json.load(sys.stdin); print("Business:",d); assert d.get("service")=="anna-one-business" and d.get("version")=="1.2.0-dev.119" and d.get("status")=="online"'
+          curl --fail --silent --show-error https://anna-one-auditoria.elisonborg.workers.dev/health/db | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("database")=="connected"'
+          echo "Publicação técnica integrada confirmada; não substitui homologação comercial autenticada."

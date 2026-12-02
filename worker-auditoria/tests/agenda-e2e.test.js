@@ -1,3 +1,4 @@
+import {validateExportTemplate,validateCodes,createExport} from "../src/agenda-diary-interoperability.js";
 import {validateCurriculumItem,curriculumCoverage,handleDiaryCurriculum} from "../src/agenda-diary-curriculum.js";
 import {handleDiaryClosure,closureBounds} from "../src/agenda-diary-closure.js";
 import {handleDiaryReplication,validateReplication} from "../src/agenda-diary-replication.js";
@@ -19,6 +20,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await db.query(await readFile(new URL("../migrations/agenda-diary-calendar.sql",import.meta.url),"utf8"));
  await db.query(await readFile(new URL("../migrations/agenda-diary-closures.sql",import.meta.url),"utf8"));
  await db.query(await readFile(new URL("../migrations/agenda-diary-curriculum.sql",import.meta.url),"utf8"));
+ await db.query(await readFile(new URL("../migrations/agenda-diary-interoperability.sql",import.meta.url),"utf8"));
  const [a,b,teacher,other,manager,printer,foreign,revoked,module,assignment]=Array.from({length:10},()=>randomUUID());
  const q=(sql,...p)=>db.query(sql,p);
  await q("INSERT INTO institutions(id,name,slug) VALUES ($1,'Escola fictícia A','e2e-a'),($2,'Escola fictícia B','e2e-b')",a,b);
@@ -235,6 +237,25 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  const secondSubmit=await closure(teacher,"POST",{action:"submit",confirmed:true},200);assert.equal(secondSubmit.closure.revision,2);
  const approved=await closure(manager,"POST",{action:"close",confirmed:true},200);assert.equal(approved.closure.snapshot.entries[0].content,"Conteúdo corrigido");
  const history=await closure(teacher,"GET",null,200);assert.equal(history.history.length,4);assert.equal(history.closure.status,"closed");
+ const exportConfig={name:"Modelo fictício",destination:"Sistema fictício",format:"csv",delimiter:";",date_format:"br",bom:true,columns:[{field:"date",header:"DATA"},{field:"lessons",header:"AULAS"},{field:"content",header:"CONTEUDO"},{field:"class_code",header:"TURMA"},{field:"skills",header:"HABILIDADES"}]};
+ const ep={year:"2027",assignment_id:closeAssignment};
+ const interop=(actor,body,expected,inst=a,scope=ep)=>call(actor,"/class-diary/interoperability",body?"POST":"GET",body,expected,inst,scope);
+ await interop(teacher,null,403);await interop(printer,null,403);await interop(foreign,null,403,b);
+ await interop(manager,{action:"template",config:exportConfig,confirmed:false},400);
+ const template=await interop(manager,{action:"template",config:exportConfig,confirmed:true},200);
+ const exportBody={action:"export",template_id:template.id,closure_id:approved.closure.id,revision:2,confirmed:true,codes:{class_code:"7A"}};
+ await interop(manager,{...exportBody,revision:1},409);
+ await interop(manager,{...exportBody,codes:{}},400);
+ await interop(teacher,exportBody,403);
+ const issued=await interop(manager,exportBody,200);assert.equal(issued.row_count,1);assert.ok(issued.file.includes("Conteúdo corrigido"));assert.ok(issued.file.includes("TESTE01"));assert.ok(issued.file.includes("7A"));assert.equal(issued.sha256,Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(issued.file))),v=>v.toString(16).padStart(2,"0")).join(""));
+ const listing=await interop(manager,null,200);assert.equal(listing.events[0].id,issued.id);assert.equal(listing.closures[0].revision,2);
+ await interop(manager,{action:"declare",export_id:issued.id,protocol:"PROTOCOLO-TESTE",confirmed:true},200);
+ await interop(manager,{action:"declare",export_id:issued.id,protocol:"DUPLICADO",confirmed:true},409);
+ assert.equal((await interop(manager,null,200)).events[0].protocol,"PROTOCOLO-TESTE");
+ await interop(manager,{action:"disable",template_id:template.id,confirmed:true},200);
+ await interop(manager,exportBody,409);
+ const template2=await interop(manager,{action:"template",config:{...exportConfig,format:"json"},confirmed:true},200);
+ const jsonExport=await interop(manager,{...exportBody,template_id:template2.id},200);assert.equal(JSON.parse(jsonExport.file).records[0].CONTEUDO,"Conteúdo corrigido");
  await closure(teacher,"POST",{action:"submit",confirmed:true},200,"annual",1);
  await closure(manager,"POST",{action:"close",confirmed:true},200,"annual",1);
  await closure(manager,"POST",{action:"reopen",confirmed:true,note:"Corrigir"},409);
@@ -248,6 +269,8 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await curriculum(teacher,{...planBody,id:planItem.id,object:"Atualizado após reabertura"},200);
  assert.equal(oldVersion.snapshot.entries[0].curriculum_items[0].content.object,"Objeto fictício");
  await call(printer,"/class-diary/curriculum","GET",null,403,a,curriculumParams);
+ await interop(manager,{...exportBody,template_id:template2.id},409);
+ assert.equal((await interop(manager,null,200)).events.length,2);
  await q("UPDATE user_module_permissions SET enabled=false WHERE user_id=$1",teacher);
  await call(teacher,"/pending-tasks","GET",null,403);
 });
@@ -261,3 +284,5 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  test("Fechamento: limites civis de período",()=>{assert.deepEqual(closureBounds("2028","monthly",2),{lo:"2028-02-01",hi:"2028-02-29"});assert.equal(closureBounds("2026","annual",1),null);assert.equal(closureBounds("2027","bimonthly",7),null);});
 
  test("Currículo: validação e cobertura sem contagem duplicada de habilidades",()=>{const b={period_start:"2027-01-01",period_end:"2027-02-28",object:"Objeto",expected_lessons:2,skills:[{framework:"bncc",code:"EFXX",description:"Exemplo fictício"}]};const c=validateCurriculumItem(b,2027);assert.ok(c);assert.equal(validateCurriculumItem({...b,period_end:"2027-02-30"},2027),null);assert.equal(validateCurriculumItem({...b,skills:[...b.skills,...b.skills]},2027),null);const p={id:"p",content:c},q={id:"q",content:c};const r=curriculumCoverage([p,q],[{confirmed_at:"yes",lesson_count:2,items:[p,q]}]);assert.equal(r.worked_skills,1);assert.equal(r.worked_items,2);assert.equal(r.linked_dates,1);});
+
+ test("Interoperabilidade: campos, cabeçalhos, CSV seguro e JSON fiel",()=>{const b={name:"Teste",destination:"Sistema",format:"csv",delimiter:";",date_format:"iso",bom:true,columns:[{field:"date",header:"Data"},{field:"lessons",header:"Aulas"},{field:"content",header:"Texto"}]};const t=validateExportTemplate(b);assert.ok(t);assert.equal(validateExportTemplate({...b,columns:[...b.columns,{field:"teacher",header:"=X"}]}),null);assert.equal(validateExportTemplate({...b,columns:[...b.columns,{field:"teacher",header:"texto"}]}),null);assert.equal(validateCodes({},t).constructor,Object);const v={id:"v",status:"closed",revision:1,snapshot:{metadata:{start:"2027-01-01",end:"2027-01-31"},entries:[{date:"2027-01-02",lessons:2,content:'=1+1; "teste"'}]}};assert.ok(createExport(v,t,{}).file.includes("'=1+1"));assert.equal(JSON.parse(createExport(v,{...t,format:"json"},{}).file).records[0].Texto,v.snapshot.entries[0].content);assert.throws(()=>createExport({...v,status:"reopened"},t,{}));});

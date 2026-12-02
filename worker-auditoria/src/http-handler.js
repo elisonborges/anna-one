@@ -514,7 +514,7 @@ export default {
       try{
         const sql=neon(env.DATABASE_URL),id=url.pathname.split("/").pop();
         const items=await sql`SELECT email,display_name FROM public.institution_admin_invitations
-          WHERE id=${id}::uuid AND status='pending' AND created_at>now()-interval '7 days' LIMIT 1`;
+          WHERE id=${id}::uuid AND status='pending' AND updated_at>now()-interval '7 days' LIMIT 1`;
         if(!items.length)return json({error:"Convite inválido ou expirado"},404,cors);
         return json({invitation:items[0]},200,cors);
       }catch{return json({error:"Consulta indisponível"},503,cors);}
@@ -529,7 +529,7 @@ export default {
         const items=await sql`SELECT inv.id,inv.email,i.name AS institution_name FROM public.institution_admin_invitations inv
           JOIN public.institutions i ON i.id=inv.institution_id AND i.status='active'
           JOIN neon_auth."user" u ON u.id=${identity.userId}::uuid AND lower(u.email)=lower(inv.email) AND u."emailVerified"=true
-          WHERE inv.status='pending' AND inv.id=${inviteId}::uuid ORDER BY inv.created_at DESC LIMIT 1`;
+          WHERE inv.status='pending' AND inv.id=${inviteId}::uuid AND inv.updated_at>now()-interval '7 days' ORDER BY inv.created_at DESC LIMIT 1`;
         return json({invitation:items[0]||null},200,cors);
       }catch(error){return json({error:"Consulta do convite indisponível"},503,cors);}
     }
@@ -546,7 +546,7 @@ export default {
             SELECT inv.id,inv.institution_id,inv.email,inv.display_name FROM public.institution_admin_invitations inv
             JOIN public.institutions i ON i.id=inv.institution_id AND i.status='active'
             JOIN neon_auth."user" au ON au.id=${identity.userId}::uuid AND lower(au.email)=lower(inv.email) AND au."emailVerified"=true
-            WHERE inv.status='pending' AND inv.id=${inviteId}::uuid
+            WHERE inv.status='pending' AND inv.id=${inviteId}::uuid AND inv.updated_at>now()-interval '7 days'
           ), synced AS (
             INSERT INTO public.app_users(id,email)
             SELECT ${identity.userId}::uuid,email FROM invited LIMIT 1
@@ -613,6 +613,7 @@ export default {
            }catch(error){console.error("institution invite email unavailable");}
          }
          
+        if(emailSent){const renewed=await sql`UPDATE public.institution_admin_invitations SET updated_at=now() WHERE id=${id}::uuid AND status='pending' RETURNING id`;if(!renewed.length)return json({error:'Convite não está mais pendente'},409,cors);}
         return json({ok:emailSent,email_sent:emailSent,message:emailSent?"Convite reenviado.":"Falha no envio do convite."},emailSent?200:503,cors);
       }catch(error){console.error("institution invite resend failed",error?.code||"runtime_error");return json({error:"Reenvio indisponível"},503,cors);}
     }

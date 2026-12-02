@@ -1216,3 +1216,9 @@ body[data-nexus-role="manager"] .bottom{grid-template-columns:repeat(5,minmax(0,
 .org-current{min-width:180px;max-width:340px;overflow-wrap:anywhere;line-height:1.4}
 .org-control #nexus-org-label:not([hidden]){display:block;font-size:11px;font-weight:700;color:var(--muted);margin-top:9px;margin-bottom:4px}
 .org-control #nexus-org-label[hidden],.org-control #org[hidden]{display:none!important}
+
+/* Nexus v0.1.63 — empresa/instituição com múltiplos vínculos */
+.org-control #institution-select{width:100%;max-width:340px;min-width:180px;min-height:44px;font-weight:700}
+.org-control #institution-select-label:not([hidden]){display:block;font-size:11px;font-weight:700;color:var(--muted);margin:6px 0 4px}
+.org-control #institution-selection-note:not([hidden]){display:block;max-width:340px;margin-top:6px;font-size:11px;line-height:1.4}
+.org-control #institution-select[hidden],.org-control #institution-select-label[hidden],.org-control #institution-selection-note[hidden]{display:none!important}

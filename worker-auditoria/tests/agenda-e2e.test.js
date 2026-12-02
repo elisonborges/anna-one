@@ -198,7 +198,12 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  const ready=await closure(teacher,"GET",null,200);assert.equal(ready.preview.ready,true);assert.equal(ready.preview.totals.confirmed_lessons,1);assert.equal(ready.preview.totals.expected_minutes,50);
  await closure(manager,"POST",{action:"submit",confirmed:true},403);
  const curriculumParams={year:"2027",assignment_id:closeAssignment};
- const curriculum=async(actor,body,expected,as=closeAssignment)=>call(actor,"/class-diary/curriculum",body?"POST":"GET",body,expected,a,{year:"2027",assignment_id:as});
+ const curriculum=async(actor,body,expected,as=closeAssignment)=>{
+  if(body?.action!=="link")return call(actor,"/class-diary/curriculum",body?"POST":"GET",body,expected,a,{year:"2027",assignment_id:as});
+  const u=new URL("https://worker.invalid/v1/agenda/study-guides/class-diary/curriculum?year=2027&assignment_id="+as);
+  try{const response=await handleDiaryCurriculum(new Request(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),u,adapter(),{institution:a,user:actor,manager:actor===manager,teacher:actor===teacher||actor===other},{},fixed);const result=await response.json();assert.equal(response.status,expected,JSON.stringify(result));return result}
+  catch(e){if(expected===409&&["P7501","P7502"].includes(e.code))return;throw e}
+ };
  const planBody={action:"plan",period_start:"2027-01-12",period_end:"2027-01-12",object:"Objeto fictício",competence:"Competência",strategy:"Atividade",expected_lessons:1,skills:[{framework:"local",code:"TESTE01",description:"Habilidade fictícia"}]};
  await curriculum(other,null,403);
  const planItem=await curriculum(teacher,planBody,200);

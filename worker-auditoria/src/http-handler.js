@@ -456,8 +456,12 @@ export default {
       if(!env.DATABASE_URL)return json({error:"Serviço indisponível"},503,cors);
       try{
         const sql=neon(env.DATABASE_URL),id=url.pathname.split("/").pop();
-        const items=await sql`SELECT email,display_name FROM public.institution_admin_invitations
-          WHERE id=${id}::uuid AND status='pending' AND updated_at>now()-interval '7 days' LIMIT 1`;
+        const items=await sql`SELECT inv.email,inv.display_name,i.name AS institution_name,
+          CASE WHEN inv.status='accepted' THEN 'complete' WHEN u.id IS NULL THEN 'signup' WHEN u."emailVerified" IS TRUE THEN 'signin' ELSE 'verify' END AS next_step
+          FROM public.institution_admin_invitations inv
+          JOIN public.institutions i ON i.id=inv.institution_id AND i.status='active'
+          LEFT JOIN neon_auth."user" u ON lower(u.email)=lower(inv.email)
+          WHERE inv.id=${id}::uuid AND inv.status IN ('pending','accepted') AND inv.updated_at>now()-interval '7 days' LIMIT 1`;
         if(!items.length)return json({error:"Convite inválido ou expirado"},404,cors);
         return json({invitation:items[0]},200,cors);
       }catch{return json({error:"Consulta indisponível"},503,cors);}

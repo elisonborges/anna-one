@@ -42,7 +42,7 @@ export async function handleClassDiary(request,url,sql,{institution,user,manager
     CASE WHEN e.author_id=${user}::uuid AND a.teacher_user_id=${user}::uuid THEN
       CASE WHEN e.status='approved' THEN COALESCE(e.review_content,e.content) ELSE e.content END
     ELSE NULL END AS source_content,
-    d.lesson_count,d.taught_content,d.confirmed_at,
+    d.lesson_count,d.taught_content,d.confirmed_at,COALESCE((SELECT l.items FROM public.agenda_curriculum_links l WHERE l.entry_id=e.id),'[]'::jsonb) AS curriculum_items,
     CASE WHEN d.entry_id IS NOT NULL THEN e.updated_at>d.source_updated_at ELSE false END AS source_changed,
     EXISTS(SELECT 1 FROM public.agenda_diary_closures c WHERE c.assignment_id=a.id AND c.status IN ('submitted','closed') AND e.agenda_date BETWEEN c.period_start AND c.period_end) AS locked,
     (a.active AND e.author_id=${user}::uuid AND a.teacher_user_id=${user}::uuid AND e.agenda_date<=${today}::date AND NOT EXISTS(SELECT 1 FROM public.agenda_diary_closures c WHERE c.assignment_id=a.id AND c.status IN ('submitted','closed') AND e.agenda_date BETWEEN c.period_start AND c.period_end)) AS can_confirm

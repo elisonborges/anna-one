@@ -1943,6 +1943,7 @@ async function loadHistory(taskId){
 }
 $('filter-treatment').addEventListener('change',renderTasks);
 async function boot(){
+ state.selectedInstitutionId=null;
  message('Verificando login do Portal AnnA One…');
  try{
   if(!state.auth){
@@ -2077,6 +2078,7 @@ async function boot(){
     if(!institution)return;
     if(!institution.workspace_id||!state.organizations.some(o=>o.id===institution.workspace_id)){
      state.selectedInstitutionId=null;
+     $('org').hidden=true;$('org').disabled=true;$('nexus-org-label').hidden=true;
      state.org=null;state.project=null;state.tasks=[];state.projects=[];
      setScopeNotice('Instituição sem espaço Nexus vinculado',
       'A instituição '+institution.name+' está vinculada à sua conta no Portal AnnA One, mas ainda não possui um espaço de trabalho Nexus associado e autorizado. Nenhum projeto de outra organização será exibido.',
@@ -2088,6 +2090,7 @@ async function boot(){
     await activateWorkspace(institution.workspace_id);
    }catch(error){
     state.selectedInstitutionId=null;
+    $('org').hidden=true;$('org').disabled=true;$('nexus-org-label').hidden=true;
     state.org=null;state.project=null;state.tasks=[];state.projects=[];
     setScopeNotice('Não foi possível abrir a instituição',error.message||'Confira seus acessos institucionais.',state.organizations.length>0);
    }finally{

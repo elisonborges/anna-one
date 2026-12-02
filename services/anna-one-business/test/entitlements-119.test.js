@@ -22,3 +22,20 @@ test('falha Master não concede acesso',async()=>{
 test('consulta bloqueia não proprietário antes de chamar Master',async()=>{
  await assert.rejects(entitlementRoute({request:new Request('https://business.example/v1/commercial-entitlements'),execute:async()=>({role:'registry_editor'}),masterInstitutions:async()=>{throw Error('Master não deveria ser chamado');},fail:(status)=>{throw Error(String(status));}}),/403/);
 });
+
+test('registro institucional exige confirmação e chama função atômica sem alterar Master',async()=>{
+ const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+ const b={confirmed:true,contract_id:id(1),line_id:id(2),institution_id:id(3),module_id:id(4),quantity:1,request_id:id(5)};
+ let calls=0;
+ const response=await entitlementRoute({request:new Request('https://business.example/v1/commercial-entitlements',{method:'POST'}),env:{},sql:null,tenant:'t',user:'u',
+ execute:async(_s,_t,_u,q,params,serializable)=>{calls++;if(q==='SELECT 1')return {role:'owner',rows:[]};assert.match(q,/register_commercial_institution_right/);assert.equal(serializable,true);assert.deepEqual(params,[b.contract_id,b.line_id,b.institution_id,1,b.module_id,'display',[b.institution_id],b.request_id]);return {role:'owner',rows:[{right_id:id(6),allocation_id:id(7),reused:true}]};},
+ masterInstitutions:async()=>new Set([b.institution_id]),masterLicenseModules:async()=>[{id:b.module_id,code:'display'}],body:async()=>b,
+ fail:(status,message)=>{throw Error(status+': '+message);},send:(data,status=200)=>Response.json(data,{status})
+ });
+ assert.equal(calls,2);assert.equal(response.status,200);assert.equal((await response.json()).writes_permissions,false);
+});
+test('registro não aceita instituição fora do escopo',async()=>{
+ const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+ const b={confirmed:true,contract_id:id(1),line_id:id(2),institution_id:id(3),module_id:id(4),quantity:1,request_id:id(5)};
+ await assert.rejects(entitlementRoute({request:new Request('https://business.example/v1/commercial-entitlements',{method:'POST'}),execute:async()=>({role:'owner',rows:[]}),masterInstitutions:async()=>new Set([id(9)]),body:async()=>b,fail:s=>{throw Error(String(s));}}),/403/);
+});

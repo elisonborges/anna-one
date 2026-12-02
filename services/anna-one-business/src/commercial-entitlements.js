@@ -19,6 +19,29 @@ export async function entitlementRoute({request,env,sql,tenant,user,execute,fail
  if(result.role!=='owner')fail(403,'Direitos restritos ao proprietário.');if(!result.rows.length)fail(409,'Condição comercial, vigência ou origem não confirmada.');
  return send({item:result.rows[0],writes_permissions:false,scope:'institution'},result.rows[0].reused?200:201);
  }
+ if(new URL(request.url).searchParams.get('candidates')==='1'){
+ const seller=new URL(request.url).searchParams.get('seller'),uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+ if(!seller||!uuid.test(seller))fail(400,'Empresa inválida.');
+ const result=await execute(sql,tenant,user,`WITH clock AS (SELECT (now() AT TIME ZONE 'America/Fortaleza')::date AS today)
+ SELECT c.id AS contract_id,c.code::text AS contract_code,c.customer_name,l.id AS line_id,l.item_name,li.institution_id,item->>'module_id' AS module_id,item->>'module_code' AS module_code
+ FROM business.contracts c JOIN business.commercial_orders o ON o.tenant_id=c.tenant_id AND o.id=c.order_id
+ JOIN business.proposal_lines l ON l.tenant_id=o.tenant_id AND l.proposal_id=o.proposal_id
+ JOIN business.catalog_items ci ON ci.tenant_id=l.tenant_id AND ci.id=l.item_id AND ci.kind='license'
+ JOIN business.offer_proposal_links ol ON ol.tenant_id=o.tenant_id AND ol.proposal_id=o.proposal_id AND ol.customer_id=c.customer_id
+ JOIN core.institution_links li ON li.tenant_id=c.tenant_id AND li.party_id=c.customer_id
+ CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(ol.offer_snapshot->'items')='array' THEN ol.offer_snapshot->'items' ELSE '[]'::jsonb END) item
+ CROSS JOIN clock
+ WHERE c.tenant_id=$1::uuid AND c.seller_id=$2::uuid AND li.institution_id=ANY($3::uuid[]) AND business.hr_admin(c.tenant_id)
+ AND c.status='active' AND c.signed_on IS NOT NULL AND c.contract_kind IN ('license','mixed') AND c.valid_from<=clock.today AND (c.valid_until IS NULL OR c.valid_until>=clock.today) AND (c.ended_on IS NULL OR c.ended_on>=clock.today)
+ AND l.unit='institution' AND l.quantity=trunc(l.quantity) AND l.quantity>=1 AND ol.offer_snapshot->>'scope_unit'='institution'
+ AND li.valid_from<=clock.today AND (li.valid_until IS NULL OR li.valid_until>clock.today)
+ AND item->>'item_id'=l.item_id::text AND item->>'module_id' IS NOT NULL AND item->>'module_code' IS NOT NULL AND item->'quantity'=to_jsonb(l.quantity)
+ AND ((o.total=0 AND EXISTS(SELECT 1 FROM business.commercial_offer_promotions p WHERE p.tenant_id=c.tenant_id AND p.id=ol.promotion_id AND p.offer_id=ol.offer_id AND p.kind='courtesy' AND p.discount_bp=10000))
+ OR (o.total>0 AND EXISTS(SELECT 1 FROM business.infinitepay_checkouts k JOIN business.infinitepay_confirmations v ON v.tenant_id=k.tenant_id AND v.checkout_id=k.id WHERE k.tenant_id=c.tenant_id AND k.order_id=o.id AND k.proposal_id=o.proposal_id AND k.seller_id=c.seller_id AND k.amount_cents=o.total*100 AND v.amount_cents=k.amount_cents AND v.paid_cents>=v.amount_cents)))
+ AND NOT EXISTS(SELECT 1 FROM business.license_rights r WHERE r.tenant_id=c.tenant_id AND r.contract_id=c.id AND r.proposal_line_id=l.id AND (r.status<>'registered' OR r.instrument_ref IS DISTINCT FROM 'commercial-offer:'||ol.offer_id::text||':line:'||l.id::text OR EXISTS(SELECT 1 FROM business.license_allocations a WHERE a.tenant_id=r.tenant_id AND a.right_id=r.id AND a.institution_id=li.institution_id)))
+ ORDER BY c.code,l.id,li.institution_id LIMIT 100`,[tenant,seller,scope]);
+ if(result.role!=='owner')fail(403,'Direitos restritos ao proprietário.');return send({items:result.rows,limit:100,writes_permissions:false});
+ }
  const q=await execute(sql,tenant,user,`WITH clock AS (SELECT (now() AT TIME ZONE 'America/Fortaleza')::date AS today)
  SELECT a.id AS allocation_id,r.id AS right_id,a.institution_id,r.module_id,r.module_code,a.quantity,r.capacity,c.code::text AS contract_code,r.item_name,LEAST(r.valid_until,c.valid_until,c.ended_on)::text AS valid_until,
  CASE WHEN a.status<>'allocated' OR r.status<>'registered' THEN 'revoked'

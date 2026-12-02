@@ -69,7 +69,16 @@ export function createOffersPanel({host,status,refresh,request,authorized}){
      rights.append(n('p','O registro cria direito e alocação comercial; a revisão Master permanece pendente. Não altera permissões nem gera cobrança.'));
     }else rights.append(n('p','Nenhum candidato institucional elegível para registro nesta empresa.'));
    }catch(e){if(alive(r))rights.append(n('p','Candidatos indisponíveis: '+e.message));}
-   try{const result=await request('/v1/commercial-entitlements');if(!alive(r))return;const labels={eligible:'Elegível',institution_enabled:'Instituição habilitada no Master',master_unverified:'Master não confirmado',master_blocked:'Master bloqueado',revoked:'Revogado',contract_blocked:'Contrato bloqueado',scheduled:'Agendado',expired:'Expirado',capacity_blocked:'Capacidade excedida',institution_unlinked:'Instituição sem vínculo',legacy_review:'Contrato legado: revisão',offer_mismatch:'Divergência da oferta',courtesy_review:'Cortesia não comprovada',payment_pending:'Pagamento pendente'};
+   try{
+    const candidates=await request('/v1/commercial-entitlements?candidates=1&scope=screen&seller='+encodeURIComponent(seller));if(!alive(r))return;
+    const options=(candidates.items||[]).filter(x=>x.module_code==='anna-display'&&modules.some(m=>m.id===x.module_id));
+    if(options.length){
+     const choice=select('candidate',options.map((x,i)=>[String(i),x.contract_code+' · '+x.customer_name+' · '+x.item_name+' · instituição '+x.institution_id]));
+     form(rights,'Registrar licença por tela Display',[['Contrato e instituição',choice],['UUID do canal',input('channel_id','text',36)],['UUID da tela',input('screen_id','text',36)]],'/v1/commercial-entitlements',v=>{if(v.candidate===''||!options[Number(v.candidate)])throw Error('Selecione a origem comercial.');const x=options[Number(v.candidate)];return {scope:'screen',contract_id:x.contract_id,line_id:x.line_id,institution_id:x.institution_id,module_id:x.module_id,channel_id:v.channel_id.trim(),screen_id:v.screen_id.trim(),quantity:1};});
+     rights.append(n('p','A tela precisa existir no canal e na instituição informados. Cada alocação consome uma unidade do contrato; a ativação depende de revisão Master.'));
+    }else rights.append(n('p','Nenhum candidato por tela elegível nesta empresa.'));
+   }catch(e){if(alive(r))rights.append(n('p','Licenças por tela indisponíveis: '+e.message));}
+   try{const result=await request('/v1/commercial-entitlements');if(!alive(r))return;const labels={eligible:'Elegível',institution_enabled:'Instituição habilitada no Master',master_unverified:'Master não confirmado',master_blocked:'Master bloqueado',revoked:'Revogado',contract_blocked:'Contrato bloqueado',scheduled:'Agendado',expired:'Expirado',capacity_blocked:'Capacidade excedida',institution_unlinked:'Instituição sem vínculo',legacy_review:'Contrato legado: revisão',offer_mismatch:'Divergência da oferta',courtesy_review:'Cortesia não comprovada',payment_pending:'Pagamento pendente',screen_review:'Consulte a origem exata no Master'};
    for(const x of result.items||[])rights.append(n('p',x.item_name+' · contrato '+x.contract_code+' · '+x.module_code+' · '+x.quantity+' · '+(labels[x.state]||'Não confirmado')));
    const institutions=[...new Set((result.items||[]).filter(x=>x.module_code==='anna-display').map(x=>x.institution_id))].slice(0,10);
    if(institutions.length){
@@ -78,7 +87,7 @@ export function createOffersPanel({host,status,refresh,request,authorized}){
     button.addEventListener('click',async()=>{if(!alive(r)||!chooser.value||busy)return;button.disabled=true;review.replaceChildren(n('p','Consultando origens...'));try{
      const institution=chooser.value,path='/v1/commercial-entitlements?master_institution='+encodeURIComponent(institution),sources=await request(path);if(!alive(r))return;review.replaceChildren();
      for(const source of sources.items||[]){const card=n('article',undefined,'corporate-box');const label=(result.items||[]).find(x=>x.allocation_id===source.allocation_id);
-      card.append(n('p',(label?.item_name||source.module_code)+' · origem '+source.allocation_id),n('p','Comercial: '+(source.active?'Ativa':source.eligible?'Elegível, aguardando decisão':'Inelegível')+' · Manual: '+(source.manual_enabled?'Habilitada':'Não habilitada')+' · última decisão: '+(source.last_action||'nenhuma')));
+      card.append(n('p',(label?.item_name||source.module_code)+' · origem '+source.allocation_id+(source.scope_kind==='screen'?' · canal '+source.channel_id+' · tela '+source.screen_id:'')),n('p','Comercial: '+(source.active?'Ativa':source.eligible?'Elegível, aguardando decisão':'Inelegível')+' · Manual: '+(source.manual_enabled?'Habilitada':'Não habilitada')+' · última decisão: '+(source.last_action||'nenhuma')));
       const choices=[];if(source.eligible&&source.last_action!=='approve')choices.push(['approve','Aprovar esta origem']);if(source.last_action==='approve')choices.push(['revoke','Revogar apenas esta origem']);
       if(choices.length)form(card,'Decisão Master',[['Ação',select('action',choices)],['Justificativa',input('reason','text',300)]],path,v=>({allocation_id:source.allocation_id,action:v.action,reason:v.reason}));
       review.append(card);

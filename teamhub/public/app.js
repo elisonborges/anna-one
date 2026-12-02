@@ -2008,9 +2008,11 @@ async function boot(){
   const singleOrganization=me.organizations.length===1;
   $('org-control').classList.toggle('org-single',singleOrganization);
   select.hidden=singleOrganization;select.disabled=singleOrganization;
-  $('org-current').hidden=!singleOrganization;
-  const currentInstitution=me.organizations.find(o=>o.id===initialOrg);
-  $('org-current').textContent=String(currentInstitution?.display_name||'').trim()||currentInstitution?.name||'Instituição não identificada';
+  $('nexus-org-label').hidden=singleOrganization;
+  const institutionNames=Array.isArray(me.institution_names)?me.institution_names.filter(n=>typeof n==='string'&&n.trim()):[];
+  $('org-current').textContent=institutionNames.length?institutionNames.join(' · ')
+   :me.institution_status==='unlinked'?'Nenhuma empresa vinculada ao seu cadastro no Portal AnnA One'
+   :'Não foi possível consultar a empresa cadastrada no Portal AnnA One';
   select.onchange=async()=>{
    try{
     state.org=select.value;state.tasks=[];state.project=null;

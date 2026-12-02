@@ -43,7 +43,7 @@ export async function handleUserModulePermissions(request,{sql,actor}){
   COALESCE(im.enabled,false) AS institution_enabled,
   COALESCE(up.enabled,false) AS user_enabled
   FROM public.modules md
-  LEFT JOIN public.institution_modules im ON im.module_id=md.id AND im.institution_id=${institutionId}
+  LEFT JOIN business.master_effective_institution_modules im ON im.module_id=md.id AND im.institution_id=${institutionId}
   LEFT JOIN public.user_module_permissions up ON up.module_id=md.id
    AND up.institution_id=${institutionId} AND up.user_id=${user.id}
   ORDER BY md.name`;

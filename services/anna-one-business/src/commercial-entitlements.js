@@ -1,0 +1,34 @@
+// 119: consulta comercial e autorização Master, sem alterar permissões.
+export function entitlementState(row,master){
+ if(row.commercial_state!=='eligible')return row.commercial_state;
+ if(!master||master.institution?.id!==row.institution_id)return 'master_unverified';
+ if(master.institution.status!=='active')return 'master_blocked';
+ const m=master.modules?.find(x=>x.id===row.module_id&&x.code===row.module_code);
+ return m&&m.status==='available'&&m.enabled===true&&m.parent_allowed===true?'institution_enabled':'master_blocked';
+}
+export async function entitlementRoute({request,env,sql,tenant,user,execute,fail,send,masterInstitutions}){
+ if(request.method!=='GET')return send({error:'Método não permitido.'},405);
+ const owner=await execute(sql,tenant,user,'SELECT 1');if(owner.role!=='owner')fail(403,'Direitos restritos ao proprietário.');
+ const scope=[...await masterInstitutions(request,env)];
+ const q=await execute(sql,tenant,user,`WITH clock AS (SELECT (now() AT TIME ZONE 'America/Fortaleza')::date AS today)
+ SELECT a.id AS allocation_id,r.id AS right_id,a.institution_id,r.module_id,r.module_code,a.quantity,r.capacity,c.code::text AS contract_code,r.item_name,LEAST(r.valid_until,c.valid_until,c.ended_on)::text AS valid_until,
+ CASE WHEN a.status<>'allocated' OR r.status<>'registered' THEN 'revoked'
+ WHEN c.status<>'active' OR c.signed_on IS NULL THEN 'contract_blocked'
+ WHEN r.valid_from>clock.today OR c.valid_from>clock.today THEN 'scheduled'
+ WHEN LEAST(r.valid_until,c.valid_until,c.ended_on)<clock.today THEN 'expired'
+ WHEN r.capacity IS NULL OR (SELECT COALESCE(sum(b.quantity),0) FROM business.license_allocations b WHERE b.tenant_id=r.tenant_id AND b.right_id=r.id AND b.status='allocated')>r.capacity THEN 'capacity_blocked'
+ WHEN NOT EXISTS(SELECT 1 FROM core.institution_links z WHERE z.tenant_id=c.tenant_id AND z.party_id=c.customer_id AND z.institution_id=a.institution_id AND z.valid_from<=clock.today AND (z.valid_until IS NULL OR z.valid_until>clock.today)) THEN 'institution_unlinked'
+ WHEN l.proposal_id IS NULL THEN 'legacy_review'
+ WHEN NOT EXISTS(SELECT 1 FROM jsonb_array_elements(l.offer_snapshot->'items') x WHERE x->>'item_id'=r.item_id::text AND x->>'module_id'=r.module_id::text AND x->>'module_code'=r.module_code AND (x->>'quantity')::numeric=r.commercial_quantity) THEN 'offer_mismatch'
+ WHEN o.total=0 AND NOT EXISTS(SELECT 1 FROM business.commercial_offer_promotions p WHERE p.id=l.promotion_id AND p.tenant_id=l.tenant_id AND p.offer_id=l.offer_id AND p.kind='courtesy' AND p.discount_bp=10000) THEN 'courtesy_review'
+ WHEN o.total>0 AND NOT EXISTS(SELECT 1 FROM business.infinitepay_checkouts k JOIN business.infinitepay_confirmations v ON v.tenant_id=k.tenant_id AND v.checkout_id=k.id WHERE k.tenant_id=o.tenant_id AND k.order_id=o.id AND v.amount_cents=o.total*100) THEN 'payment_pending'
+ ELSE 'eligible' END AS commercial_state
+ FROM business.license_allocations a JOIN business.license_rights r ON r.tenant_id=a.tenant_id AND r.id=a.right_id JOIN business.contracts c ON c.tenant_id=r.tenant_id AND c.id=r.contract_id JOIN business.commercial_orders o ON o.tenant_id=c.tenant_id AND o.id=c.order_id LEFT JOIN business.offer_proposal_links l ON l.tenant_id=o.tenant_id AND l.proposal_id=o.proposal_id CROSS JOIN clock WHERE a.tenant_id=$1::uuid AND a.institution_id=ANY($2::uuid[]) AND r.module_id IS NOT NULL AND business.hr_admin(a.tenant_id) ORDER BY a.created_at DESC LIMIT 100`,[tenant,scope]);
+ if(q.role!=='owner')fail(403,'Direitos restritos ao proprietário.');
+ const cache=new Map(),items=[];
+ for(const row of q.rows){let master=null;if(row.commercial_state==='eligible'){
+ if(!cache.has(row.institution_id)&&cache.size<20){try{const res=await env.MASTER_AUTH.fetch(new Request('https://anna-one-auditoria.elisonborg.workers.dev/v1/admin/authorize/v1/admin/institutions/'+row.institution_id+'/modules',{headers:{Authorization:request.headers.get('Authorization'),Origin:'https://annaone.com.br'},redirect:'manual'}));cache.set(row.institution_id,res.ok?await res.json():null);}catch{cache.set(row.institution_id,null);}}
+ master=cache.get(row.institution_id);}
+ items.push({...row,state:entitlementState(row,master)});}
+ return send({items,limit:100,master_query_limit:20,scope:'institution',writes_permissions:false});
+}

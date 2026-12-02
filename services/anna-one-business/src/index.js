@@ -1,3 +1,4 @@
+import {entitlementRoute} from './commercial-entitlements.js';
 import {checkoutRoute} from './infinitepay.js';
 import {offerRoute} from './offers.js';
 import { neon } from '@neondatabase/serverless';
@@ -74,7 +75,7 @@ export default {async fetch(request,env){
  if(origin&&origin!==ORIGIN)return send({error:'Origem não permitida.'},403);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'600'}});
  const path=new URL(request.url).pathname;
- if(path==='/health'&&request.method==='GET')return send({service:'anna-one-business',version:'1.2.0-dev.118',status:'online'});
+ if(path==='/health'&&request.method==='GET')return send({service:'anna-one-business',version:'1.2.0-dev.119',status:'online'});
  try{
   if(!env.DATABASE_URL||!UUID.test(env.INTERNAL_TENANT_ID||''))fail(503,'Serviço cadastral ainda não configurado.');
   const portalDownload=path.match(/^\/v1\/portal\/publications\/([^/]+)\/download$/);
@@ -131,6 +132,7 @@ export default {async fetch(request,env){
   }
   const crmDate=v=>{if(v===null||v===undefined||v==='')return null;if(typeof v!=='string'||! /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v)||v.slice(0,4)==='0000'||Number.isNaN(Date.parse(v+'T00:00:00Z'))||new Date(v+'T00:00:00Z').toISOString().slice(0,10)!==v)fail(400,'Data inválida.');return v;};
   const crmValue=v=>{if(v===null||v===undefined||v==='')return null;if(typeof v!=='string'||! /^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(v))fail(400,'Valor estimado inválido.');return v;};
+  if(path==='/v1/commercial-entitlements')return await entitlementRoute({request,env,sql,tenant,user,execute,fail,send,masterInstitutions});
   if(path.startsWith('/v1/infinitepay-checkouts'))return await checkoutRoute({path,request,env,sql,tenant,user,execute,body,fail,send});
    if(path.startsWith('/v1/commercial-offers'))return await offerRoute({path,request,env,sql,tenant,user,execute,body,fail,send,masterLicenseModules});
    if(path==='/v1/marketing'&&request.method==='GET'){

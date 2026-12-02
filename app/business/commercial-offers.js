@@ -59,6 +59,10 @@ export function createOffersPanel({host,status,refresh,request,authorized}){
     }
     checkout.append(card);
    }
+   const rights=n('section',undefined,'business-card');rights.append(n('h3','Direitos comerciais e Master'),n('p','Consulta institucional; não concede nem revoga permissões. A autorização individual continua no Master.'));host.append(rights);
+   try{const result=await request('/v1/commercial-entitlements');if(!alive(r))return;const labels={eligible:'Elegível',institution_enabled:'Instituição habilitada no Master',master_unverified:'Master não confirmado',master_blocked:'Master bloqueado',revoked:'Revogado',contract_blocked:'Contrato bloqueado',scheduled:'Agendado',expired:'Expirado',capacity_blocked:'Capacidade excedida',institution_unlinked:'Instituição sem vínculo',legacy_review:'Contrato legado: revisão',offer_mismatch:'Divergência da oferta',courtesy_review:'Cortesia não comprovada',payment_pending:'Pagamento pendente'};
+   for(const x of result.items||[])rights.append(n('p',x.item_name+' · contrato '+x.contract_code+' · '+x.module_code+' · '+x.quantity+' · '+(labels[x.state]||'Não confirmado')));
+   if(!result.items?.length)rights.append(n('p','Nenhuma alocação institucional vinculada a módulo.'));}catch{if(alive(r))rights.append(n('p','Consulta Master indisponível.'));}
    host.hidden=false;status.textContent='Até 200 ofertas e tabelas, 1.000 preços e 100 promoções por oferta.';
   }catch(e){if(alive(r)){host.replaceChildren();host.hidden=true;status.textContent=e.message;}}finally{if(alive(r))refresh.disabled=false;}
  }

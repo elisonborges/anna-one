@@ -1,3 +1,5 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { displayScreenDecision } from "./display-entitlement.js";
 import { neon } from "@neondatabase/serverless";
 import { verifyBearer } from "./auth.js";
 import { commercialSourceRoute } from "./commercial-sources.js";
@@ -9,7 +11,7 @@ const json = (data, status = 200, headers = {}) =>
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers }
   });
 
-export default {
+const handlers = {
   async fetch(request, env) {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin");
@@ -834,3 +836,12 @@ export default {
     return json({ error: "Rota não encontrada" }, 404, cors);
   }
 };
+
+// Preserve the existing HTTP and scheduled handlers; RPC is private to service bindings.
+export default class extends WorkerEntrypoint {
+  async fetch(request) { return handlers.fetch(request,this.env); }
+  async displayScreenEntitlementV1(input) {
+    if(!this.env.DATABASE_URL)throw Error('Central authorization unavailable');
+    return displayScreenDecision(input,neon(this.env.DATABASE_URL));
+  }
+}

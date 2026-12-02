@@ -2025,12 +2025,46 @@ async function boot(){
   $('app').hidden=false;
   show(state.role==='guest'?'projects':'overview');
   // Consulta não bloqueante: o Nexus pode abrir mesmo se o serviço do Portal estiver lento.
+  const institutionSelect=$('institution-select');
+  institutionSelect.hidden=true;
+  $('institution-select-label').hidden=true;
+  $('institution-selection-note').hidden=true;
+  institutionSelect.replaceChildren();
   api('/api/me/institution').then(data=>{
-   const names=Array.isArray(data.institution_names)?data.institution_names.filter(n=>typeof n==='string'&&n.trim()):[];
-   $('org-current').textContent=names.length?names.join(' · ')
-    :data.institution_status==='unlinked'?'Nenhuma empresa vinculada ao seu cadastro no Portal AnnA One'
+   // O Portal fornece vínculos institucionais reais; IDs evitam confundir nomes iguais.
+   const institutions=Array.isArray(data.institutions)
+    ?data.institutions.filter(item=>item&&typeof item.id==='string'&&typeof item.name==='string'&&item.name.trim())
+    :[];
+   if(institutions.length===1){
+    $('org-current').hidden=false;
+    $('org-current').textContent=institutions[0].name;
+    return;
+   }
+   if(institutions.length>1){
+    const preferenceKey='anna-nexus-institution-'+state.subject;
+    let preferred='';
+    try{preferred=localStorage.getItem(preferenceKey)||''}catch{}
+    const selected=institutions.some(item=>item.id===preferred)?preferred:institutions[0].id;
+    institutionSelect.replaceChildren(...institutions.map(item=>{
+     const option=document.createElement('option');option.value=item.id;option.textContent=item.name;return option;
+    }));
+    institutionSelect.value=selected;
+    institutionSelect.hidden=false;
+    $('institution-select-label').hidden=false;
+    $('institution-selection-note').hidden=false;
+    $('org-current').hidden=true;
+    institutionSelect.onchange=()=>{
+     // A escolha não troca permissões ou o banco: a organização Nexus é independente.
+     try{localStorage.setItem(preferenceKey,institutionSelect.value)}catch{}
+    };
+    return;
+   }
+   $('org-current').hidden=false;
+   $('org-current').textContent=data.institution_status==='unlinked'
+    ?'Nenhuma empresa vinculada ao seu cadastro no Portal AnnA One'
     :'Cadastro da empresa temporariamente indisponível';
   }).catch(()=>{
+   $('org-current').hidden=false;
    $('org-current').textContent='Cadastro da empresa temporariamente indisponível';
   });
   const linkedCard=state.pendingCard||/^#card=([0-9a-f-]{36})$/i.exec(location.hash)?.[1];

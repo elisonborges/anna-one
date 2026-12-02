@@ -1,3 +1,5 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { displayScreenDecision } from "./display-entitlement.js";
 import { runAgendaDistribution } from "./agenda-distribution-job.js";
 import { runAgendaNotifications } from "./agenda-notification-job.js";
 import {handleAgendaPeople} from "./agenda-people.js";
@@ -13,7 +15,7 @@ const json = (data, status = 200, headers = {}) =>
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers }
   });
 
-export default {
+const handlers = {
   async scheduled(event, env, ctx) { ctx.waitUntil(runAgendaNotifications(env)); ctx.waitUntil(runAgendaDistribution(env)); },
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -891,3 +893,13 @@ export default {
     return json({ error: "Rota não encontrada" }, 404, cors);
   }
 };
+
+// Preserve the existing HTTP and scheduled handlers; RPC is private to service bindings.
+export default class extends WorkerEntrypoint {
+  async fetch(request) { return handlers.fetch(request,this.env); }
+  async scheduled(event) { return handlers.scheduled(event,this.env,this.ctx); }
+  async displayScreenEntitlementV1(input) {
+    if(!this.env.DATABASE_URL)throw Error('Central authorization unavailable');
+    return displayScreenDecision(input,neon(this.env.DATABASE_URL));
+  }
+}

@@ -1,3 +1,4 @@
+import {displayConnectRoute} from './display-connect.js';
 import {entitlementRoute} from './commercial-entitlements.js';
 import {checkoutRoute} from './infinitepay.js';
 import {offerRoute} from './offers.js';
@@ -132,6 +133,7 @@ export default {async fetch(request,env){
   }
   const crmDate=v=>{if(v===null||v===undefined||v==='')return null;if(typeof v!=='string'||! /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v)||v.slice(0,4)==='0000'||Number.isNaN(Date.parse(v+'T00:00:00Z'))||new Date(v+'T00:00:00Z').toISOString().slice(0,10)!==v)fail(400,'Data inválida.');return v;};
   const crmValue=v=>{if(v===null||v===undefined||v==='')return null;if(typeof v!=='string'||! /^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(v))fail(400,'Valor estimado inválido.');return v;};
+  if(path==='/v1/connect/display/v1')return await displayConnectRoute({request,env,sql,tenant,user,execute,fail,send,masterInstitutions});
   if(path==='/v1/commercial-entitlements')return await entitlementRoute({request,env,sql,tenant,user,execute,fail,send,masterInstitutions,masterLicenseModules,body});
   if(path.startsWith('/v1/infinitepay-checkouts'))return await checkoutRoute({path,request,env,sql,tenant,user,execute,body,fail,send});
    if(path.startsWith('/v1/commercial-offers'))return await offerRoute({path,request,env,sql,tenant,user,execute,body,fail,send,masterLicenseModules});

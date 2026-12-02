@@ -4,12 +4,35 @@ export function entitlementState(row,master){
  if(!master||master.institution?.id!==row.institution_id)return 'master_unverified';
  if(master.institution.status!=='active')return 'master_blocked';
  const m=master.modules?.find(x=>x.id===row.module_id&&x.code===row.module_code);
- return m&&m.status==='available'&&m.enabled===true&&m.parent_allowed===true?'institution_enabled':'master_blocked';
+ return m&&m.status==='available'&&(m.effective_enabled??m.enabled)===true&&m.parent_allowed===true?'institution_enabled':'master_blocked';
 }
 export async function entitlementRoute({request,env,sql,tenant,user,execute,fail,send,masterInstitutions,masterLicenseModules,body}){
  if(!['GET','POST'].includes(request.method))return send({error:'Método não permitido.'},405);
  const owner=await execute(sql,tenant,user,'SELECT 1');if(owner.role!=='owner')fail(403,'Direitos restritos ao proprietário.');
  const scope=[...await masterInstitutions(request,env)];
+ const target=new URL(request.url).searchParams.get('master_institution');
+ if(target!==null){
+  const id=target.toLowerCase();if(!scope.includes(id))fail(403,'Instituição fora do escopo Master.');
+  const endpoint='https://anna-one-auditoria.elisonborg.workers.dev/v1/admin/institutions/'+id+'/commercial-sources';
+  let payload;
+  if(request.method==='POST'){
+   const b=await body(request),uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+   if(!b||b.confirmed!==true||![b.allocation_id,b.request_id].every(x=>typeof x==='string'&&uuid.test(x))||!['approve','revoke'].includes(b.action)||typeof b.reason!=='string'||!b.reason.trim()||b.reason.trim().length>300)fail(400,'Confirme origem, ação e justificativa.');
+   const owned=await execute(sql,tenant,user,'SELECT id FROM business.license_allocations WHERE tenant_id=$1::uuid AND id=$2::uuid AND institution_id=$3::uuid AND business.hr_admin(tenant_id)',[tenant,b.allocation_id,id]);
+   if(owned.role!=='owner'||owned.rows.length!==1)fail(403,'Origem fora do escopo Business.');
+   payload=JSON.stringify({allocation_id:b.allocation_id,request_id:b.request_id,action:b.action,reason:b.reason.trim(),confirmed:true});
+  }
+  let response;try{response=await env.MASTER_AUTH.fetch(new Request(endpoint,{method:request.method,headers:{Authorization:request.headers.get('Authorization'),Origin:'https://annaone.com.br','Content-Type':'application/json'},body:payload,redirect:'manual'}));}catch{fail(503,'Decisão Master indisponível.');}
+  if(!response.ok)fail([400,401,403,409].includes(response.status)?response.status:503,'Origem ou decisão não confirmada pelo Master.');
+  let result;try{result=await response.json();}catch{fail(503,'Resposta Master inválida.');}
+  if(request.method==='GET'){
+   const owned=await execute(sql,tenant,user,'SELECT id FROM business.license_allocations WHERE tenant_id=$1::uuid AND institution_id=$2::uuid AND business.hr_admin(tenant_id)',[tenant,id]);
+   if(owned.role!=='owner')fail(403,'Direitos restritos ao proprietário.');const allowed=new Set(owned.rows.map(x=>x.id));
+   if(!Array.isArray(result.items))fail(503,'Resposta Master inválida.');return send({...result,items:result.items.filter(x=>allowed.has(x.allocation_id))});
+  }
+  return send(result,response.status);
+ }
+
  if(request.method==='POST'){
  const b=await body(request),uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  if(!b||b.confirmed!==true||![b.contract_id,b.line_id,b.institution_id,b.module_id,b.request_id].every(x=>typeof x==='string'&&uuid.test(x))||b.quantity!==1)fail(400,'Confirme contrato, item, módulo e beneficiário institucional.');

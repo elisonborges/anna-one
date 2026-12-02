@@ -674,8 +674,11 @@ const route=async(req,res)=>{
  }
  if(p==='/api/me'&&req.method==='GET'){
   const orgs=await sql`SELECT o.id,o.name,o.display_name,o.logo_url,m.role FROM teamhub.memberships m JOIN teamhub.organizations o ON o.id=m.organization_id WHERE m.auth_subject=${subject} AND m.active=true AND o.module_enabled=true ORDER BY o.name`;
-  // Reutiliza a mesma verificação institucional do Portal AnnA One, sem duplicar cadastros.
-  // Uma falha temporária no serviço central não pode impedir o acesso aos projetos.
+  return reply(res,200,{organizations:orgs});
+ }
+ if(p==='/api/me/institution'&&req.method==='GET'){
+  // Nome da empresa no Portal AnnA One, separado do tenant interno do Nexus.
+  // Endpoint consultado independentemente para não atrasar a abertura do aplicativo.
   let institutionNames=[],institutionStatus='unavailable';
   try{
    const remote=await fetch('https://anna-one-auditoria.elisonborg.workers.dev/v1/institution/me',{
@@ -690,7 +693,7 @@ const route=async(req,res)=>{
     institutionStatus=institutionNames.length?'linked':'unlinked';
    }
   }catch(error){console.warn('Institution lookup unavailable:',String(error?.name||'unknown'))}
-  return reply(res,200,{organizations:orgs,institution_names:institutionNames,institution_status:institutionStatus});
+  return reply(res,200,{institution_names:institutionNames,institution_status:institutionStatus});
  }
  const org=url.searchParams.get('org')||req.headers['x-organization-id'];
  if(!validId(org))bad('Selecione uma organização válida.');

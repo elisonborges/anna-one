@@ -2009,10 +2009,7 @@ async function boot(){
   $('org-control').classList.toggle('org-single',singleOrganization);
   select.hidden=singleOrganization;select.disabled=singleOrganization;
   $('nexus-org-label').hidden=singleOrganization;
-  const institutionNames=Array.isArray(me.institution_names)?me.institution_names.filter(n=>typeof n==='string'&&n.trim()):[];
-  $('org-current').textContent=institutionNames.length?institutionNames.join(' · ')
-   :me.institution_status==='unlinked'?'Nenhuma empresa vinculada ao seu cadastro no Portal AnnA One'
-   :'Não foi possível consultar a empresa cadastrada no Portal AnnA One';
+  $('org-current').textContent='Consultando empresa vinculada…';
   select.onchange=async()=>{
    try{
     state.org=select.value;state.tasks=[];state.project=null;
@@ -2027,6 +2024,15 @@ async function boot(){
   renderBrand();await loadNotifications();
   $('app').hidden=false;
   show(state.role==='guest'?'projects':'overview');
+  // Consulta não bloqueante: o Nexus pode abrir mesmo se o serviço do Portal estiver lento.
+  api('/api/me/institution').then(data=>{
+   const names=Array.isArray(data.institution_names)?data.institution_names.filter(n=>typeof n==='string'&&n.trim()):[];
+   $('org-current').textContent=names.length?names.join(' · ')
+    :data.institution_status==='unlinked'?'Nenhuma empresa vinculada ao seu cadastro no Portal AnnA One'
+    :'Cadastro da empresa temporariamente indisponível';
+  }).catch(()=>{
+   $('org-current').textContent='Cadastro da empresa temporariamente indisponível';
+  });
   const linkedCard=state.pendingCard||/^#card=([0-9a-f-]{36})$/i.exec(location.hash)?.[1];
   if(linkedCard){
    const card=state.projects.find(p=>p.id===linkedCard);

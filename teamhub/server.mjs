@@ -1091,6 +1091,11 @@ const route=async(req,res)=>{
   +(SELECT COALESCE(SUM(r.approved),0) FROM teamhub.production_rework r
     WHERE r.organization_id=p.organization_id AND r.project_id=p.id) AS production_done,
   p.created_at,p.paused_at,COALESCE(p.card_theme,p.card_color) AS card_color,p.owner_subject,p.manager_subject,p.access_mode,p.completion_status,p.completed_at,
+  (SELECT COALESCE(NULLIF(TRIM(mp.display_name),''),NULLIF(TRIM(mp.email),''))
+   FROM teamhub.activities activity
+   LEFT JOIN teamhub.member_profiles mp ON mp.auth_subject=activity.actor_subject
+   WHERE activity.project_id=p.id AND activity.organization_id=p.organization_id AND activity.action='project.created'
+   ORDER BY activity.created_at ASC LIMIT 1) AS created_by_name,
   COUNT(t.id)::int AS total,
   COUNT(t.id) FILTER(WHERE t.status='done')::int AS done,
   COUNT(t.id) FILTER(WHERE t.status='doing')::int AS doing,

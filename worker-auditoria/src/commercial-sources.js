@@ -14,9 +14,11 @@ export async function commercialSourceRoute(request,{sql,actor}){
    ) SELECT s.allocation_id,s.institution_id,s.module_id,m.code AS module_code,
     (c.allocation_id IS NOT NULL) AS eligible,(a.allocation_id IS NOT NULL) AS active,
     d.action AS last_action,d.created_at AS decided_at,d.reason,
+    CASE WHEN binding.allocation_id IS NULL THEN 'institution' ELSE 'screen' END AS scope_kind,binding.channel_id,binding.screen_id,
     COALESCE(im.enabled,false) AS manual_enabled,
     COALESCE(e.enabled,false) AS institution_enabled
     FROM sources s JOIN public.modules m ON m.id=s.module_id
+    LEFT JOIN business.display_screen_allocations binding ON binding.allocation_id=s.allocation_id AND binding.institution_id=s.institution_id
     LEFT JOIN business.master_commercial_candidates c ON c.allocation_id=s.allocation_id AND c.institution_id=s.institution_id AND c.module_id=s.module_id
     LEFT JOIN business.master_commercial_active a ON a.allocation_id=s.allocation_id AND a.institution_id=s.institution_id AND a.module_id=s.module_id
     LEFT JOIN LATERAL (SELECT action,created_at,reason FROM business.master_commercial_decisions WHERE allocation_id=s.allocation_id ORDER BY created_at DESC,id DESC LIMIT 1)d ON true

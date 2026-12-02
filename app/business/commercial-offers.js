@@ -59,10 +59,10 @@ export function createOffersPanel({host,status,refresh,request,authorized}){
     }
     checkout.append(card);
    }
-   const rights=n('section',undefined,'business-card');rights.append(n('h3','Direitos comerciais e Master'),n('p','Consulta institucional; não concede nem revoga permissões. A autorização individual continua no Master.'));host.append(rights);
+   const rights=n('section',undefined,'business-card');rights.append(n('h3','Direitos comerciais e Master'),n('p','Registro comercial e revisão de origem pelo Master. A autorização individual continua separada.'));host.append(rights);
    try{
     const candidates=await request('/v1/commercial-entitlements?candidates=1&seller='+encodeURIComponent(seller));if(!alive(r))return;
-    const options=(candidates.items||[]).filter(x=>modules.some(m=>m.id===x.module_id));
+    const options=(candidates.items||[]).filter(x=>x.module_code==='anna-display'&&modules.some(m=>m.id===x.module_id));
     if(options.length){
      const choice=select('candidate',options.map((x,i)=>[String(i),x.contract_code+' · '+x.customer_name+' · '+x.item_name+' · '+x.module_code+' · instituição '+x.institution_id]));
      form(rights,'Registrar direito comercial institucional',[['Contrato, item e beneficiário',choice]],'/v1/commercial-entitlements',v=>{if(v.candidate===''||!options[Number(v.candidate)])throw Error('Selecione um beneficiário.');const x=options[Number(v.candidate)];return {contract_id:x.contract_id,line_id:x.line_id,institution_id:x.institution_id,module_id:x.module_id,quantity:1};});
@@ -71,6 +71,20 @@ export function createOffersPanel({host,status,refresh,request,authorized}){
    }catch(e){if(alive(r))rights.append(n('p','Candidatos indisponíveis: '+e.message));}
    try{const result=await request('/v1/commercial-entitlements');if(!alive(r))return;const labels={eligible:'Elegível',institution_enabled:'Instituição habilitada no Master',master_unverified:'Master não confirmado',master_blocked:'Master bloqueado',revoked:'Revogado',contract_blocked:'Contrato bloqueado',scheduled:'Agendado',expired:'Expirado',capacity_blocked:'Capacidade excedida',institution_unlinked:'Instituição sem vínculo',legacy_review:'Contrato legado: revisão',offer_mismatch:'Divergência da oferta',courtesy_review:'Cortesia não comprovada',payment_pending:'Pagamento pendente'};
    for(const x of result.items||[])rights.append(n('p',x.item_name+' · contrato '+x.contract_code+' · '+x.module_code+' · '+x.quantity+' · '+(labels[x.state]||'Não confirmado')));
+   const institutions=[...new Set((result.items||[]).filter(x=>x.module_code==='anna-display').map(x=>x.institution_id))].slice(0,10);
+   if(institutions.length){
+    const chooser=select('master_institution',institutions.map(id=>[id,id])),review=n('div'),button=n('button','Consultar origens no Master','btn light');button.type='button';
+    rights.append(field('Instituição para revisão Master',chooser),button,review);
+    button.addEventListener('click',async()=>{if(!alive(r)||!chooser.value||busy)return;button.disabled=true;review.replaceChildren(n('p','Consultando origens...'));try{
+     const institution=chooser.value,path='/v1/commercial-entitlements?master_institution='+encodeURIComponent(institution),sources=await request(path);if(!alive(r))return;review.replaceChildren();
+     for(const source of sources.items||[]){const card=n('article',undefined,'corporate-box');const label=(result.items||[]).find(x=>x.allocation_id===source.allocation_id);
+      card.append(n('p',(label?.item_name||source.module_code)+' · origem '+source.allocation_id),n('p','Comercial: '+(source.active?'Ativa':source.eligible?'Elegível, aguardando decisão':'Inelegível')+' · Manual: '+(source.manual_enabled?'Habilitada':'Não habilitada')+' · última decisão: '+(source.last_action||'nenhuma')));
+      const choices=[];if(source.eligible&&source.last_action!=='approve')choices.push(['approve','Aprovar esta origem']);if(source.last_action==='approve')choices.push(['revoke','Revogar apenas esta origem']);
+      if(choices.length)form(card,'Decisão Master',[['Ação',select('action',choices)],['Justificativa',input('reason','text',300)]],path,v=>({allocation_id:source.allocation_id,action:v.action,reason:v.reason}));
+      review.append(card);
+     }if(!sources.items?.length)review.append(n('p','Nenhuma origem comercial disponível.'));
+    }catch(e){if(alive(r))review.replaceChildren(n('p',e.message));}finally{if(alive(r))button.disabled=false;}});
+   }
    if(!result.items?.length)rights.append(n('p','Nenhuma alocação institucional vinculada a módulo.'));}catch{if(alive(r))rights.append(n('p','Consulta Master indisponível.'));}
    host.hidden=false;status.textContent='Até 200 ofertas e tabelas, 1.000 preços e 100 promoções por oferta.';
   }catch(e){if(alive(r)){host.replaceChildren();host.hidden=true;status.textContent=e.message;}}finally{if(alive(r))refresh.disabled=false;}

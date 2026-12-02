@@ -1999,7 +1999,7 @@ async function boot(){
    return;
   }
   const select=$('org');select.replaceChildren(...me.organizations.map(o=>{
-   const opt=document.createElement('option');opt.value=o.id;opt.textContent=o.name;return opt;
+   const opt=document.createElement('option');opt.value=o.id;opt.textContent=String(o.display_name||'').trim()||o.name;return opt;
   }));
   const requestedOrg=new URLSearchParams(location.search).get('org');
   const preferredOrg=state.inviteOrg||requestedOrg;
@@ -2009,7 +2009,8 @@ async function boot(){
   $('org-control').classList.toggle('org-single',singleOrganization);
   select.hidden=singleOrganization;select.disabled=singleOrganization;
   $('org-current').hidden=!singleOrganization;
-  $('org-current').textContent=me.organizations.find(o=>o.id===initialOrg)?.name||'Organização atual';
+  const currentInstitution=me.organizations.find(o=>o.id===initialOrg);
+  $('org-current').textContent=String(currentInstitution?.display_name||'').trim()||currentInstitution?.name||'Instituição não identificada';
   select.onchange=async()=>{
    try{
     state.org=select.value;state.tasks=[];state.project=null;

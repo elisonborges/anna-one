@@ -417,6 +417,7 @@ function renderRecentProjects(){
   const title=document.createElement('div');title.className='recent-project-title';
   const status=document.createElement('span');status.className='recent-project-status recent-project-status-'+info.kind;
   status.textContent=info.label;title.append(name,status);
+  const author=document.createElement('small');author.className='project-created-by';author.textContent='Criado por: '+(p.created_by_name||'Não identificado');title.append(author);
   const progressCell=document.createElement('span');progressCell.className='recent-project-progress'+(info.kind==='complete'?' is-complete':info.kind==='overdue'?' is-overdue':'');
   progressCell.textContent=Math.max(0,Math.min(100,info.progress))+'%';
   return [title,p.description||'—',info.isProduction?'Meta '+prodFmt(p.production_target):String(p.total),progressCell];
@@ -471,6 +472,7 @@ function renderProjects(){
   const progress=document.createElement('div');progress.className='project-card-progress';
   const bar=document.createElement('span');bar.style.width=percent+'%';progress.append(bar);
   const owner=document.createElement('small');owner.textContent='Responsável: '+memberName(p.manager_subject||p.owner_subject);
+  const author=document.createElement('small');author.className='project-created-by';author.textContent='Criado por: '+(p.created_by_name||'Não identificado');
   const teamInfo=document.createElement('small');
   if(isProduction){
    const qty=Number(p.production_team_count||0),target=Number(p.production_target||0),done=Number(p.production_done||0);
@@ -499,7 +501,7 @@ function renderProjects(){
   const validation=makeAction(p.completion_status==='review'?'Aguardando validação':p.completion_status==='completed'?'Conferir encerramento':'Checklist de conclusão',async()=>{try{await loadCentral();show('approvals')}catch(e){message(e.message,true)}});
   validation.hidden=!canManageUI(p)||!['review','completed'].includes(p.completion_status);
   validation.classList.add('project-validation-link');
-  card.append(cover,title,description,owner);
+  card.append(cover,title,description,owner,author);
   if(isProduction)card.append(teamInfo);
   card.append(tags,progress,validation,actions);container.append(card);
   handle.hidden=state.role==='guest';
@@ -2002,6 +2004,11 @@ async function boot(){
   const preferredOrg=state.inviteOrg||requestedOrg;
   const initialOrg=preferredOrg&&me.organizations.some(o=>o.id===preferredOrg)?preferredOrg:me.organizations[0].id;
   state.org=initialOrg;select.value=initialOrg;
+  const singleOrganization=me.organizations.length===1;
+  $('org-control').classList.toggle('org-single',singleOrganization);
+  select.hidden=singleOrganization;select.disabled=singleOrganization;
+  $('org-current').hidden=!singleOrganization;
+  $('org-current').textContent=me.organizations.find(o=>o.id===initialOrg)?.name||'Organização atual';
   select.onchange=async()=>{
    try{
     state.org=select.value;state.tasks=[];state.project=null;
@@ -2030,14 +2037,47 @@ async function boot(){
 }
 
  $('signin-form').addEventListener('submit',async e=>{
- e.preventDefault();const button=$('signin-button');button.disabled=true;message('Autenticando com sua conta AnnA One…');
+ e.preventDefault();
+ const button=$('signin-button');button.disabled=true;
+ $('signin-feedback').textContent='';
+ message('Autenticando com sua conta AnnA One…');
  try{
+  if(!state.auth)throw Error('Serviço de autenticação ainda não disponível. Atualize a página.');
   const result=await state.auth.signIn.email({email:$('signin-email').value.trim(),password:$('signin-password').value});
-  if(result?.error)throw Error('Credenciais inválidas ou acesso indisponível.');
-  $('signin-password').value='';await boot();
- }catch(error){const feedback='Não foi possível entrar. Confira seu e-mail e senha ou utilize a recuperação de acesso.';message(feedback,true);$('signin-feedback').textContent=feedback;}finally{button.disabled=false}
+  if(result?.error){
+   const code=String(result.error.code||result.error.status||'').toLowerCase();
+   const details=String(result.error.message||'').toLowerCase();
+   const invalid=/invalid.credentials|invalid.password|invalid.email|invalid login|incorrect|wrong password|401/.test(code+' '+details);
+   const limited=/429|too.many|rate.limit/.test(code+' '+details);
+   throw Error(invalid?'E-mail ou senha não reconhecidos. Confira seus dados ou recupere o acesso.':limited?'Muitas tentativas de acesso. Aguarde antes de tentar novamente.':'O serviço de autenticação não concluiu o login. Tente novamente mais tarde.');
+  }
+  $('signin-password').value='';
+  await boot();
+ }catch(error){
+  const feedback=error?.message||'Não foi possível concluir o acesso. Tente novamente.';
+  message(feedback,true);$('signin-feedback').textContent=feedback;
+ }finally{button.disabled=false}
 });
-document.querySelectorAll('[data-view]').forEach(x=>x.addEventListener('click',async()=>{if(!state.org)return;try{if(x.dataset.view==='projects'||x.dataset.view==='overview')await refreshProjects();if(x.dataset.view==='mytasks')await loadMyTasks();if(x.dataset.view==='team'){await loadMembers();await loadInvitations()}if(x.dataset.view==='reports'){await loadReports();await loadAutomationMonitor();}if(x.dataset.view==='notifications'){await loadNotifications();await loadNotificationPreferences();}if(x.dataset.view==='calendar')await loadCalendar();if(x.dataset.view==='approvals')await loadCentral();show(x.dataset.view)}catch(e){message(e.message,true)}}));
+let navigationBusy=false;
+document.querySelectorAll('[data-view]').forEach(x=>x.addEventListener('click',async()=>{
+ if(!state.org||navigationBusy)return;
+ const view=x.dataset.view;
+ if(state.view===view)return;
+ navigationBusy=true;
+ show(view); // A tela responde imediatamente; a atualização de dados ocorre depois.
+ message('Atualizando informações…');
+ try{
+  if(view==='projects')await refreshProjects();
+  if(view==='mytasks')await loadMyTasks();
+  if(view==='team')await Promise.all([loadMembers(),loadInvitations()]);
+  if(view==='reports')await Promise.all([loadReports(),loadAutomationMonitor()]);
+  if(view==='notifications')await Promise.all([loadNotifications(),loadNotificationPreferences()]);
+  if(view==='calendar')await loadCalendar();
+  if(view==='approvals')await loadCentral();
+  message('');
+ }catch(e){message('Não foi possível atualizar esta tela: '+e.message,true)}
+ finally{navigationBusy=false}
+}));
 $('invite-form').addEventListener('submit',async e=>{
  e.preventDefault();const button=$('invite-create');button.disabled=true;
  const email=$('invite-email').value.trim().toLowerCase(),role=$('invite-role').value;

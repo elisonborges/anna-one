@@ -1207,6 +1207,6 @@ body[data-nexus-role="manager"] .bottom{grid-template-columns:repeat(5,minmax(0,
 
 /* Nexus 0.1.60 — organização vinculada e autoria */
 .org-current{display:block;min-width:150px;max-width:260px;padding:12px 16px;border:1px solid var(--line);border-radius:10px;background:var(--surface,#fff);font-weight:700;color:var(--ink)}
-.org-single select[hidden]{display:none!important}
+.org-current[hidden],.org-single select[hidden]{display:none!important}
 .project-created-by{display:block;color:var(--muted);font-size:11px;line-height:1.5}
 #overview-projects .recent-project-title .project-created-by{font-size:10px;font-weight:500}

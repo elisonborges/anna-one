@@ -714,6 +714,15 @@ const route=async(req,res)=>{
  const org=url.searchParams.get('org')||req.headers['x-organization-id'];
  if(!validId(org))bad('Selecione uma organização válida.');
  const role=await membership(subject,org);
+ // Contexto institucional opcional para o legado; obrigatório e validado
+ // para qualquer requisição feita após selecionar uma instituição vinculada.
+ const selectedInstitution=req.headers['x-institution-id'];
+ if(selectedInstitution){
+  if(typeof selectedInstitution!=='string'||!validId(selectedInstitution))bad('Instituição inválida.',403);
+  const matching=await sql`SELECT 1 FROM teamhub.organizations
+    WHERE id=${org} AND master_institution_id=${selectedInstitution}::uuid AND module_enabled=true`;
+  if(!matching.length)bad('Este espaço Nexus não pertence à instituição selecionada.',403);
+ }
  const unrestricted=role==='admin';
  const canManageProject=async id=>{
   if(role==='admin')return true;

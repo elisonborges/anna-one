@@ -1210,3 +1210,9 @@ body[data-nexus-role="manager"] .bottom{grid-template-columns:repeat(5,minmax(0,
 .org-current[hidden],.org-single select[hidden]{display:none!important}
 .project-created-by{display:block;color:var(--muted);font-size:11px;line-height:1.5}
 #overview-projects .recent-project-title .project-created-by{font-size:10px;font-weight:500}
+
+/* Nexus 0.1.62 — empresa real vinculada no Portal AnnA One */
+.org-field-label{display:block;font-size:12px;font-weight:800;margin-bottom:6px}
+.org-current{min-width:180px;max-width:340px;overflow-wrap:anywhere;line-height:1.4}
+.org-control #nexus-org-label:not([hidden]){display:block;font-size:11px;font-weight:700;color:var(--muted);margin-top:9px;margin-bottom:4px}
+.org-control #nexus-org-label[hidden],.org-control #org[hidden]{display:none!important}

@@ -60,6 +60,15 @@ export function createOffersPanel({host,status,refresh,request,authorized}){
     checkout.append(card);
    }
    const rights=n('section',undefined,'business-card');rights.append(n('h3','Direitos comerciais e Master'),n('p','Consulta institucional; não concede nem revoga permissões. A autorização individual continua no Master.'));host.append(rights);
+   try{
+    const candidates=await request('/v1/commercial-entitlements?candidates=1&seller='+encodeURIComponent(seller));if(!alive(r))return;
+    const options=(candidates.items||[]).filter(x=>modules.some(m=>m.id===x.module_id));
+    if(options.length){
+     const choice=select('candidate',options.map((x,i)=>[String(i),x.contract_code+' · '+x.customer_name+' · '+x.item_name+' · '+x.module_code+' · instituição '+x.institution_id]));
+     form(rights,'Registrar direito comercial institucional',[['Contrato, item e beneficiário',choice]],'/v1/commercial-entitlements',v=>{if(v.candidate===''||!options[Number(v.candidate)])throw Error('Selecione um beneficiário.');const x=options[Number(v.candidate)];return {contract_id:x.contract_id,line_id:x.line_id,institution_id:x.institution_id,module_id:x.module_id,quantity:1};});
+     rights.append(n('p','O registro cria direito e alocação comercial; a revisão Master permanece pendente. Não altera permissões nem gera cobrança.'));
+    }else rights.append(n('p','Nenhum candidato institucional elegível para registro nesta empresa.'));
+   }catch(e){if(alive(r))rights.append(n('p','Candidatos indisponíveis: '+e.message));}
    try{const result=await request('/v1/commercial-entitlements');if(!alive(r))return;const labels={eligible:'Elegível',institution_enabled:'Instituição habilitada no Master',master_unverified:'Master não confirmado',master_blocked:'Master bloqueado',revoked:'Revogado',contract_blocked:'Contrato bloqueado',scheduled:'Agendado',expired:'Expirado',capacity_blocked:'Capacidade excedida',institution_unlinked:'Instituição sem vínculo',legacy_review:'Contrato legado: revisão',offer_mismatch:'Divergência da oferta',courtesy_review:'Cortesia não comprovada',payment_pending:'Pagamento pendente'};
    for(const x of result.items||[])rights.append(n('p',x.item_name+' · contrato '+x.contract_code+' · '+x.module_code+' · '+x.quantity+' · '+(labels[x.state]||'Não confirmado')));
    if(!result.items?.length)rights.append(n('p','Nenhuma alocação institucional vinculada a módulo.'));}catch{if(alive(r))rights.append(n('p','Consulta Master indisponível.'));}

@@ -679,7 +679,7 @@ const route=async(req,res)=>{
  if(p==='/api/me/institution'&&req.method==='GET'){
   // Nome da empresa no Portal AnnA One, separado do tenant interno do Nexus.
   // Endpoint consultado independentemente para não atrasar a abertura do aplicativo.
-  let institutionNames=[],institutionStatus='unavailable';
+  let institutionNames=[],institutions=[],institutionStatus='unavailable';
   try{
    const remote=await fetch('https://anna-one-auditoria.elisonborg.workers.dev/v1/institution/me',{
     headers:{Authorization:req.headers.authorization},signal:AbortSignal.timeout(3500),cache:'no-store'
@@ -687,13 +687,16 @@ const route=async(req,res)=>{
    if(remote.ok){
     const identity=await remote.json();
     const list=Array.isArray(identity?.institutions)?identity.institutions:[];
-    institutionNames=identity?.authorized===true
-     ?[...new Set(list.map(item=>typeof item?.name==='string'?item.name.trim():'').filter(Boolean))].slice(0,20)
+    institutions=identity?.authorized===true
+     ?list.filter(item=>validId(item?.id)&&typeof item?.name==='string'&&item.name.trim())
+       .map(item=>({id:item.id,name:item.name.trim()}))
+       .filter((item,index,all)=>all.findIndex(other=>other.id===item.id)===index).slice(0,20)
      :[];
-    institutionStatus=institutionNames.length?'linked':'unlinked';
+    institutionNames=institutions.map(item=>item.name);
+    institutionStatus=institutions.length?'linked':'unlinked';
    }
   }catch(error){console.warn('Institution lookup unavailable:',String(error?.name||'unknown'))}
-  return reply(res,200,{institution_names:institutionNames,institution_status:institutionStatus});
+  return reply(res,200,{institutions,institution_names:institutionNames,institution_status:institutionStatus});
  }
  const org=url.searchParams.get('org')||req.headers['x-organization-id'];
  if(!validId(org))bad('Selecione uma organização válida.');

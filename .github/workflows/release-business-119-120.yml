@@ -1,0 +1,67 @@
+name: Publicação pontual AnnA Business 119–120
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-business-119-120.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: anna-one-business-worker
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.event.head_commit.message == 'release(business): publish approved 119-120 candidate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Aguardar resultado do deploy Master autorizado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 36); do
+            status=$(gh api repos/elisonborges/anna-one/actions/runs/46879706000 --jq '.status')
+            if [ "$status" = completed ]; then
+              result=$(gh api repos/elisonborges/anna-one/actions/runs/46879706000 --jq '.conclusion')
+              test "$result" = success
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Master não confirmado; publicação Business interrompida."
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          ref: d663042a08b673529126d0e1a75a9877fb423d0e
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - working-directory: services/anna-one-business
+        run: npm install --no-package-lock
+      - working-directory: services/anna-one-business
+        run: npm test
+      - working-directory: services/anna-one-business
+        run: npx wrangler deploy --dry-run --outdir /tmp/anna-business-build
+      - name: Publicar candidato autorizado
+        working-directory: services/anna-one-business
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npx wrangler deploy
+      - name: Confirmar saúde e proteção das rotas
+        run: |
+          set -euo pipefail
+          BASE='https://anna-one-business.elisonborg.workers.dev'
+          curl --fail --silent --show-error --retry 3 "$BASE/health" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["service"]=="anna-one-business" and d["version"]=="1.2.0-dev.119" and d["status"]=="online"'
+          for route in commercial-entitlements connect/display/v1; do
+            status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$BASE/v1/$route")
+            test "$status" = 401 || { echo "Rota $route: HTTP $status (esperado 401)"; exit 1; }
+          done
+      - name: Verificar transporte do Display antes da etapa seguinte
+        run: |
+          curl --fail --silent --show-error --retry 3 https://display.annaone.com.br/api/central-health | python3 -c 'import json,sys; d=json.load(sys.stdin); print("Display central binding:",d.get("transport"),"health:",d.get("ok")); assert d.get("ok") is True and d.get("transport")=="service-binding"'

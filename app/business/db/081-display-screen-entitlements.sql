@@ -66,7 +66,7 @@ BEGIN
  -- Error rolls back the right creation as well, so no partial allocation is committed.
  IF aid IS NULL THEN RAISE EXCEPTION 'commercial allocation unavailable' USING ERRCODE='23514'; END IF;
  END IF;
- INSERT INTO business.display_screen_allocations(tenant_id,allocation_id,institution_id,channel_id,screen_id) VALUES(t,aid,p_institution,p_channel,p_screen) ON CONFLICT(allocation_id) DO NOTHING;
+ INSERT INTO business.display_screen_allocations(tenant_id,allocation_id,institution_id,channel_id,screen_id) VALUES(t,aid,p_institution,p_channel,p_screen) ON CONFLICT ON CONSTRAINT display_screen_allocations_pkey DO NOTHING;
  IF NOT EXISTS(SELECT 1 FROM business.display_screen_allocations s WHERE s.tenant_id=t AND s.allocation_id=aid AND s.institution_id=p_institution AND s.channel_id=p_channel AND s.screen_id=p_screen) THEN RAISE EXCEPTION 'screen binding mismatch' USING ERRCODE='23514'; END IF;
  -- Queue a source-specific request for review/reconciliation, never an effective permission.
  review_key:='commercial-entitlement.review.v1:'||aid::text;

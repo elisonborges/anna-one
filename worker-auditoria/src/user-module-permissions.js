@@ -47,8 +47,8 @@ export async function handleUserModulePermissions(request,{sql,actor}){
   FROM public.modules md
   CROSS JOIN public.institutions ins
   LEFT JOIN public.institutions p ON p.id=ins.parent_institution_id
-  LEFT JOIN public.institution_modules im ON im.module_id=md.id AND im.institution_id=ins.id
-  LEFT JOIN public.institution_modules pim ON pim.module_id=md.id AND pim.institution_id=p.id
+  LEFT JOIN business.master_effective_institution_modules im ON im.module_id=md.id AND im.institution_id=ins.id
+  LEFT JOIN business.master_effective_institution_modules pim ON pim.module_id=md.id AND pim.institution_id=p.id
   LEFT JOIN public.user_module_permissions up ON up.module_id=md.id
    AND up.institution_id=${institutionId} AND up.user_id=${user.id}
   WHERE ins.id=${institutionId} ORDER BY md.name`;

@@ -4,6 +4,7 @@ import {handleAgendaPeople} from "./agenda-people.js";
 import { neon } from "@neondatabase/serverless";
 import { verifyBearer } from "./auth.js";
 import { handleStudyGuides } from "./study-guides.js";
+import { commercialSourceRoute } from "./commercial-sources.js";
 import { handleUserModulePermissions } from "./user-module-permissions.js";
 
 const json = (data, status = 200, headers = {}) =>
@@ -73,12 +74,12 @@ export default {
         // até terem a primeira permissão individual cadastrada.
         // Demais perfis só recebem módulos individualmente concedidos.
         const modules = await sql`SELECT DISTINCT mo.name, mo.code
-          FROM public.institution_modules im
+          FROM business.master_effective_institution_modules im
           JOIN public.modules mo ON mo.id=im.module_id
           JOIN public.memberships mb ON mb.institution_id=im.institution_id
           JOIN public.institutions ins ON ins.id=mb.institution_id
           LEFT JOIN public.institutions parent ON parent.id=ins.parent_institution_id
-          LEFT JOIN public.institution_modules pim ON pim.institution_id=parent.id AND pim.module_id=mo.id
+          LEFT JOIN business.master_effective_institution_modules pim ON pim.institution_id=parent.id AND pim.module_id=mo.id
           LEFT JOIN public.user_module_permissions up ON up.institution_id=im.institution_id
             AND up.user_id=mb.user_id AND up.module_id=mo.id
           WHERE mb.user_id=${identity.userId}::uuid AND mb.active=true
@@ -86,7 +87,7 @@ export default {
             AND (parent.id IS NULL OR (parent.status='active' AND pim.enabled=true))
             AND im.enabled=true AND mo.status='available'
             AND (
-              (mb.role='institution_admin' AND NOT EXISTS(
+              (mb.role='institution_admin' AND im.manual_enabled=true AND NOT EXISTS(
                 SELECT 1 FROM public.user_module_permissions any_up
                 WHERE any_up.institution_id=mb.institution_id AND any_up.user_id=mb.user_id
               ))
@@ -119,7 +120,7 @@ export default {
           JOIN public.institution_modules im ON im.institution_id=i.id
             AND im.module_id=md.id AND im.enabled=true
           LEFT JOIN public.institutions parent ON parent.id=i.parent_institution_id
-          LEFT JOIN public.institution_modules pim ON pim.institution_id=parent.id
+          LEFT JOIN business.master_effective_institution_modules pim ON pim.institution_id=parent.id
             AND pim.module_id=md.id
           LEFT JOIN public.user_module_permissions up ON up.institution_id=i.id
             AND up.user_id=mb.user_id AND up.module_id=md.id
@@ -156,13 +157,13 @@ export default {
       try{
         const sql=neon(env.DATABASE_URL);
         const rows=await sql`SELECT i.id,i.name,i.parent_institution_id,mb.role,
-          EXISTS(SELECT 1 FROM public.institution_modules im
+          EXISTS(SELECT 1 FROM business.master_effective_institution_modules im
           JOIN public.modules mo ON mo.id=im.module_id
           JOIN public.user_module_permissions up ON up.module_id=mo.id AND up.institution_id=i.id AND up.user_id=mb.user_id
           WHERE im.institution_id=i.id AND im.enabled=true AND mo.code='anna-display'
           AND mo.status='available' AND up.enabled=true
           AND (i.parent_institution_id IS NULL OR EXISTS(
-            SELECT 1 FROM public.institutions parent JOIN public.institution_modules pim ON pim.institution_id=parent.id AND pim.module_id=mo.id
+            SELECT 1 FROM public.institutions parent JOIN business.master_effective_institution_modules pim ON pim.institution_id=parent.id AND pim.module_id=mo.id
             WHERE parent.id=i.parent_institution_id AND parent.status='active' AND pim.enabled=true
           ))) AS display_enabled
           FROM public.memberships mb JOIN public.institutions i ON i.id=mb.institution_id
@@ -390,6 +391,18 @@ export default {
         return json({ok:true,item:updated[0]},200,cors);
       }catch(error){console.error("module status update failed",{code:error?.code||"db_error",constraint:error?.constraint||null,message:error?.message||"unknown"});return json({error:"Alteração indisponível",code:error?.code||"db_error"},503,cors);}
     }
+    // Commercial source decisions are independent of the legacy manual flag.
+    if(/^\/v1\/admin\/institutions\/[0-9a-f-]{36}\/commercial-sources$/i.test(url.pathname)){
+      let identity;try{identity=await verifyBearer(request,env);}catch{return json({error:"Autenticação necessária"},401,cors);}
+      if(!env.DATABASE_URL)return json({error:"Banco indisponível"},503,cors);
+      try{
+        const sql=neon(env.DATABASE_URL);
+        const master=await sql`SELECT EXISTS(SELECT 1 FROM public.platform_admins WHERE user_id=${identity.userId}::uuid) AS ok`;
+        const response=await commercialSourceRoute(request,{sql,actor:{userId:identity.userId,isMaster:master[0]?.ok===true}});
+        const h=new Headers(response.headers);Object.entries(cors).forEach(([key,value])=>h.set(key,value));
+        return new Response(response.body,{status:response.status,headers:h});
+      }catch(e){console.error("commercial sources",e?.code||"db_error");return json({error:"Origem comercial indisponível"},503,cors);}
+    }
     // Perfis e permissões: lista de módulos por instituição, protegida por Master.
     if(/^\/v1\/admin\/institutions\/[0-9a-f-]{36}\/modules$/i.test(url.pathname)&&["GET","PUT"].includes(request.method)){
       let identity;try{identity=await verifyBearer(request,env);}catch{return json({error:"Autenticação necessária"},401,cors);}
@@ -402,13 +415,13 @@ export default {
         const institutions=await sql`SELECT id,name,status,parent_institution_id FROM public.institutions WHERE id=${institutionId}::uuid`;
         if(!institutions.length)return json({error:"Instituição não encontrada"},404,cors);
         if(request.method==="GET"){
-          const modules=await sql`SELECT mo.id,mo.code,mo.name,mo.status,COALESCE(im.enabled,false) AS enabled,
+          const modules=await sql`SELECT mo.id,mo.code,mo.name,mo.status,COALESCE(im.manual_enabled,false) AS enabled,COALESCE(im.enabled,false) AS effective_enabled,COALESCE(im.commercial_enabled,false) AS commercial_enabled,
             CASE WHEN parent.id IS NULL THEN true ELSE (parent.status='active' AND COALESCE(pim.enabled,false)) END AS parent_allowed
             FROM public.modules mo
             CROSS JOIN public.institutions ins
             LEFT JOIN public.institutions parent ON parent.id=ins.parent_institution_id
-            LEFT JOIN public.institution_modules im ON im.module_id=mo.id AND im.institution_id=ins.id
-            LEFT JOIN public.institution_modules pim ON pim.module_id=mo.id AND pim.institution_id=parent.id
+            LEFT JOIN business.master_effective_institution_modules im ON im.module_id=mo.id AND im.institution_id=ins.id
+            LEFT JOIN business.master_effective_institution_modules pim ON pim.module_id=mo.id AND pim.institution_id=parent.id
             WHERE ins.id=${institutionId}::uuid ORDER BY mo.name`;
           return json({institution:institutions[0],modules},200,cors);
         }
@@ -424,7 +437,7 @@ export default {
         if(data.enabled&&institutions[0].parent_institution_id){
           const permitted=await sql`SELECT EXISTS(
             SELECT 1 FROM public.institutions parent
-            JOIN public.institution_modules im ON im.institution_id=parent.id AND im.module_id=${moduleId}::uuid
+            JOIN business.master_effective_institution_modules im ON im.institution_id=parent.id AND im.module_id=${moduleId}::uuid
             WHERE parent.id=${institutions[0].parent_institution_id}::uuid AND parent.status='active' AND im.enabled=true
           ) AS ok`;
           if(!permitted[0]?.ok)return json({error:"Libere primeiro o módulo na matriz"},409,cors);

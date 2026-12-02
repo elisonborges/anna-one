@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 const AUTH='https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth';
-const state={jwt:null,org:null,role:null,projects:[],tasks:[],project:null,view:'overview',subject:null,auth:null,members:[],organizations:[],inviteOrg:null,selectedInstitutionId:null};
+const state={jwt:null,org:null,role:null,projects:[],tasks:[],project:null,view:'overview',subject:null,auth:null,members:[],organizations:[],inviteOrg:null};
 const invitationToken=()=>/^#invite=([a-f0-9]{64})$/i.exec(location.hash)?.[1]?.toLowerCase()||null;
 async function loadInvitationPreview(){
  const token=invitationToken();if(!token)return;
@@ -92,7 +92,7 @@ document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active'
  $('subtitle').textContent=view==='overview'?'Acompanhe os projetos e as atividades da sua equipe.':view==='projects'?'Organize projetos, equipes, metas e produção.':view==='board'?'Acompanhe o trabalho por etapas.':view==='team'?'Pessoas autorizadas da organização.':view==='approvals'?'Acompanhe solicitações e registre decisões autorizadas.':view==='reports'?'Histórico e tempo dedicado a pendências.':view==='notifications'?'Atribuições e avisos importantes.':view==='calendar'?'Prazos e entregas por mês.':'Atividades sob sua responsabilidade.';
 };
 async function api(route,options={}){
- const res=await fetch(route,{...options,headers:{'Content-Type':'application/json','Authorization':'Bearer '+state.jwt,...(state.selectedInstitutionId?{'X-Institution-ID':state.selectedInstitutionId}:{}),...(options.headers||{})},cache:'no-store'});
+ const res=await fetch(route,{...options,headers:{'Content-Type':'application/json','Authorization':'Bearer '+state.jwt,...(options.headers||{})},cache:'no-store'});
  let data;try{data=await res.json()}catch{throw Error('Resposta inválida do servidor');}
  if(!res.ok){if(res.status===401){state.jwt=null;$('app').hidden=true;$('signin').hidden=false;message('Sessão expirada. Entre novamente com sua conta AnnA One para continuar.',true);}throw Error(data.error||'Falha na operação');}
  return data;
@@ -1941,7 +1941,6 @@ async function loadHistory(taskId){
 }
 $('filter-treatment').addEventListener('change',renderTasks);
 async function boot(){
- state.selectedInstitutionId=null;
  message('Verificando login do Portal AnnA One…');
  try{
   if(!state.auth){
@@ -2021,148 +2020,50 @@ async function boot(){
   await refreshProjects();
   if(state.role!=='guest'){await loadMembers();renderProjects();}else state.members=[];
   renderBrand();await loadNotifications();
-  $('app').classList.add('institution-scope-pending');
-  $('institution-workspace-notice').hidden=false;
   $('app').hidden=false;
   show(state.role==='guest'?'projects':'overview');
   // Consulta não bloqueante: o Nexus pode abrir mesmo se o serviço do Portal estiver lento.
   const institutionSelect=$('institution-select');
-  const scopePanel=$('institution-workspace-notice');
-  const legacyButton=$('institution-open-legacy');
-  const reselectButton=$('institution-reselect');
-  const legacyWorkspaceId=initialOrg;
-  let authorizedInstitutions=[],switchingInstitution=false;
   institutionSelect.hidden=true;
   $('institution-select-label').hidden=true;
   $('institution-selection-note').hidden=true;
-  reselectButton.hidden=true;
   institutionSelect.replaceChildren();
-  const setScopeNotice=(title,detail,allowLegacy=false)=>{
-   $('app').classList.remove('institution-scope-pending');
-   $('app').classList.add('institution-no-workspace');
-   scopePanel.hidden=false;
-   $('institution-workspace-title').textContent=title;
-   $('institution-workspace-description').textContent=detail;
-   legacyButton.hidden=!allowLegacy;
-  };
-  const clearScopeNotice=()=>{
-   $('app').classList.remove('institution-scope-pending','institution-no-workspace');
-   scopePanel.hidden=true;
-  };
-  const activateWorkspace=async(id)=>{
-   if(!state.organizations.some(o=>o.id===id))throw Error('Seu usuário não possui acesso a este espaço Nexus.');
-   $('app').classList.add('institution-scope-pending');
-   scopePanel.hidden=false;
-   $('institution-workspace-title').textContent='Carregando projetos autorizados…';
-   $('institution-workspace-description').textContent='Organizando o espaço de trabalho selecionado.';
-   if(state.org!==id){
-    state.org=id;
-    $('org').value=id;
-    state.tasks=[];state.project=null;state.projects=[];
-    await refreshProjects();
-    if(state.role!=='guest'){await loadMembers();renderProjects()}else state.members=[];
-    renderBrand();
-    await loadNotifications();
-   }
-   show(state.role==='guest'?'projects':'overview');
-   clearScopeNotice();
-  };
-  const chooseInstitution=async(institutionId)=>{
-   if(switchingInstitution)return;
-   switchingInstitution=true;
-   institutionSelect.disabled=true;
-   const institution=authorizedInstitutions.find(item=>item.id===institutionId);
-   try{
-    if(!institution)return;
-    if(!institution.workspace_id||!state.organizations.some(o=>o.id===institution.workspace_id)){
-     state.selectedInstitutionId=null;
-     $('org').hidden=true;$('org').disabled=true;$('nexus-org-label').hidden=true;
-     state.org=null;state.project=null;state.tasks=[];state.projects=[];
-     setScopeNotice('Instituição sem espaço Nexus vinculado',
-      'A instituição '+institution.name+' está vinculada à sua conta no Portal AnnA One, mas ainda não possui um espaço de trabalho Nexus associado e autorizado. Nenhum projeto de outra organização será exibido.',
-      state.organizations.length>0);
-     return;
-    }
-    state.selectedInstitutionId=institution.id;
-    $('org').hidden=true;$('org').disabled=true;$('nexus-org-label').hidden=true;
-    await activateWorkspace(institution.workspace_id);
-   }catch(error){
-    state.selectedInstitutionId=null;
-    $('org').hidden=true;$('org').disabled=true;$('nexus-org-label').hidden=true;
-    state.org=null;state.project=null;state.tasks=[];state.projects=[];
-    setScopeNotice('Não foi possível abrir a instituição',error.message||'Confira seus acessos institucionais.',state.organizations.length>0);
-   }finally{
-    institutionSelect.disabled=false;
-    switchingInstitution=false;
-   }
-  };
-  legacyButton.onclick=async()=>{
-   if(switchingInstitution)return;
-   switchingInstitution=true;legacyButton.disabled=true;
-   try{
-    state.selectedInstitutionId=null;
-    if(state.organizations.length>1){$('org').hidden=false;$('org').disabled=false;$('nexus-org-label').hidden=false;}
-    await activateWorkspace(legacyWorkspaceId);
-    institutionSelect.hidden=true;
-    $('institution-select-label').hidden=true;
-    $('institution-selection-note').hidden=true;
-    $('org-current').hidden=false;
-    $('org-current').textContent='Espaço Nexus existente (sem vínculo institucional confirmado)';
-    reselectButton.hidden=false;
-   }catch(error){
-    setScopeNotice('Não foi possível abrir o espaço existente',error.message||'Acesso indisponível.');
-   }finally{legacyButton.disabled=false;switchingInstitution=false}
-  };
-  reselectButton.onclick=()=>{
-   reselectButton.hidden=true;
-   if(authorizedInstitutions.length>1){
-    institutionSelect.hidden=false;
-    $('institution-select-label').hidden=false;
-    $('org-current').hidden=true;
-   }else if(authorizedInstitutions.length===1){
-    $('org-current').textContent=authorizedInstitutions[0].name;
-   }
-   $('institution-selection-note').hidden=authorizedInstitutions.length<=1;
-   const selected=authorizedInstitutions.length>1?institutionSelect.value:authorizedInstitutions[0]?.id;
-   if(selected)void chooseInstitution(selected);
-  };
-  api('/api/me/institution').then(async data=>{
-   authorizedInstitutions=Array.isArray(data.institutions)
+  api('/api/me/institution').then(data=>{
+   // O Portal fornece vínculos institucionais reais; IDs evitam confundir nomes iguais.
+   const institutions=Array.isArray(data.institutions)
     ?data.institutions.filter(item=>item&&typeof item.id==='string'&&typeof item.name==='string'&&item.name.trim())
     :[];
-   if(authorizedInstitutions.length){
-    const preferenceKey='anna-nexus-institution-'+state.subject;
-    let preferred='';try{preferred=localStorage.getItem(preferenceKey)||''}catch{}
-    const selected=authorizedInstitutions.some(item=>item.id===preferred)?preferred:authorizedInstitutions[0].id;
-    if(authorizedInstitutions.length>1){
-     institutionSelect.replaceChildren(...authorizedInstitutions.map(item=>{
-      const option=document.createElement('option');option.value=item.id;option.textContent=item.name;return option;
-     }));
-     institutionSelect.value=selected;institutionSelect.hidden=false;
-     $('institution-select-label').hidden=false;$('institution-selection-note').hidden=false;
-     $('org-current').hidden=true;
-     institutionSelect.onchange=()=>{
-      if(switchingInstitution)return;
-      try{localStorage.setItem(preferenceKey,institutionSelect.value)}catch{}
-      void chooseInstitution(institutionSelect.value);
-     };
-    }else{
-     $('org-current').hidden=false;
-     $('org-current').textContent=authorizedInstitutions[0].name;
-    }
-    await chooseInstitution(selected);
-   }else{
-    state.selectedInstitutionId=null;
+   if(institutions.length===1){
     $('org-current').hidden=false;
-    $('org-current').textContent=data.institution_status==='unlinked'
-     ?'Nenhuma instituição ativa vinculada no Portal AnnA One'
-     :'Consulta institucional indisponível · acesso ao espaço Nexus existente';
-    clearScopeNotice();
+    $('org-current').textContent=institutions[0].name;
+    return;
    }
+   if(institutions.length>1){
+    const preferenceKey='anna-nexus-institution-'+state.subject;
+    let preferred='';
+    try{preferred=localStorage.getItem(preferenceKey)||''}catch{}
+    const selected=institutions.some(item=>item.id===preferred)?preferred:institutions[0].id;
+    institutionSelect.replaceChildren(...institutions.map(item=>{
+     const option=document.createElement('option');option.value=item.id;option.textContent=item.name;return option;
+    }));
+    institutionSelect.value=selected;
+    institutionSelect.hidden=false;
+    $('institution-select-label').hidden=false;
+    $('institution-selection-note').hidden=false;
+    $('org-current').hidden=true;
+    institutionSelect.onchange=()=>{
+     // A escolha não troca permissões ou o banco: a organização Nexus é independente.
+     try{localStorage.setItem(preferenceKey,institutionSelect.value)}catch{}
+    };
+    return;
+   }
+   $('org-current').hidden=false;
+   $('org-current').textContent=data.institution_status==='unlinked'
+    ?'Nenhuma empresa vinculada ao seu cadastro no Portal AnnA One'
+    :'Cadastro da empresa temporariamente indisponível';
   }).catch(()=>{
    $('org-current').hidden=false;
-   $('org-current').textContent='Consulta institucional indisponível · acesso ao espaço Nexus existente';
-   clearScopeNotice();
+   $('org-current').textContent='Cadastro da empresa temporariamente indisponível';
   });
   const linkedCard=state.pendingCard||/^#card=([0-9a-f-]{36})$/i.exec(location.hash)?.[1];
   if(linkedCard){

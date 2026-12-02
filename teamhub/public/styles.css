@@ -1234,3 +1234,9 @@ body[data-nexus-role="manager"] .bottom{grid-template-columns:repeat(5,minmax(0,
 #app:is(.institution-scope-pending,.institution-no-workspace) #welcome-banner,
 #app:is(.institution-scope-pending,.institution-no-workspace) #nexus-sidebar{display:none!important}
 #app:is(.institution-scope-pending,.institution-no-workspace) .main #institution-workspace-notice{display:block}
+
+/* Nexus v0.1.65 — estado vazio da produção alinhado ao título */
+.production-heading-line{display:flex;align-items:baseline;column-gap:16px;row-gap:5px;flex-wrap:wrap}
+.production-heading-line h2{flex:0 0 auto}
+.production-heading-line #production-empty-note{font-size:12px;line-height:1.45;max-width:580px}
+.production-heading-line #production-empty-note[hidden]{display:none!important}

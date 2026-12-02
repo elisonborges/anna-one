@@ -1,17 +1,23 @@
-# 119 — direitos comerciais e autorização Master (entrega parcial)
+# 119–120 — entrega integrada Business / Master / Display (candidata)
 
-## Entrega
-- GET /v1/commercial-entitlements: consulta institucional, Master canônico, evidência de pedido/checkout, quantidade e snapshot.
-- GET /v1/commercial-entitlements?candidates=1&seller=UUID: candidatos institucionais vinculados à empresa.
-- POST /v1/commercial-entitlements: proprietário confirma contrato, item, instituição e módulo. Registro serializável com reuso de license_rights e license_allocations; origem comercial determinística e evento Connect commercial-entitlement.review.v1. Não sobrescreve direitos manuais nem restaura alocações liberadas. Somente ofertas e itens com escopo institution, quantidade 1 por alocação.
-- Interface Ofertas: seleção de candidato e confirmação explícita, sem conceder permissões.
-- 078: restringe conciliação InfinitePay ao recebível do contrato do pedido, revisão e pagador corretos, recusando ambiguidade. Recebíveis de revisões anteriores exigem conferência. Não conclui contabilização de taxas ou liquidação.
-- 079: função invoker para registro atômico com RLS e evento de revisão. Não escreve no Master.
+## Implementação
+- PR 257: correção de conciliação por contrato (078), registro idempotente e outbox (079), fontes manuais/comerciais independentes e decisão Master (080), escopo explícito por tela/canal/instituição e capacidade por dispositivo (081), evento transacional de decisão Master (082).
+- Business: registro institucional e de tela, confirmação e justificativa da decisão, GET /v1/connect/display/v1?seller=UUID&institution=UUID (proprietário; catálogo, pedidos, direitos e eventos, sem dados de pagamento). As APIs reusam o cadastro, contratos e o Connect; nenhuma autorização individual implícita.
+- PR 258: branch de publicação do Master feature/auditoria-integracao-v090, preservando Agenda e cron. HTTP e cron mantidos em http-handler.js; WorkerEntrypoint expõe displayScreenEntitlementV1 exclusivamente por service binding.
+- PR anna-display#2: autenticação da tela pelo banco Display antes de consultar ANNA_CENTRAL; pull/heartbeat/ack reavaliam o escopo. O Player gerenciado não mantém reprodução após recusa ou expiração da autorização de até 60s. LAN, independente e público permanecem fora desse fluxo. Isso exige conectividade periódica para telas gerenciadas.
+- Piloto comercial AnnA Display: ofertas institution/institution ou screen/device. Instituição e unidade são o cadastro Master existente; a tela é o UUID exato do canal/tela. Não deduzir acesso a filiais, telas alheias ou usuários. A API usa UUIDs informados pelo operador; o vínculo real é checado pelo Display no servidor. Não trata escopos de outros módulos como autorizados.
 
-## Validação
-Na branch isolada test-anna-business-v09-57-58: migrações 078 e 079 aceitas; EXPLAIN das duas consultas sob anna_business_runtime; operação de usuário fictício sem vínculo retornou zero linhas. Testes de rota, falha fechada, escopo e registro atômico foram adicionados ao npm test. Homologação positiva com fixtures, concorrência real e CI final ainda não comprovadas.
+## Evidências
+- Migrações 078–082 aplicadas somente no banco isolado test-anna-business-v09-57-58. Fixture SQL 119 e 120 com registros fictícios e rollback interno: aprovação, repetição, vigência, suspensão, pagamento ausente, revogação preservando acesso manual e isolamento da tela/canal/instituição. SQL de exportação planejado sob anna_business_runtime. Teste positivo completo como runtime não foi executável via SET ROLE (42501); não confundir com teste de autorização sem vínculo.
+- Eventos Master inseridos no outbox existente; revisão reconciliada após decisão. Não declarar entrega externa automática.
+- As PRs e os workflows são fontes de estado; verificar CI do head definitivo antes de liberar.
 
-## Bloqueios antes do merge/deploy
-O Master atual armazena uma única flag de habilitação por instituição/módulo (PUT /v1/admin/institutions/{id}/modules). Não distingue concessões manuais, comerciais ou múltiplas licenças. É necessária uma integração Master que preserve origens independentes, aceite/rejeite operações de maneira auditável, recalcule direitos e revogue seletivamente sem tocar em outras fontes. O evento de revisão não equivale à transmissão ou concessão. Não chamar PUT diretamente para automatizar revogação. Expiração, suspensão, estorno, aditivos e escopos empresa/unidade/tela/dispositivo ainda precisam de implementação/homologação. 120 Connect/Display ainda não concluído. Não ativar pagamentos reais sem homologação do provedor e conciliação bruto/taxa/líquido.
+## Ordem de publicação (autorização de 119–120)
+1. Confirmar backup/restauração e baseline de produção 077. Aplicar 078–082 em transação, não reaplicar anteriores. Testar permissões manuais, schema e identidade.
+2. Após CI Master aprovado, mesclar PR 258 em feature/auditoria-integracao-v090. O workflow existente deploy-worker-auditoria.yml utiliza essa branch (não substituir pela main antiga). Disparar manualmente e verificar rotas e binding.
+3. Mesclar PR 257 e executar deploy-worker-business.yml na main com publish=true. Confirmar job deploy e health; CI sozinho não publica.
+4. Verificar binding ANNA_CENTRAL do Display para o Worker anna-one-auditoria em produção, inclusive chamada RPC v1 (a saúde HTTP não prova RPC). Só então mesclar PR Display #2, confirmar deploy Pages, testar tela autorizada/revogada fictícia e preservação de LAN/público.
+5. Se falhar, não publicar etapa dependente; preservar versões atuais e corrigir. Não ativar pagamento real ou usar cadastro real para teste.
 
-Produção intacta. PR 257 deve permanecer draft até concluir os critérios do plano diretor e verificar CI. Não reaplicar 071–077. Não publicar a entrega parcial como 119/120 concluídos.
+## Limites e bloqueios
+Ainda não homologado em produção. O conector GitHub disponível não oferece workflow_dispatch; não alterar a política de publicação para contornar a etapa. O acesso Cloudflare/binding não foi confirmado. Estorno/chargeback do provedor, conciliação de taxas e aditivos/regras para demais módulos requerem validação/implementação especializada. A integração 120 ainda exige homologação funcional entre Workers/Pages, teste de escopo dos comandos administrativos e revisão de concorrência e custos. Não declarar o plano diretor inteiro concluído. Não houve contratação paga.

@@ -1320,3 +1320,30 @@ body[data-nexus-role="manager"] .bottom{grid-template-columns:repeat(5,minmax(0,
  #notifications .notification-pref-options{grid-template-columns:minmax(0,1fr)}
  #notifications>.panel{padding:12px}
 }
+
+/* Minhas tarefas — dois painéis compactos e responsivos */
+#mytasks{
+ grid-template-columns:repeat(2,minmax(0,1fr));
+ align-items:start;
+ gap:12px;
+}
+#mytasks>.panel{
+ min-width:0;
+ padding:14px;
+}
+#mytasks>.panel .section-head{
+ align-items:center;
+ gap:10px;
+ margin-bottom:8px;
+}
+#mytasks>.panel h2{margin:0;font-size:17px}
+#mytasks>.panel>p.muted{margin:6px 0 10px;line-height:1.45}
+#mytasks>.panel .data-container{min-width:0;overflow-x:auto}
+#mytasks .toggle-archived{white-space:nowrap}
+@media(max-width:1100px){
+ #mytasks{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:680px){
+ #mytasks>.panel{padding:12px}
+ #mytasks .section-head{flex-wrap:wrap}
+}

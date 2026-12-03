@@ -29,6 +29,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await db.query(await readFile(new URL("../migrations/organization-membership-profiles.sql",import.meta.url),"utf8"));
  await db.query("CREATE SCHEMA business; CREATE TABLE business.test_commercial_rights(institution_id uuid,module_id uuid,enabled boolean,PRIMARY KEY(institution_id,module_id)); CREATE VIEW business.master_effective_institution_modules AS SELECT institution_id,module_id,bool_or(enabled) AS enabled FROM (SELECT institution_id,module_id,enabled FROM public.institution_modules UNION ALL SELECT institution_id,module_id,enabled FROM business.test_commercial_rights) rights GROUP BY institution_id,module_id");
  await db.query(await readFile(new URL("../migrations/organization-permission-batches.sql",import.meta.url),"utf8"));
+ await db.query(await readFile(new URL("../migrations/organization-membership-lifecycle.sql",import.meta.url),"utf8"));
  const [a,b,teacher,other,manager,printer,foreign,revoked,module,assignment]=Array.from({length:10},()=>randomUUID());
  const q=(sql,...p)=>db.query(sql,p);
  await q("INSERT INTO institutions(id,name,slug) VALUES ($1,'Escola fictícia A','e2e-a'),($2,'Escola fictícia B','e2e-b')",a,b);
@@ -218,6 +219,54 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await call(personA,"","GET",null,403,unit);
  assert.equal((await q("SELECT count(*)::int AS n FROM organization_permission_batches WHERE institution_id=$1",unit)).rows[0].n,2);
  assert.equal((await q("SELECT enabled FROM user_module_permissions WHERE institution_id=$1 AND user_id=$2 AND module_id=$3",a,teacher,module)).rows[0].enabled,true);
+ }
+
+ {
+ // P6: independent lifecycle fixture, with a second institution and active teaching assignment.
+ const [la,lb,ladmin,lteacher,lmanager,lassignment]=Array.from({length:6},()=>randomUUID());
+ await q("INSERT INTO institutions(id,name,slug) VALUES($1,'Escola P6 A','p6-a'),($2,'Escola P6 B','p6-b')",la,lb);
+ for(const inst of [la,lb])await q("INSERT INTO institution_modules(institution_id,module_id) VALUES($1,$2)",inst,module);
+ for(const [id,role,inst] of [[ladmin,"institution_admin",la],[lteacher,"teacher",la],[lteacher,"teacher",lb],[lmanager,"manager",la]]){
+  await q("INSERT INTO app_users(id,email,display_name) VALUES($1,$2,$3) ON CONFLICT(id) DO NOTHING",id,id+"@example.invalid",role);
+  await q("INSERT INTO memberships(institution_id,user_id,role) VALUES($1,$2,$3)",inst,id,role);
+  if(role!=="institution_admin")await q("INSERT INTO user_module_permissions(institution_id,user_id,module_id,enabled) VALUES($1,$2,$3,true)",inst,id,module);
+ }
+ await q("INSERT INTO agenda_teaching_assignments(id,institution_id,teacher_user_id,academic_year,grade,classroom,subject) VALUES($1,$2,$3,2027,'5º','A','Ciências')",lassignment,la,lteacher);
+ const p={action:"lifecycle_preview",user_ids:[lteacher,lmanager],operation:"suspend"};
+ await org(adminA,la,p,403);await org(lteacher,la,p,403);
+ await org(ladmin,la,{...p,user_ids:[lteacher,foreign]},403);
+ await org(ladmin,la,{...p,user_ids:[ladmin]},403);
+ await org(ladmin,la,{...p,user_ids:[lteacher,lteacher]},400);
+ const preview=await org(ladmin,la,p);
+ assert.equal(preview.requested,2);assert.equal(preview.revoked_permissions,2);assert.equal(preview.snapshot.find(x=>x.user_id===lteacher).assignments,1);
+ const apply={...p,action:"lifecycle_apply",snapshot:preview.snapshot,confirmed:true,reason:"Suspensão autorizada"};
+ await org(ladmin,la,{...apply,confirmed:false},400);
+ await q("UPDATE user_module_permissions SET updated_at=now()+interval '1 second' WHERE institution_id=$1 AND user_id=$2",la,lteacher);
+ await org(ladmin,la,apply,409);
+ assert.equal((await q("SELECT count(*)::int AS n FROM memberships WHERE institution_id=$1 AND active",la)).rows[0].n,3);
+ const fresh=await org(ladmin,la,p);
+ const saved=await org(ladmin,la,{...apply,snapshot:fresh.snapshot});assert.equal(saved.changed,2);assert.equal(saved.revoked_permissions,2);
+ await call(lteacher,"","GET",null,403,la);await call(lteacher,"","GET",null,200,lb);
+ assert.equal((await q("SELECT count(*)::int AS n FROM app_users WHERE id=$1",lteacher)).rows[0].n,1);
+ assert.equal((await q("SELECT active FROM agenda_teaching_assignments WHERE id=$1",lassignment)).rows[0].active,true);
+ assert.equal((await org(ladmin,la)).people.find(x=>x.id===lteacher).lifecycle_state,"suspended");
+ await assert.rejects(q("UPDATE memberships SET active=true WHERE institution_id=$1 AND user_id=$2",la,lteacher),{code:"P7511"});
+ await assert.rejects(q("UPDATE user_module_permissions SET enabled=true WHERE institution_id=$1 AND user_id=$2",la,lteacher),{code:"P7511"});
+ const change=async(operation,users,expected=200)=>{const body={action:"lifecycle_preview",user_ids:users,operation},d=await org(ladmin,la,body,expected);if(expected!==200)return d;return org(ladmin,la,{...body,action:"lifecycle_apply",snapshot:d.snapshot,confirmed:true,reason:"Operação autorizada"})};
+ await change("reactivate",[lteacher]);
+ assert.equal((await org(ladmin,la)).people.find(x=>x.id===lteacher).lifecycle_state,"active");
+ await call(lteacher,"","GET",null,403,la);
+ await call(lteacher,"","GET",null,200,lb);
+ await change("terminate",[lteacher,lmanager]);
+ assert.equal((await org(ladmin,la)).people.find(x=>x.id===lteacher).lifecycle_state,"terminated");
+ await change("reactivate",[lteacher],409);
+ await change("reintegrate",[lteacher]);
+ await call(lteacher,"","GET",null,403,la);
+ const pp={action:"permissions_preview",user_ids:[lteacher],module_ids:[module],enabled:true},pv=await org(ladmin,la,pp);
+ await org(ladmin,la,{...pp,action:"permissions_apply",snapshot:pv.snapshot,confirmed:true,reason:"Nova concessão"});
+ await call(lteacher,"","GET",null,200,la);
+ assert.equal((await q("SELECT count(*)::int AS n FROM organization_lifecycle_batches WHERE institution_id=$1",la)).rows[0].n,4);
+ const audit=(await q("SELECT * FROM organization_lifecycle_batches WHERE id=$1",saved.batch_id)).rows[0];assert.equal(audit.actor_id,ladmin);assert.equal(audit.changes.length,2);
  }
  const text={classContent:"Experimento fictício",classActivity:"Atividade",homeActivity:"Revisão"};
  await call(revoked,"/daily-entries","GET",null,403);

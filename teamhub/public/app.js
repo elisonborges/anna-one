@@ -957,6 +957,7 @@ async function taskAction(task,action){
 let notificationInbox=[];
 function classifyNotification(n){
  const event=String(n.event_type||'');
+ if(event.startsWith('production.blocker'))return 'blockers';
  if(event.includes('mention'))return 'mentions';
  if(event.includes('overdue')||event.includes('due_soon'))return 'deadlines';
  if(event.includes('review')||event.includes('approval')||event.includes('completion')||event.includes('reopen'))return 'approvals';
@@ -2627,16 +2628,45 @@ async function loadProduction(){
  if(!data.entries.length)history.textContent='Nenhuma produção registrada.';
  const blockersHost=$('production-blockers-history');blockersHost.replaceChildren();
  const blockerReasons={material:'Falta de material',energy:'Falta de energia',machine:'Problema na máquina',other:'Outro problema'};
- for(const blocker of data.blockers||[]){
-  const item=document.createElement('div');item.className='production-history-row';
+ const blockers=data.blockers||[];
+ const pendingBlockers=blockers.filter(b=>!b.resolved_at);
+ const blockerAlert=$('production-blocker-alert');
+ blockerAlert.hidden=!data.manager||pendingBlockers.length===0;
+ blockerAlert.textContent=pendingBlockers.length?'Impedimentos aguardando providência: '+pendingBlockers.length+'. Consulte o Histórico para acompanhar e resolver.':'';
+ for(const blocker of blockers){
+  const item=document.createElement('div');item.className='production-history-row production-blocker-record';
   const info=document.createElement('div');
   const title=document.createElement('strong');
-  title.textContent=(blockerReasons[blocker.reason]||'Impedimento')+' · '+String(blocker.operational_date).slice(0,10);
+  title.textContent=(blockerReasons[blocker.reason]||'Impedimento')+' · '+String(blocker.operational_date).slice(0,10)+
+   (blocker.resolved_at?' · Resolvido':' · Aguardando providência');
   const details=document.createElement('small');
   details.textContent=(data.manager?(blocker.author_name+' · '):'')+(blocker.description||'Sem observações adicionais.');
-  info.append(title,details);item.append(info);blockersHost.append(item);
+  info.append(title,details);
+  if(blocker.resolved_at){
+   const solution=document.createElement('small');
+   solution.textContent='Providência registrada: '+(blocker.resolution_note||'Concluído')+
+    ' · '+new Date(blocker.resolved_at).toLocaleString('pt-BR');
+   info.append(solution);
+  }else if(data.manager){
+   const button=document.createElement('button');
+   button.type='button';button.className='secondary';button.textContent='Registrar providência / Resolver';
+   button.addEventListener('click',async()=>{
+    const note=prompt('Qual providência foi tomada para continuar a produção?');
+    if(note===null)return;
+    if(note.trim().length<3||note.trim().length>500){message('Descreva a providência em 3 a 500 caracteres.',true);return;}
+    button.disabled=true;
+    try{
+     await api('/api/production/'+data.card.id+'/blockers/'+blocker.id+'/resolve'+qs(),
+      {method:'POST',body:JSON.stringify({note:note.trim()})});
+     message('Impedimento resolvido e providência registrada no histórico.');
+     await loadProduction();
+    }catch(err){message(err.message,true);button.disabled=false;}
+   });
+   item.append(button);
+  }
+  item.prepend(info);blockersHost.append(item);
  }
- if(!data.blockers?.length)blockersHost.textContent='Nenhum impedimento registrado.';
+ if(!blockers.length)blockersHost.textContent='Nenhum impedimento registrado.';
  $('production-inspector-panel').dataset.productionHidden=String(!((data.manager||data.permission==='inspector')&&cfg.quality_enabled&&cfg.quality_actor==='inspector'));
  const inspection=$('production-inspector-list');inspection.replaceChildren();
  for(const e of data.entries.filter(e=>e.status==='awaiting_quality')){
@@ -2727,7 +2757,7 @@ $('production-blocker-form').addEventListener('submit',async e=>{
   });
   form.reset();form.hidden=true;
   $('production-blocker-toggle').setAttribute('aria-expanded','false');
-  $('production-blocker-feedback').textContent='Impedimento registrado. O gestor poderá consultá-lo no Histórico.';
+  $('production-blocker-feedback').textContent='Impedimento registrado. O gestor responsável será avisado nas Notificações.';
   await loadProduction();
  }catch(err){
   $('production-blocker-feedback').textContent=err.message||'Não foi possível registrar o impedimento.';

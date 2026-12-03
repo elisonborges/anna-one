@@ -38,4 +38,5 @@ jobs:
             python3 -m pip install cryptography
             pg_dump --version
             python3 ../tools/anna-storage/test-backup.py
+            python3 ../tools/anna-storage/test-objects-archive.py
           fi

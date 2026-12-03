@@ -122,12 +122,80 @@ document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active'
  $('title').textContent=view==='overview'?(state.role==='member'?'Meu painel':'Visão geral'):view==='projects'?'Projetos e Produções':view==='board'?state.project?.name||'Quadro':view==='team'?'Equipe':view==='approvals'?'Solicitações e Aprovações':view==='reports'?'Relatórios':view==='notifications'?'Notificações':view==='calendar'?'Calendário':'Minhas tarefas';
  $('subtitle').textContent=view==='overview'?'Acompanhe os projetos e as atividades da sua equipe.':view==='projects'?'Organize projetos, equipes, metas e produção.':view==='board'?'Acompanhe o trabalho por etapas.':view==='team'?'Pessoas autorizadas da organização.':view==='approvals'?'Acompanhe solicitações e registre decisões autorizadas.':view==='reports'?'Histórico e tempo dedicado a pendências.':view==='notifications'?'Atribuições e avisos importantes.':view==='calendar'?'Prazos e entregas por mês.':'Atividades sob sua responsabilidade.';
 };
+// Sessão do Portal AnnA One: renovar antes que o token JWT expire.
+// A validade e a renovação são controladas pelo provedor central; o Nexus
+// apenas reutiliza o token renovado, sem guardar senhas ou emitir JWT próprio.
+let sessionRefreshPromise=null;
+function jwtExpiresSoon(token,marginSeconds=180){
+ try{
+  const payload=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+  return !Number.isFinite(payload.exp)||payload.exp*1000-Date.now()<=marginSeconds*1000;
+ }catch{return true}
+}
+async function refreshNexusSession(force=false){
+ if(!state.auth||!state.jwt)return false;
+ if(!force&&!jwtExpiresSoon(state.jwt))return true;
+ if(sessionRefreshPromise)return sessionRefreshPromise;
+ sessionRefreshPromise=(async()=>{
+  try{
+   const result=await state.auth.getSession();
+   const session=result?.data?.session;
+   const user=result?.data?.user||session?.user;
+   if(user?.id&&String(user.id)!==state.subject)return false;
+   let token=session?.access_token;
+   if(typeof token!=='string'||token.split('.').length!==3){
+    const response=await fetch(AUTH+'/token',{credentials:'include',cache:'no-store'});
+    if(response.ok){
+     const data=await response.json();
+     token=typeof data==='string'?data:data?.token||data?.data?.token||data?.access_token;
+    }
+   }
+   if(typeof token!=='string'||token.split('.').length!==3||jwtExpiresSoon(token,0))return false;
+   state.jwt=token;
+   return true;
+  }catch(error){
+   console.warn('Renovação da sessão do Nexus indisponível:',error?.name||'erro');
+   return false;
+  }
+ })();
+ try{return await sessionRefreshPromise}finally{sessionRefreshPromise=null}
+}
+function requireNexusLogin(){
+ state.jwt=null;
+ $('app').hidden=true;
+ $('signin').hidden=false;
+ message('Sua sessão terminou e não pôde ser renovada. Entre novamente com sua conta AnnA One para continuar.',true);
+}
 async function api(route,options={}){
- const res=await fetch(route,{...options,headers:{'Content-Type':'application/json','Authorization':'Bearer '+state.jwt,...(options.headers||{})},cache:'no-store'});
+ // Renovar somente se necessário; uma renovação simultânea serve a todas as requisições.
+ if(state.jwt)await refreshNexusSession();
+ const request=()=>fetch(route,{...options,headers:{'Content-Type':'application/json','Authorization':'Bearer '+state.jwt,...(options.headers||{})},cache:'no-store'});
+ let tokenUsed=state.jwt;
+ let res=await request();
+ if(res.status===401&&state.auth){
+  // Token antigo? Uma única tentativa de renovação antes de solicitar novo login.
+  const refreshed=state.jwt!==tokenUsed&&!jwtExpiresSoon(state.jwt,0)
+   ||await refreshNexusSession(true);
+  if(refreshed&&state.jwt&&state.jwt!==tokenUsed){
+   tokenUsed=state.jwt;
+   res=await request();
+  }
+ }
  let data;try{data=await res.json()}catch{throw Error('Resposta inválida do servidor');}
- if(!res.ok){if(res.status===401){state.jwt=null;$('app').hidden=true;$('signin').hidden=false;message('Sessão expirada. Entre novamente com sua conta AnnA One para continuar.',true);}throw Error(data.error||'Falha na operação');}
+ if(!res.ok){
+  if(res.status===401)requireNexusLogin();
+  throw Error(data.error||'Falha na operação');
+ }
  return data;
 }
+// Manter a sessão ativa durante o expediente sem gerar tráfego desnecessário.
+setInterval(()=>{
+ if(state.jwt&&!document.hidden&&jwtExpiresSoon(state.jwt,300))
+  refreshNexusSession().catch(()=>{});
+},60000);
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden&&state.jwt)refreshNexusSession().catch(()=>{});
+});
 const qs=()=>'?org='+encodeURIComponent(state.org);
 const treatmentLabels={pending:'Pendente',analysis:'Em análise',executing:'Em execução',waiting:'Aguardando retorno',blocked:'Bloqueada',resolved:'Resolvida'};
 

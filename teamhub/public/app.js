@@ -143,7 +143,7 @@ async function refreshNexusSession(force=false){
    const user=result?.data?.user||session?.user;
    if(user?.id&&String(user.id)!==state.subject)return false;
    let token=session?.access_token;
-   if(typeof token!=='string'||token.split('.').length!==3){
+   if(typeof token!=='string'||token.split('.').length!==3||jwtExpiresSoon(token,0)){
     const response=await fetch(AUTH+'/token',{credentials:'include',cache:'no-store'});
     if(response.ok){
      const data=await response.json();

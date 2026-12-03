@@ -2319,22 +2319,27 @@ let productionData=null;
 let productionTab='operation';
 function setProductionTab(tab){
  const manager=!!productionData?.manager;
- if(tab!=='operation'&&!manager)tab='operation';
+ if(!['operation','team','indicators','history'].includes(tab))tab='operation';
+ if(!manager&&(tab==='team'||tab==='indicators'))tab='operation';
  productionTab=tab;
- for(const [id,value] of [['production-tab-operation','operation'],['production-tab-team','team'],['production-tab-indicators','indicators']]){
-  const el=$(id);el.hidden=value!=='operation'&&!manager;el.setAttribute('aria-selected',String(value===tab));
+ for(const [id,value] of [['production-tab-operation','operation'],['production-tab-team','team'],
+  ['production-tab-indicators','indicators'],['production-tab-history','history']]){
+  const el=$(id);
+  el.hidden=(value==='team'||value==='indicators')&&!manager;
+  el.setAttribute('aria-selected',String(value===tab));
   el.classList.toggle('active',value===tab);
  }
- const operationIds=['production-stats','production-progress','production-meta','production-entry-form',
+ const operationIds=['production-goals','production-entry-form',
   'production-inspector-panel','production-approvals-panel'];
  for(const id of operationIds)$(id).hidden=tab!=='operation'||($(id).dataset.productionHidden==='true');
- const history=$('production-history').parentElement;history.hidden=tab!=='operation';
+ $('production-history-panel').hidden=tab!=='history';
  $('production-manager-panel').hidden=tab!=='team'||!manager;
  $('production-card-indicators').hidden=tab!=='indicators'||!manager;
  $('production-report-panel').hidden=tab!=='indicators'||!manager;
  $('production-audit-panel').hidden=tab!=='indicators'||!manager;
 }
-for(const [tab,id] of [['operation','production-tab-operation'],['team','production-tab-team'],['indicators','production-tab-indicators']]){
+for(const [tab,id] of [['operation','production-tab-operation'],['team','production-tab-team'],
+ ['indicators','production-tab-indicators'],['history','production-tab-history']]){
  $(id).addEventListener('click',()=>setProductionTab(tab));
 }
 

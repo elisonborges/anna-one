@@ -759,6 +759,99 @@ async function loadTeamWorkload(){
 }
 $('team-workload-search').addEventListener('input',renderTeamWorkload);
 $('team-workload-refresh').addEventListener('click',()=>loadTeamWorkload());
+// Gestão operacional de colaboradores: vínculos por card, nunca contas globais.
+let selectedTeamCard=null;
+async function refreshManagedProjectChoices(){
+ const select=$('team-managed-project'),old=select.value;
+ const cards=(state.projects||[]).filter(p=>
+  ['admin','manager'].includes(state.role)&&
+  (state.role==='admin'||p.manager_subject===state.subject));
+ select.replaceChildren();
+ const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Selecione um projeto ou produção';select.append(placeholder);
+ for(const p of cards){const option=document.createElement('option');option.value=p.id;option.textContent=p.name+(p.card_type==='production'?' · Produção':' · Projeto');select.append(option);}
+ select.value=cards.some(p=>p.id===old)?old:'';
+ await loadManagedProject();
+}
+async function loadManagedProject(){
+ const id=$('team-managed-project').value,host=$('team-managed-members');
+ selectedTeamCard=null;host.replaceChildren();
+ $('team-managed-add-form').hidden=!id;
+ $('team-managed-open').disabled=!id;
+ $('team-managed-feedback').textContent='';
+ $('team-managed-role-wrap').hidden=true;
+ if(!id){host.textContent='Selecione um card para gerenciar sua equipe.';return;}
+ try{
+  const data=await api('/api/team/project-members?project_id='+encodeURIComponent(id)+ '&'+qs().replace(/^\?/,''));
+  selectedTeamCard=data.card;
+  $('team-managed-role-wrap').hidden=data.card.card_type!=='production';
+  const rows=(data.members||[]).map(m=>{
+   const actions=document.createElement('div');actions.className='member-actions';
+   const role=m.production_role;
+   if(data.card.card_type==='production'){
+    const select=document.createElement('select');select.setAttribute('aria-label','Função de '+(m.display_name||m.email||'Colaborador'));
+    for(const [key,label] of [['operator','Operador'],['inspector','Conferente'],['viewer','Acompanhamento']]){
+     const option=document.createElement('option');option.value=key;option.textContent=label;select.append(option);
+    }
+    select.value=role||'operator';
+    select.addEventListener('change',async()=>{
+     select.disabled=true;
+     try{
+      await api('/api/team/project-members'+qs(),{method:'PATCH',body:JSON.stringify({project_id:id,subject:m.auth_subject,production_role:select.value})});
+      message('Função atualizada somente nesta produção.');
+     }catch(error){select.value=role||'operator';message(error.message,true)}
+     finally{select.disabled=false}
+    });
+    actions.append(select);
+   }
+   const remove=makeAction('Remover do card',async()=>{
+    if(m.auth_subject===state.subject)return;
+    if(!confirm('Remover '+(m.display_name||m.email||'colaborador')+' deste card? O histórico e o acesso geral serão preservados.'))return;
+    remove.disabled=true;
+    try{
+     if(data.card.card_type==='production')await api('/api/production/'+id+'/remove'+qs(),{method:'POST',body:JSON.stringify({subject:m.auth_subject})});
+     else await api('/api/team/project-members'+qs(),{method:'DELETE',body:JSON.stringify({project_id:id,subject:m.auth_subject})});
+     message('Vínculo com o card removido. Histórico preservado.');
+     await loadManagedProject();await loadTeamWorkload();
+    }catch(error){message(error.message,true);remove.disabled=false}
+   });
+   if(m.auth_subject===state.subject)remove.disabled=true;
+   actions.append(remove);
+   return [m.display_name||m.email||'Integrante',m.email||'—',data.card.card_type==='production'?({operator:'Operador',inspector:'Conferente',viewer:'Acompanhamento'}[role]||role):'Participante',actions];
+  });
+  renderTable('team-managed-members',['Colaborador','E-mail','Função no card','Ações'],rows);
+ }catch(error){host.textContent='Não foi possível consultar o card: '+error.message;}
+}
+$('team-managed-project').addEventListener('change',loadManagedProject);
+$('team-managed-open').addEventListener('click',async()=>{
+ const p=state.projects.find(x=>x.id===$('team-managed-project').value);
+ if(p){try{await openProject(p)}catch(error){message(error.message,true)}}
+});
+$('team-managed-add-form').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const id=$('team-managed-project').value,card=selectedTeamCard;
+ if(!card||!id)return;
+ const button=event.currentTarget.querySelector('[type="submit"]');
+ const email=$('team-managed-email').value.trim().toLowerCase();
+ button.disabled=true;
+ try{
+  if(card.card_type==='production'){
+   const payload={email,production_role:$('team-managed-role').value};
+   const result=await api('/api/production/'+id+'/assign'+qs(),{method:'POST',body:JSON.stringify(payload)});
+   $('team-managed-feedback').textContent=result.assignment==='existing'
+    ?'Colaborador adicionado à produção.':'Convite do card criado. Abra o card para compartilhar o link, se necessário.';
+  }else{
+   await api('/api/team/project-members'+qs(),{method:'POST',body:JSON.stringify({project_id:id,email})});
+   $('team-managed-feedback').textContent='Colaborador adicionado ao projeto e avisado.';
+  }
+  $('team-managed-email').value='';
+  await loadManagedProject();await loadTeamWorkload();
+  message('Atribuição atualizada neste card.');
+ }catch(error){
+  $('team-managed-feedback').textContent=error.message+
+   (error.message.includes('não cadastrado')?' Para convidar um novo colaborador, abra o card e utilize Equipe.':'');
+  message(error.message,true);
+ }finally{button.disabled=false}
+});
 function showInvitationDelivery(data,email,role){
  $('invite-link').value=data.invite_url;
  $('invite-result').hidden=false;
@@ -2406,6 +2499,8 @@ document.querySelectorAll('[data-view]').forEach(x=>x.addEventListener('click',a
    $('team-admin-panel').hidden=state.role!=='admin';
    await Promise.all([loadMembers(),loadInvitations()]);
    await loadTeamWorkload();
+   await refreshManagedProjectChoices();
+   $('team-project-management').hidden=false;
   }
   if(view==='reports')await Promise.all([loadReports(),loadAutomationMonitor()]);
   if(view==='notifications')await Promise.all([loadNotifications(),loadNotificationPreferences()]);

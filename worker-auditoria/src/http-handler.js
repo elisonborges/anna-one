@@ -2,6 +2,7 @@ import { runAgendaDistribution } from "./agenda-distribution-job.js";
 import { runAgendaNotifications } from "./agenda-notification-job.js";
 import {handleAgendaPeople} from "./agenda-people.js";
 import {handleOrganizationUsers} from "./organization-users.js";
+import {handleOrganizationInvites} from "./organization-invites.js";
 import { neon } from "@neondatabase/serverless";
 import { verifyBearer } from "./auth.js";
 import { handleStudyGuides } from "./study-guides.js";
@@ -100,6 +101,7 @@ export default {
     }
     if (url.pathname === "/v1/agenda/people") return handleAgendaPeople(request,env,cors,url);
     if (url.pathname === "/v1/admin/organization-users") return handleOrganizationUsers(request,env,cors,url);
+    if (["/v1/admin/organization-invitations","/v1/organization-invitation"].includes(url.pathname)) return handleOrganizationInvites(request,env,cors,url);
     if (url.pathname.startsWith("/v1/agenda/study-guides")) return handleStudyGuides(request, env, cors, url);
     // AnnA Agenda: autorização central somente leitura. Não concede acesso ao banco da Agenda.
     if (url.pathname === "/v1/agenda/access" && request.method === "GET") {

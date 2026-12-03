@@ -1,0 +1,22 @@
+# Central de Gestão de Usuários — P9 homologação integrada e plano de implantação
+
+## Entrega candidata
+Backend: feature/gestao-usuarios-p9, base feature/auditoria-integracao-v090. Portal: feature/gestao-usuarios-portal-p9, base main. Agenda: elisonborges/anna-agenda feature/atribuicoes-docentes-massa-p7, base main. Consolidar por PR cumulativo para cada base, não mesclar o backend inteiro em main. PRs incrementais anteriores ficam como histórico.
+O deploy do Worker atual fixa ref bda265537b526e8c4786364b6abe1e8cbdf6c8c9; a base do candidato inclui mais dois commits de http-handler.js. Conferir divergências novamente na autorização, usar SHA final aprovado e preservar o deploy atual até o momento indicado. Nenhum workflow de deploy foi alterado na P9.
+
+## Homologação
+- Regressão PostgreSQL 16 descartável com JWT assinado, Neon Auth e direitos comerciais representados por fixtures; percurso de uma mesma pessoa por cadastro, convite, aceite, perfil, permissões, atribuições, suspensão/reativação/desligamento e auditoria; acesso Agenda testado e vínculo de outra organização preservado.
+- Chromium com serviços simulados: regressões P0–P8, acesso menu Master/administrador multi-instituição e professor, importação XLSX/CSV da Agenda, responsividade.
+- Ajustes P9: menu considera todos os vínculos administrativos retornados; login Neon oficial e variantes de token; detalhe de auditoria revalida organização ativa; atalho de importação docente condicionado ao catálogo Agenda.
+- Pré-verificação somente leitura em Neon: neon_auth."user".id uuid, emailVerified boolean, visão business.master_effective_institution_modules, tabelas assignments/permissions, PK memberships e função agenda_diary_year_lock presentes; neondb_owner consultou Auth e visão comercial. Não foram encontradas as tabelas/visão novas P0–P8. A conexão real do Worker e seus privilégios ainda exigem confirmação na implantação; não inferir a partir do owner.
+
+## Sequência de publicação (somente com autorização explícita)
+1. Confirmar heads, testes verdes, compatibilidade com versão atual do Worker e portal/Agenda; preservar SHAs implantados e revisar backup/recuperação do banco conforme franquia. Não exportar dados pessoais sem necessidade.
+2. Conferir role de execução do Worker e acesso SELECT ao Auth e à visão comercial, owner/EXECUTE das funções novas, SELECT da visão de auditoria, tabelas RLS e integridade das FKs. Não conceder a PUBLIC. Aplicar em ordem, cada migration transacional: organization-user-intake.sql; organization-user-invites.sql; organization-membership-profiles.sql; organization-permission-batches.sql; organization-membership-lifecycle.sql; agenda-assignment-import.sql; organization-audit.sql. Não reaplicar migration já presente; interromper em erro.
+3. Integrar PR cumulativo de backend na branch de implantação. Atualizar o workflow deploy-worker-auditoria.yml em main para o SHA aprovado, acrescentar smoke de /v1/admin/organization-users, /v1/admin/organization-audit e /v1/agenda/study-guides/assignment-import sem token (401). Convite público inspect requer token e POST; testar com token inválido sem criar identidade. Confirmar deploy Worker e saúde/rotas protegidas.
+4. Após backend validado, integrar PR cumulativo portal main e PR Agenda main; verificar GitHub Pages e rotas estáticas. Se falha, não avançar. Rollback de código para SHAs anteriores preservando dados; não remover tabelas ou desativar proteções automaticamente. Rever efeitos de gatilhos sobre rotas legadas.
+5. Homologação operacional com autorização e contas reais de teste controladas: login institucional, conta nova e existente, e-mail/OTP entregue, aceites individuais, direitos efetivos Master e Business, professor/coordenação no fluxo Minha Agenda, importação de atribuições 2027, documento PDF e impressão física. Testar suspensão/reintegração e outros módulos que consultem permissões centrais. Não usar professores reais ou disparar lote de mensagens para validar. O envio automático de convites continua pendente; entrega manual disponível.
+6. Só liberar cadastro real após homologação e confirmação do responsável institucional. Registrar resultados, incidentes, limites e aprovação. 
+   
+## Limites
+P0–P8 constituem implementação inicial; P9 é homologação técnica pré-produção. Não equivale a lançamento ou homologação operacional completa. O uso em produção, OTP real, impressão física, todos os módulos e automação de e-mails permanecem pendentes. Não houve alteração em produção, publicação ou contratação.

@@ -63,9 +63,17 @@ export async function handleProduction(c){
    FROM teamhub.production_audit WHERE organization_id=${org} AND project_id=${id}
    ORDER BY created_at DESC LIMIT 100`:[];
   const blockers=await sql`SELECT b.id,b.operational_date,b.reason,b.description,b.created_at,b.author_subject,
-   COALESCE(NULLIF(TRIM(pr.display_name),''),NULLIF(TRIM(pr.email),''),'Colaborador') AS author_name
+   COALESCE(NULLIF(TRIM(pr.display_name),''),NULLIF(TRIM(pr.email),''),'Colaborador') AS author_name,
+   resolution.created_at AS resolved_at,resolution.actor_subject AS resolved_by,
+   resolution.details->>'note' AS resolution_note
    FROM teamhub.production_blockers b
    LEFT JOIN teamhub.member_profiles pr ON pr.auth_subject=b.author_subject
+   LEFT JOIN LATERAL (
+    SELECT a.created_at,a.actor_subject,a.details FROM teamhub.production_audit a
+    WHERE a.organization_id=b.organization_id AND a.project_id=b.project_id
+      AND a.action='blocker.resolved' AND a.details->>'blocker_id'=b.id::text
+    ORDER BY a.created_at DESC LIMIT 1
+   ) resolution ON true
    WHERE b.organization_id=${org} AND b.project_id=${id}
      AND (${manager}::boolean OR b.author_subject=${subject})
    ORDER BY b.created_at DESC LIMIT 100`;
@@ -119,6 +127,28 @@ export async function handleProduction(c){
     FROM recipients r CROSS JOIN blocker RETURNING id
    ) SELECT blocker.id,blocker.created_at,(SELECT count(*)::int FROM notices) AS notified FROM blocker`;
   reply(res,201,{blocker:created[0],notified:created[0]?.notified||0});return true;
+ }
+ const resolve=/^blockers\/([0-9a-f-]+)\/resolve$/.exec(action);
+ if(req.method==='POST'&&resolve){
+  if(!manager)fail('Somente o gestor autorizado pode resolver impedimentos.',403);
+  if(!UUID.test(resolve[1]))fail('Impedimento inválido.',400);
+  const b=await json(req),note=String(b.note||'').trim();
+  if(note.length<3||note.length>500)fail('Descreva a providência tomada (3 a 500 caracteres).',400);
+  const recorded=await sql`WITH target AS (
+   SELECT id FROM teamhub.production_blockers
+    WHERE id=${resolve[1]} AND organization_id=${org} AND project_id=${id}
+    AND NOT EXISTS (
+     SELECT 1 FROM teamhub.production_audit a
+     WHERE a.organization_id=${org} AND a.project_id=${id}
+      AND a.action='blocker.resolved' AND a.details->>'blocker_id'=${resolve[1]}
+    )
+   ), audit AS (
+    INSERT INTO teamhub.production_audit(organization_id,project_id,actor_subject,action,details)
+    SELECT ${org}::uuid,${id}::uuid,${subject},'blocker.resolved',
+      jsonb_build_object('blocker_id',target.id::text,'note',${note}) FROM target RETURNING id
+   ) SELECT id FROM audit`;
+  if(!recorded.length)fail('Impedimento inexistente ou já resolvido.',409);
+  reply(res,200,{resolved:true});return true;
  }
  if(req.method==='POST'&&action==='entries'){
   if(!manager&&permission!=='operator')fail('Apenas operadores autorizados.',403);

@@ -1,3 +1,4 @@
+import {handleOrganizationAudit,auditFilters} from "../src/organization-audit.js";
 import {handleOrganizationInvites,newInviteToken,inviteHash} from "../src/organization-invites.js";
 import {handleOrganizationUsers,normalizeIntake} from "../src/organization-users.js";
 import {validateExportTemplate,validateCodes,createExport} from "../src/agenda-diary-interoperability.js";
@@ -31,6 +32,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await db.query(await readFile(new URL("../migrations/organization-permission-batches.sql",import.meta.url),"utf8"));
  await db.query(await readFile(new URL("../migrations/organization-membership-lifecycle.sql",import.meta.url),"utf8"));
  await db.query(await readFile(new URL("../migrations/agenda-assignment-import.sql",import.meta.url),"utf8"));
+ await db.query(await readFile(new URL("../migrations/organization-audit.sql",import.meta.url),"utf8"));
  const [a,b,teacher,other,manager,printer,foreign,revoked,module,assignment]=Array.from({length:10},()=>randomUUID());
  const q=(sql,...p)=>db.query(sql,p);
  await q("INSERT INTO institutions(id,name,slug) VALUES ($1,'Escola fictícia A','e2e-a'),($2,'Escola fictícia B','e2e-b')",a,b);
@@ -302,6 +304,30 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await call(manager,"/assignment-import","POST",{...apply,snapshot:inactive.rows},409);
  assert.equal((await q("SELECT active FROM agenda_teaching_assignments WHERE id=$1",inserted.id)).rows[0].active,false);
  const audit=(await q("SELECT * FROM agenda_assignment_import_batches WHERE id=$1",saved.batch_id)).rows[0];assert.equal(audit.actor_id,manager);assert.deepEqual(audit.assignment_ids,[inserted.id]);
+ }
+
+ {
+ const today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Fortaleza",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+ const auditCall=async(id,inst,params={},expected=200)=>{
+  const u=new URL("https://worker.invalid/v1/admin/organization-audit");u.searchParams.set("institution_id",inst);u.searchParams.set("from",today);u.searchParams.set("to",today);for(const [k,v] of Object.entries(params))u.searchParams.set(k,v);
+  const req=new Request(u,{headers:id?{Authorization:"Bearer "+jwt(id)}:{}});const r=await handleOrganizationAudit(req,env,{},u,adapter);const d=await r.json();assert.equal(r.status,expected,JSON.stringify(d));return d;
+ };
+ await auditCall(null,a,{},401);await auditCall(teacher,a,{},403);await auditCall(adminA,b,{},403);await auditCall(manager,a,{},403);
+ await auditCall(adminA,a,{from:"2027-02-30"},400);await auditCall(adminA,a,{category:"unknown"},400);await auditCall(adminA,a,{size:"1000",page:"2"},400);
+ const d=await auditCall(adminA,a);
+ assert.equal(d.scope,"P0-P7");assert.equal(d.institution.id,a);assert.ok(d.total>0);
+ for(const cat of ["intake","invitations","memberships","assignments"])assert.ok(d.events.some(e=>e.category===cat),cat);
+ assert.equal(d.current_summary.total,(await q("SELECT count(*)::int AS n FROM memberships WHERE institution_id=$1",a)).rows[0].n);
+ const e=d.events.find(e=>e.category==="invitations");
+ const detail=await auditCall(adminA,a,{event_id:e.id,category:e.category});
+ assert.equal(detail.event.id,e.id);assert.ok(detail.event.detail.email);assert.ok(!JSON.stringify(detail).includes("token_hash"));
+ await auditCall(adminB,b,{event_id:e.id,category:e.category},404);
+ const filtered=await auditCall(adminA,a,{category:"invitations",actor_id:adminA});
+ assert.ok(filtered.events.length>0);assert.ok(filtered.events.every(x=>x.category==="invitations"&&x.actor_id===adminA));
+ const empty=await auditCall(adminA,a,{page:"9999"});assert.equal(empty.events.length,0);assert.equal(empty.total,d.total);
+ const full=await auditCall(adminA,a,{size:"1000"});assert.equal(full.events.length,full.total);
+ const emptyFilter=await auditCall(adminA,a,{from:"2000-01-01",to:"2000-01-01"});assert.equal(emptyFilter.total,0);assert.equal(emptyFilter.current_summary.total,d.current_summary.total);
+ const auditMaster=await auditCall(masterUser,a);assert.equal(auditMaster.total,d.total);
  }
  const text={classContent:"Experimento fictício",classActivity:"Atividade",homeActivity:"Revisão"};
  await call(revoked,"/daily-entries","GET",null,403);

@@ -217,7 +217,10 @@ export async function handleProduction(c){
   const pending=await sql`SELECT id FROM teamhub.invitations WHERE organization_id=${org} AND email=${email} AND status='pending' AND expires_at>now()`;
   if(pending.length)fail('Já existe convite pendente para este e-mail.',409);
   const token=randomBytes(32).toString('hex'),hash=createHash('sha256').update(token).digest('hex');
-  const inviterCompany=await inviterInstitution(req,org);
+  const chosenInstitution=typeof b.institution_id==='string'?b.institution_id.trim():null;
+  if(chosenInstitution&&!UUID.test(chosenInstitution))fail('Instituição inválida.',400);
+  const inviterCompany=await inviterInstitution(req,org,chosenInstitution);
+  if(chosenInstitution&&inviterCompany?.id!==chosenInstitution)fail('A empresa escolhida não está confirmada para este gestor.',403);
   const invited=await sql`INSERT INTO teamhub.invitations(organization_id,email,role,token_hash,invited_by_subject,expires_at,project_id,production_role,individual_target,inviter_institution_id,inviter_institution_name)
    VALUES(${org},${email},'member',${hash},${subject},now()+interval '7 days',${id},${productionRole},${individual},${inviterCompany?.id||null},${inviterCompany?.name||null}) RETURNING id`;
   const orgData=await sql`SELECT name,logo_url FROM teamhub.organizations WHERE id=${org}`;

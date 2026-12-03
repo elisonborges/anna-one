@@ -227,7 +227,8 @@ export async function handleProduction(c){
   const link=NEXUS_INVITE_URL+'#invite='+token;
   const result=await dispatchInvitationEmail({invitationId:invited[0].id,email,role:'member',inviteUrl:link,
    organizationName:(orgData[0]?.name||'AnnA One')+' · '+card.name,logoUrl:orgData[0]?.logo_url||''});
-  reply(res,201,{assignment:'invited',email_status:result.email_status,invite_url:link});return true;
+  reply(res,201,{assignment:'invited',email_status:result.email_status,invite_url:link,
+   institution_linked:!!inviterCompany,institution_name:inviterCompany?.name||null});return true;
  }
  if(req.method==='POST'&&action==='remove'){
   if(!manager)fail('Somente gestor remove atribuições.',403);

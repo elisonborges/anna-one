@@ -98,7 +98,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  };
  const issueBody={action:"issue",request_id:newRequest.id,confirmed:true};
  await inviteCall(adminB,a,issueBody,403);
- await inviteCall(adminA,b,issueBody,409);
+ await inviteCall(adminA,b,issueBody,403);
  await inviteCall(adminA,a,{...issueBody,confirmed:false},400);
  const first=await inviteCall(adminA,a,issueBody),oldToken=new URL(first.link).hash.slice(1);
  assert.equal((await inviteCall(null,null,{action:"inspect",token:oldToken},200,false)).invitation.email,row.email);

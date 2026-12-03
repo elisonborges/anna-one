@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 const AUTH='https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth';
-const state={jwt:null,org:null,role:null,projects:[],tasks:[],project:null,view:'overview',subject:null,auth:null,members:[],organizations:[],inviteOrg:null};
+const state={jwt:null,org:null,role:null,projects:[],tasks:[],project:null,view:'overview',subject:null,auth:null,members:[],organizations:[],inviteOrg:null,institutionData:null};
 function showInstitutionInviter(institution){
  const note=$('institution-responsible');
  const inviter=String(institution?.invited_by||'').trim();
@@ -9,8 +9,9 @@ function showInstitutionInviter(institution){
 }
 // Só instituições confirmadas pelo Portal podem ser usadas como origem de convites.
 function populateInvitationCompanyChoices(data){
+ const workspaceInstitution=state.organizations.find(x=>x.id===state.org)?.master_institution_id||null;
  const institutions=Array.isArray(data?.institutions)
-  ?data.institutions.filter(x=>x&&x.source!=='nexus_invitation'&&typeof x.id==='string'&&typeof x.name==='string')
+  ?data.institutions.filter(x=>x&&x.source!=='nexus_invitation'&&typeof x.id==='string'&&typeof x.name==='string'&&(!workspaceInstitution||x.id===workspaceInstitution))
   :[];
  for(const [selectId,wrapId] of [['invite-institution','invite-institution-wrap'],['production-assign-institution','production-assign-institution-wrap']]){
   const select=$(selectId),wrap=$(wrapId);
@@ -2041,6 +2042,7 @@ async function boot(){
   select.onchange=async()=>{
    try{
     state.org=select.value;state.tasks=[];state.project=null;
+    if(state.institutionData)populateInvitationCompanyChoices(state.institutionData);
     await refreshProjects();
     if(state.role!=='guest'){await loadMembers();renderProjects();}else state.members=[];
     renderBrand();await loadNotifications();
@@ -2059,6 +2061,7 @@ async function boot(){
   $('institution-selection-note').hidden=true;
   institutionSelect.replaceChildren();
   api('/api/me/institution').then(data=>{
+   state.institutionData=data;
    populateInvitationCompanyChoices(data);
    // O Portal fornece vínculos institucionais reais; IDs evitam confundir nomes iguais.
    const institutions=Array.isArray(data.institutions)

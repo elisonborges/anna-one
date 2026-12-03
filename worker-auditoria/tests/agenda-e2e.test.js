@@ -79,7 +79,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await org(adminA,a,{action:"import",confirmed:true,rows:[{...row,role:"institution_admin"}]},400);
  const queued=await org(adminA,a,{action:"import",confirmed:true,rows:[row,existing,external]},201);
  assert.equal(queued.created,2);assert.equal(queued.skipped,1);
- const repeat=await org(adminA,a,{action:"import",confirmed:true,rows:[row]},201);assert.equal(repeat.created,0);
+ const repeatIntake=await org(adminA,a,{action:"import",confirmed:true,rows:[row]},201);assert.equal(repeatIntake.created,0);
  await org(adminA,a,{action:"import",confirmed:true,rows:[{...row,role:"manager"}]},409);
  assert.equal((await org(adminB,b)).pending.length,0);
  assert.equal((await q("SELECT count(*)::int AS n FROM app_users WHERE email=$1",row.email)).rows[0].n,0);

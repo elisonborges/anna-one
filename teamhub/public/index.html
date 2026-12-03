@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0c2646"><script src="./theme.js?v=0.1.69"></script><meta name="description" content="AnnA Nexus — gestão de projetos e equipes">
-<title>AnnA Nexus | AnnA One</title><link rel="stylesheet" href="./styles.css?v=0.1.69"><link rel="manifest" href="./manifest.webmanifest"></head>
+<meta name="theme-color" content="#0c2646"><script src="./theme.js?v=0.1.70"></script><meta name="description" content="AnnA Nexus — gestão de projetos e equipes">
+<title>AnnA Nexus | AnnA One</title><link rel="stylesheet" href="./styles.css?v=0.1.70"><link rel="manifest" href="./manifest.webmanifest"></head>
 <body>
-<header class="top"><button id="mobile-menu-toggle" class="icon mobile-menu-toggle" type="button" aria-label="Abrir menu de navegação" aria-controls="nexus-sidebar" aria-expanded="false">☰</button><div class="brand"><img class="logo" src="./anna-symbol.svg" alt="Símbolo AnnA One"><div><strong>AnnA <em>One</em></strong><small>NEXUS · GESTÃO DE EQUIPES</small></div></div><div class="top-actions"><span class="version-tag" title="Versão instalada do AnnA Nexus">v0.1.69</span><button id="notify-header" class="icon notify-header" type="button" aria-label="Abrir notificações">♧<span id="notify-header-count" hidden>0</span></button><button id="theme" class="icon" aria-label="Alternar tema">◐</button><span id="account">Verificando sessão…</span><a id="portal" href="https://annaone.com.br/app/login-neon.html">Portal</a></div></header>
+<header class="top"><button id="mobile-menu-toggle" class="icon mobile-menu-toggle" type="button" aria-label="Abrir menu de navegação" aria-controls="nexus-sidebar" aria-expanded="false">☰</button><div class="brand"><img class="logo" src="./anna-symbol.svg" alt="Símbolo AnnA One"><div><strong>AnnA <em>One</em></strong><small>NEXUS · GESTÃO DE EQUIPES</small></div></div><div class="top-actions"><span class="version-tag" title="Versão instalada do AnnA Nexus">v0.1.70</span><button id="notify-header" class="icon notify-header" type="button" aria-label="Abrir notificações">♧<span id="notify-header-count" hidden>0</span></button><button id="theme" class="icon" aria-label="Alternar tema">◐</button><span id="account">Verificando sessão…</span><a id="portal" href="https://annaone.com.br/app/login-neon.html">Portal</a></div></header>
 <div id="status" role="status" aria-live="polite"></div>
 <section id="signin" class="signin" hidden>
  <div class="signin-card">
@@ -195,6 +195,7 @@ Noite,22:00,06:00</textarea>
     <label>E-mail do funcionário<input id="production-assign-email" type="email" required maxlength="254" placeholder="funcionario@empresa.com.br"></label>
     <label>Função<select id="production-assign-role"><option value="operator">Operador</option><option value="inspector">Conferente</option><option value="viewer">Visualizador</option></select></label>
     <label id="production-individual-wrap" hidden>Meta individual<input id="production-individual-target" type="number" step=".001" min="0"></label>
+    <label id="production-assign-institution-wrap" hidden>Empresa do responsável pelo convite<select id="production-assign-institution"></select></label>
    </div>
    <button class="primary" type="submit">Adicionar ao card</button>
   </form>
@@ -268,6 +269,7 @@ Noite,22:00,06:00</textarea>
  <p class="muted">Crie um convite individual válido por 7 dias. O Nexus tentará enviar automaticamente o e-mail institucional; o link também ficará disponível para compartilhamento manual se necessário.</p><p id="invite-provider-status" class="muted" role="status" aria-live="polite">Verificando serviço de envio...</p>
  <form id="invite-form" class="invite-form"><label for="invite-email">E-mail do colaborador</label><input id="invite-email" type="email" autocomplete="email" required placeholder="colaborador@exemplo.com">
  <label for="invite-role">Permissão</label><select id="invite-role"><option value="member">Membro</option><option value="manager">Gestor</option><option value="guest">Convidado</option><option value="admin">Administrador</option></select>
+ <label for="invite-institution" id="invite-institution-wrap" hidden>Empresa do responsável pelo convite</label><select id="invite-institution" hidden></select>
  <button class="primary" type="submit" id="invite-create">Gerar e enviar convite</button></form>
  <div id="invite-result" class="invite-result" hidden><p id="invite-delivery-status" class="invite-delivery-status" role="status" aria-live="polite"></p><label for="invite-link">Link individual (exibido apenas agora)</label><input id="invite-link" readonly>
  <div class="invite-actions"><button id="invite-copy" class="secondary" type="button">Copiar link</button><a id="invite-mail" class="secondary" href="#">Enviar pelo meu e-mail</a></div>
@@ -335,4 +337,4 @@ Noite,22:00,06:00</textarea>
  <button id="attachment-upload" type="button" class="secondary">Enviar anexo</button></div>
 </section>
 <div class="modal-actions"><button type="button" class="secondary" id="cancel">Cancelar</button><button class="primary" type="submit" id="save">Salvar</button></div></form></dialog>
-<script type="module" src="./app.js?v=0.1.69"></script></body></html>
+<script type="module" src="./app.js?v=0.1.70"></script></body></html>

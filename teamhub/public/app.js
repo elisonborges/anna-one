@@ -119,7 +119,7 @@ compactMedia.addEventListener('change',()=>setMobileNav(false));
 try{setSidebarCollapsed(localStorage.getItem(layoutPrefsKey)==='true')}catch{setSidebarCollapsed(false)}
 const show=(view)=>{if(state.role&&!(roleViews[state.role]||[]).includes(view))return;setMobileNav(false);state.view=view;for(const id of ['overview','projects','board','mytasks','team','reports','notifications','calendar','approvals'])$(id).hidden=id!==view;$('welcome-banner').hidden=view!=='overview';
 document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===view);b.setAttribute('aria-current',b.dataset.view===view?'page':'false')});
- $('title').textContent=view==='overview'?(state.role==='member'?'Meu painel':'Visão geral'):view==='projects'?'Projetos e Produções':view==='board'?state.project?.name||'Quadro':view==='team'?'Equipe':view==='approvals'?'Solicitações e Aprovações':view==='reports'?'Relatórios':view==='notifications'?'Notificações':view==='calendar'?'Calendário':'Minhas tarefas';
+ $('title').textContent=view==='overview'?(state.role==='member'?'Meu painel':'Visão geral'):view==='projects'?'Projetos e Produções':view==='board'?state.project?.name||'Quadro':view==='team'?'Minha equipe':view==='approvals'?'Solicitações e Aprovações':view==='reports'?'Relatórios':view==='notifications'?'Notificações':view==='calendar'?'Calendário':'Minhas tarefas';
  $('subtitle').textContent=view==='overview'?'Acompanhe os projetos e as atividades da sua equipe.':view==='projects'?'Organize projetos, equipes, metas e produção.':view==='board'?'Acompanhe o trabalho por etapas.':view==='team'?'Pessoas autorizadas da organização.':view==='approvals'?'Acompanhe solicitações e registre decisões autorizadas.':view==='reports'?'Histórico e tempo dedicado a pendências.':view==='notifications'?'Atribuições e avisos importantes.':view==='calendar'?'Prazos e entregas por mês.':'Atividades sob sua responsabilidade.';
 };
 // Sessão do Portal AnnA One: renovar antes que o token JWT expire.
@@ -702,6 +702,61 @@ async function loadMembers(){
  });
  renderTable('members-list',['Integrante','Perfil','Situação','Gerenciar'],rows);
 }
+let teamAssignments={projects:[],tasks:[],subtasks:[]};
+function renderTeamWorkload(){
+ const host=$('team-workload-list');host.replaceChildren();
+ if(state.role!=='admin')return;
+ const term=$('team-workload-search').value.trim().toLocaleLowerCase('pt-BR');
+ const members=state.members.filter(m=>(memberName(m.auth_subject)+' '+(m.email||'')).toLocaleLowerCase('pt-BR').includes(term));
+ if(!members.length){host.textContent='Nenhum colaborador corresponde à busca.';return;}
+ const labels={todo:'A fazer',doing:'Em andamento',done:'Concluída',active:'Em andamento',review:'Aguardando validação',completed:'Concluído'};
+ for(const member of members){
+  const subject=member.auth_subject;
+  const projects=teamAssignments.projects.filter(x=>x.auth_subject===subject);
+  const tasks=teamAssignments.tasks.filter(x=>x.auth_subject===subject);
+  const subtasks=teamAssignments.subtasks.filter(x=>x.auth_subject===subject);
+  const card=document.createElement('details');card.className='team-member-work';
+  const summary=document.createElement('summary');
+  const name=document.createElement('strong');name.textContent=memberName(subject);
+  const counts=document.createElement('span');counts.className='muted';
+  counts.textContent=projects.length+' projeto(s) · '+tasks.length+' tarefa(s) · '+subtasks.length+' subtarefa(s)'+(member.active?'':' · Acesso desativado');
+  summary.append(name,counts);card.append(summary);
+  const content=document.createElement('div');content.className='team-member-work-body';
+  function section(label,items,getDescription){
+   const panel=document.createElement('section');
+   const heading=document.createElement('h3');heading.textContent=label+' ('+items.length+')';panel.append(heading);
+   if(!items.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='Nenhum registro atribuído.';panel.append(empty);}
+   else{
+    const list=document.createElement('ul');list.className='team-work-items';
+    for(const item of items){
+     const li=document.createElement('li');const strong=document.createElement('strong');
+     strong.textContent=item.project_name&&item.title?item.title:item.project_name||item.title||'Atividade';
+     const status=document.createElement('small');status.textContent=getDescription(item);
+     li.append(strong,status);list.append(li);
+    }
+    panel.append(list);
+   }
+   content.append(panel);
+  }
+  section('Projetos',projects,p=>p.paused_at?'Em pausa':labels[p.completion_status]||'Vinculado');
+  section('Tarefas em aberto',tasks,t=>(t.project_name||'Projeto')+' · '+(t.paused_at?'Em pausa':labels[t.status]||t.status));
+  section('Subtarefas em aberto',subtasks,t=>(t.project_name||'Projeto')+' · '+(labels[t.status]||t.status));
+  card.append(content);host.append(card);
+ }
+}
+async function loadTeamWorkload(){
+ if(state.role!=='admin'){ $('team-workload-panel').hidden=true;return; }
+ $('team-workload-panel').hidden=false;
+ $('team-workload-list').textContent='Carregando projetos e atividades…';
+ try{
+  teamAssignments=await api('/api/team/assignments'+qs());
+  renderTeamWorkload();
+ }catch(error){
+  $('team-workload-list').textContent='Não foi possível carregar as atividades: '+error.message;
+ }
+}
+$('team-workload-search').addEventListener('input',renderTeamWorkload);
+$('team-workload-refresh').addEventListener('click',()=>loadTeamWorkload());
 function showInvitationDelivery(data,email,role){
  $('invite-link').value=data.invite_url;
  $('invite-result').hidden=false;
@@ -2298,7 +2353,7 @@ document.querySelectorAll('[data-view]').forEach(x=>x.addEventListener('click',a
  try{
   if(view==='projects')await refreshProjects({lightweight:true});
   if(view==='mytasks')await loadMyTasks();
-  if(view==='team')await Promise.all([loadMembers(),loadInvitations()]);
+  if(view==='team'){await Promise.all([loadMembers(),loadInvitations()]);await loadTeamWorkload();}
   if(view==='reports')await Promise.all([loadReports(),loadAutomationMonitor()]);
   if(view==='notifications')await Promise.all([loadNotifications(),loadNotificationPreferences()]);
   if(view==='calendar')await loadCalendar();

@@ -1490,3 +1490,13 @@ body:has(#signin:not([hidden])) #logout{display:none!important}
 .team-work-items small{font-size:10px;color:var(--muted);line-height:1.4}
 @media(max-width:1000px){.team-member-work-body{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:700px){.team-member-work>summary{flex-wrap:wrap}.team-member-work>summary>span{margin-left:0;flex:1 1 100%}.nexus-logout{padding:7px 9px;min-height:34px}}
+
+/* v0.1.76 — navegação lateral acessível e produções no painel pessoal */
+#nexus-sidebar{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+#nexus-sidebar>.nav{flex-shrink:0}
+#nexus-sidebar .sidebar-toggle{flex-shrink:0}
+#mytasks>.my-productions-panel{grid-column:1/-1}
+#my-productions{min-width:0;overflow-x:auto}
+#my-productions .mytask-actions{min-width:0}
+#my-productions .nexus-table td:last-child{min-width:130px}
+@media(max-width:1100px){#mytasks>.my-productions-panel{grid-column:auto}}

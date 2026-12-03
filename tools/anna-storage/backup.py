@@ -87,7 +87,7 @@ def unseal(source, target, key):
                 if not 1 <= size <= 65536:
                     raise ValueError("Manifesto inválido.")
                 meta = json.loads(src.read(size))
-                if meta.get("format") != 1 or meta.get("kind") not in ("database", "agenda-year"):
+                if meta.get("format") != 1 or meta.get("kind") not in ("database", "agenda-year", "storage-object", "storage-manifest"):
                     raise ValueError("Versão de pacote não suportada.")
                 candidate = Path(tmp) / "payload"
                 with private_file(candidate) as out:

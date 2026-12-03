@@ -766,6 +766,65 @@ function renderTeamWorkload(){
     if($('team-managed-project').value===id)await loadManagedProject();
    }catch(error){message(error.message,true);remove.disabled=false;}
   });
+
+  const transfer=makeAction('Transferir responsabilidade',()=>{
+   const id=selector.value,project=manageable.find(p=>p.id===id);
+   if(!project)return;
+   const kinds=[];
+   if(project.owner_subject===subject)kinds.push(['owner','Responsável pelo projeto']);
+   if(project.manager_subject===subject&&state.role==='admin')kinds.push(['manager','Gestor principal']);
+   if(!kinds.length){message('O colaborador não é responsável por este projeto.',true);return;}
+   editor.replaceChildren();editor.hidden=false;
+   const heading=document.createElement('strong');heading.textContent='Transferir responsabilidade · '+project.name;
+   const fields=document.createElement('div');fields.className='team-transfer-fields';
+   const kindLabel=document.createElement('label');kindLabel.textContent='Responsabilidade';
+   const kindSelect=document.createElement('select');
+   for(const [key,title] of kinds){
+    const option=document.createElement('option');option.value=key;option.textContent=title;kindSelect.append(option);
+   }
+   kindLabel.append(kindSelect);
+   const nextLabel=document.createElement('label');nextLabel.textContent='Novo responsável';
+   const nextSelect=document.createElement('select');
+   nextLabel.append(nextSelect);
+   const populate=()=>{
+    nextSelect.replaceChildren();
+    const eligible=state.members.filter(m=>m.active&&m.auth_subject!==subject
+     &&(kindSelect.value!=='manager'||m.role==='manager'));
+    const placeholder=document.createElement('option');placeholder.value='';
+    placeholder.textContent='Selecione o novo responsável';nextSelect.append(placeholder);
+    for(const m of eligible){
+     const option=document.createElement('option');option.value=m.auth_subject;
+     option.textContent=memberName(m.auth_subject);nextSelect.append(option);
+    }
+    save.disabled=true;
+   };
+   const save=makeAction('Confirmar transferência',async()=>{
+    if(!nextSelect.value)return;
+    const label=kindSelect.value==='manager'?'gestor principal':'responsável';
+    if(!confirm('Transferir a função de '+label+' para '+memberName(nextSelect.value)
+      +'? O histórico de trabalho será preservado.'))return;
+    save.disabled=true;
+    try{
+     await api('/api/team/transfer-responsibility'+qs(),{
+      method:'POST',body:JSON.stringify({
+       project_id:id,from_subject:subject,to_subject:nextSelect.value,kind:kindSelect.value
+      })
+     });
+     editor.hidden=true;
+     message('Responsabilidade transferida. Agora você pode excluir o vínculo anterior, se desejar.');
+     await refreshProjects({lightweight:true});
+     await loadTeamWorkload();
+     await refreshManagedProjectChoices();
+    }catch(error){message(error.message,true);save.disabled=false;}
+   });
+   save.classList.add('primary');
+   nextSelect.addEventListener('change',()=>{save.disabled=!nextSelect.value});
+   kindSelect.addEventListener('change',populate);
+   const cancel=makeAction('Cancelar',()=>{editor.hidden=true;editor.replaceChildren()});
+   populate();fields.append(kindLabel,nextLabel,save,cancel);
+   editor.append(heading,fields);
+  });
+  transfer.classList.add('team-action-transfer');
   include.classList.add('team-action-add');
   remove.classList.add('team-action-remove');
   const toggle=makeAction('Ver atividades',()=>{
@@ -776,10 +835,15 @@ function renderTeamWorkload(){
    include.disabled=!selector.value||!member.email||!member.active;
    edit.disabled=!selector.value||!assignedIds.has(selector.value);
    remove.disabled=!selector.value||!assignedIds.has(selector.value)||subject===state.subject;
+   const selected=manageable.find(p=>p.id===selector.value);
+   transfer.disabled=!selected||!(selected.owner_subject===subject||
+    (state.role==='admin'&&selected.manager_subject===subject));
   };
   selector.addEventListener('change',update);
-  actions.append(selector,include,edit,remove,toggle);
+  actions.append(selector,include,edit,transfer,remove,toggle);
   update();head.append(actions);container.append(head);
+  const editor=document.createElement('div');editor.className='team-transfer-editor';
+  editor.hidden=true;container.append(editor);
   const detail=document.createElement('div');detail.className='team-member-work-body';detail.hidden=true;
   function section(label,items,getDescription){
    const panel=document.createElement('section');

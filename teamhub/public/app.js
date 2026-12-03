@@ -779,11 +779,14 @@ async function loadManagedProject(){
  $('team-managed-open').disabled=!id;
  $('team-managed-feedback').textContent='';
  $('team-managed-role-wrap').hidden=true;
+ $('team-managed-target-wrap').hidden=true;
+ $('team-managed-invite-wrap').hidden=true;
  if(!id){host.textContent='Selecione um card para gerenciar sua equipe.';return;}
  try{
   const data=await api('/api/team/project-members?project_id='+encodeURIComponent(id)+ '&'+qs().replace(/^\?/,''));
   selectedTeamCard=data.card;
   $('team-managed-role-wrap').hidden=data.card.card_type!=='production';
+ $('team-managed-target-wrap').hidden=data.card.card_type!=='production'||data.card.goal_mode!=='individual';
   const rows=(data.members||[]).map(m=>{
    const actions=document.createElement('div');actions.className='member-actions';
    const role=m.production_role;
@@ -826,6 +829,10 @@ $('team-managed-open').addEventListener('click',async()=>{
  const p=state.projects.find(x=>x.id===$('team-managed-project').value);
  if(p){try{await openProject(p)}catch(error){message(error.message,true)}}
 });
+$('team-managed-copy-invite').addEventListener('click',async()=>{
+ try{await navigator.clipboard.writeText($('team-managed-invite-link').value);message('Link de convite copiado.')}
+ catch{ $('team-managed-invite-link').focus();$('team-managed-invite-link').select(); }
+});
 $('team-managed-add-form').addEventListener('submit',async event=>{
  event.preventDefault();
  const id=$('team-managed-project').value,card=selectedTeamCard;
@@ -836,15 +843,28 @@ $('team-managed-add-form').addEventListener('submit',async event=>{
  try{
   if(card.card_type==='production'){
    const payload={email,production_role:$('team-managed-role').value};
+   if(card.goal_mode==='individual'){
+    const value=$('team-managed-target').value;
+    if(value==='')throw Error('Informe a meta individual para esta produção.');
+    payload.individual_target=Number(value);
+   }
    const result=await api('/api/production/'+id+'/assign'+qs(),{method:'POST',body:JSON.stringify(payload)});
    $('team-managed-feedback').textContent=result.assignment==='existing'
-    ?'Colaborador adicionado à produção.':'Convite do card criado. Abra o card para compartilhar o link, se necessário.';
+    ?'Colaborador adicionado à produção.':'Convite criado para o colaborador.';
+   if(result.assignment==='invited'&&result.invite_url){
+    $('team-managed-invite-link').value=result.invite_url;
+    $('team-managed-invite-wrap').hidden=false;
+   }
   }else{
    await api('/api/team/project-members'+qs(),{method:'POST',body:JSON.stringify({project_id:id,email})});
    $('team-managed-feedback').textContent='Colaborador adicionado ao projeto e avisado.';
   }
   $('team-managed-email').value='';
+  const feedback=$('team-managed-feedback').textContent;
+  const inviteLink=$('team-managed-invite-wrap').hidden?'':$('team-managed-invite-link').value;
   await loadManagedProject();await loadTeamWorkload();
+  $('team-managed-feedback').textContent=feedback;
+  if(inviteLink){$('team-managed-invite-link').value=inviteLink;$('team-managed-invite-wrap').hidden=false;}
   message('Atribuição atualizada neste card.');
  }catch(error){
   $('team-managed-feedback').textContent=error.message+

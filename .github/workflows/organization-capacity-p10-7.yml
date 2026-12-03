@@ -1,0 +1,57 @@
+name: AnnA One - Homologação P10.7
+on:
+  push:
+    branches: [test/homologacao-capacidade-p10-7]
+    paths: ['worker-auditoria/tests/organization-capacity-p10-7.mjs','.github/workflows/organization-capacity-p10-7.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      agenda-test:
+        image: postgres:18
+        env:
+          POSTGRES_USER: agenda_test
+          POSTGRES_PASSWORD: agenda_test
+          POSTGRES_DB: agenda_test
+        ports:
+          - 5432:5432
+        options: >-
+          --cpus 1 --memory 2g --health-cmd "pg_isready -U agenda_test -d agenda_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Recursos do executor
+        run: |
+          nproc
+          free -m
+      - working-directory: worker-auditoria
+        run: npm install --no-save --no-package-lock @neondatabase/serverless pg
+      - name: Executar carga controlada
+        working-directory: worker-auditoria
+        env:
+          AGENDA_TEST_DATABASE_URL: postgresql://agenda_test:agenda_test@127.0.0.1:5432/agenda_test
+          LOAD_POOL: '8'
+        run: node tests/organization-capacity-p10-7.mjs
+      - name: Backup e restauração do cenário de carga
+        env:
+          ANNA_BACKUP_DATABASE_URL: postgresql://agenda_test:agenda_test@127.0.0.1:5432/agenda_test
+          ANNA_RESTORE_DATABASE_URL: postgresql://agenda_test:agenda_test@127.0.0.1:5432/anna_restore_capacity
+        run: |
+          python3 -m pip install cryptography
+          python3 tools/anna-storage/test-capacity-restore.py
+          python3 tools/anna-storage/test-objects-archive.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: organization-capacity-p10-7-results
+          path: worker-auditoria/load-results.json
+          if-no-files-found: ignore

@@ -1232,3 +1232,27 @@ body[data-nexus-role="manager"] .bottom{grid-template-columns:repeat(5,minmax(0,
 /* Nexus v0.1.70 — vínculo institucional do convidado */
 #institution-responsible:not([hidden]){display:block;margin-top:5px;max-width:340px;font-size:11px;line-height:1.4}
 #institution-responsible[hidden],#invite-institution-wrap[hidden],#invite-institution[hidden],#production-assign-institution-wrap[hidden]{display:none!important}
+
+/* Nexus v0.1.71 — metas próximas ao registro, Histórico em aba dedicada */
+.production-panel .nexus-production-tabs{margin:10px 0 8px}
+.production-panel .production-goals{margin:0 0 8px}
+.production-panel .production-goals[hidden],
+.production-panel #production-history-panel[hidden]{display:none!important}
+.production-panel .production-goals .production-stats{
+ display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:6px 0 8px
+}
+.production-panel .production-goals .production-stat{padding:9px 11px;gap:3px}
+.production-panel .production-goals .production-stat small{font-size:11px}
+.production-panel .production-goals .production-stat strong{font-size:clamp(14px,1.5vw,19px)}
+.production-panel .production-goals .production-progress{height:9px}
+.production-panel .production-goals #production-meta{font-size:12px;line-height:1.4;margin:7px 0}
+.production-panel #production-entry-form{margin:8px 0 12px;padding:12px}
+.production-panel #production-entry-form h3{margin:0 0 10px}
+.production-panel #production-history-panel{margin-top:12px}
+.production-panel #production-history-panel h3{margin:0 0 10px}
+.production-panel #production-approvals-panel>h3{margin-bottom:4px}
+.production-panel #production-approvals-panel>p{margin:0 0 10px;font-size:12px}
+@media(max-width:720px){
+ .production-panel .production-goals .production-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .production-panel .nexus-production-tabs button{flex:1 1 calc(50% - 8px)}
+}

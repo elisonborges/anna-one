@@ -705,7 +705,7 @@ const route=async(req,res)=>{
   return reply(res,200,{accepted:true,organization_id:invitation.organization_id,project_id:invitation.project_id||null});
  }
  if(p==='/api/me'&&req.method==='GET'){
-  const orgs=await sql`SELECT o.id,o.name,o.display_name,o.logo_url,m.role FROM teamhub.memberships m JOIN teamhub.organizations o ON o.id=m.organization_id WHERE m.auth_subject=${subject} AND m.active=true AND o.module_enabled=true ORDER BY o.name`;
+  const orgs=await sql`SELECT o.id,o.name,o.display_name,o.logo_url,o.master_institution_id,m.role FROM teamhub.memberships m JOIN teamhub.organizations o ON o.id=m.organization_id WHERE m.auth_subject=${subject} AND m.active=true AND o.module_enabled=true ORDER BY o.name`;
   return reply(res,200,{organizations:orgs});
  }
  if(p==='/api/me/institution'&&req.method==='GET'){

@@ -1,7 +1,7 @@
 name: AnnA One - Validar Gestão de Usuários
 on:
   push:
-    branches: [feature/gestao-usuarios-portal-p0-p2, feature/gestao-usuarios-portal-p3, feature/gestao-usuarios-portal-p4, feature/gestao-usuarios-portal-p5]
+    branches: [feature/gestao-usuarios-portal-p0-p2, feature/gestao-usuarios-portal-p3, feature/gestao-usuarios-portal-p4, feature/gestao-usuarios-portal-p5, feature/gestao-usuarios-portal-p6]
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,3 +32,4 @@ jobs:
           node tests/organization-invites-ui.mjs
           node tests/organization-memberships-ui.mjs
           node tests/organization-permissions-ui.mjs
+          node tests/organization-lifecycle-ui.mjs

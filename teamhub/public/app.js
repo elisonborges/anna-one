@@ -2586,9 +2586,15 @@ $('production-assign-form').addEventListener('submit',async e=>{
   if(cfg.goal_mode==='individual'&&$('production-individual-target').value!=='')
    payload.individual_target=Number($('production-individual-target').value);
   const result=await api('/api/production/'+cfg.id+'/assign'+qs(),{method:'POST',body:JSON.stringify(payload)});
-  $('production-assign-feedback').textContent=result.assignment==='existing'?
-   'Funcionário atribuído sem convite. Notificação: '+result.email_status+'.':
-   'Novo funcionário convidado. Envio: '+result.email_status+'.';
+  const deliveryMessages={
+   sent:'O serviço de e-mail aceitou a mensagem para envio. A entrega ainda não foi confirmada.',
+   failed:'O e-mail não pôde ser enviado. Compartilhe o link do convite manualmente, se disponível.',
+   not_configured:'O envio automático não está disponível. Compartilhe o link do convite manualmente, se disponível.'
+  };
+  const deliveryMessage=deliveryMessages[result.email_status]||'Não foi possível confirmar o status do envio.';
+  $('production-assign-feedback').textContent=(result.assignment==='existing'
+   ?'Colaborador adicionado ao Card de Produção. '
+   :'Convite para o novo colaborador criado. ')+deliveryMessage;
   $('production-invite-link-wrap').hidden=result.assignment!=='invited';
   if(result.invite_url)$('production-invite-link').value=result.invite_url;
   $('production-assign-email').value='';

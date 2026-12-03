@@ -20,6 +20,7 @@ export async function handleAnnaStorage(request,env,cors,url,makeSql=neon){
   if(!bucket)return fail("disabled");
   const f=(await sql`SELECT id,filename,size_bytes,sha256 FROM public.anna_storage_files WHERE institution_id=${inst}::uuid AND id=${id}::uuid AND status='ready' AND public.anna_storage_allowed(${inst}::uuid,${actor}::uuid)`)[0];
   if(!f)return send({error:"Arquivo não encontrado"},404);
+  if(!(await sql`SELECT public.anna_storage_charge_ops(${inst}::uuid,${actor}::uuid,0,1) AS ok`)[0]?.ok)return send({error:"Orçamento mensal de operações atingido"},429);
   const obj=await bucket.get("agenda/"+inst+"/"+f.id+".pdf");
   if(!obj||obj.size!==f.size_bytes||obj.customMetadata?.sha256!==f.sha256)return send({error:"Arquivo indisponível; requer reconciliação"},503);
   return new Response(obj.body,{headers:{...headers,"content-type":"application/pdf","content-disposition":"attachment; filename=\"documento-"+f.id+".pdf\"","content-security-policy":"sandbox","content-length":String(f.size_bytes)}});
@@ -56,6 +57,7 @@ export async function handleAnnaStorage(request,env,cors,url,makeSql=neon){
  const reservation=(await sql`SELECT public.anna_storage_reserve(${inst}::uuid,${actor}::uuid,${name},${sha},${bytes.length}) AS result`)[0]?.result;
  if(!reservation?.ok)return fail(reservation?.error);
  const key="agenda/"+inst+"/"+reservation.id+".pdf";
+ if(!(await sql`SELECT public.anna_storage_charge_ops(${inst}::uuid,${actor}::uuid,${reservation.status==="ready"?0:1},1) AS ok`)[0]?.ok)return send({error:"Orçamento mensal de operações atingido; reserva preservada"},429);
  if(reservation.status==="ready"){
   const head=await bucket.head(key);
   if(!head||head.size!==bytes.length||head.customMetadata?.sha256!==sha)return send({error:"Arquivo registrado indisponível; requer reconciliação"},503);

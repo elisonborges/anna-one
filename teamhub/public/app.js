@@ -856,8 +856,20 @@ $('team-managed-add-form').addEventListener('submit',async event=>{
     $('team-managed-invite-wrap').hidden=false;
    }
   }else{
-   await api('/api/team/project-members'+qs(),{method:'POST',body:JSON.stringify({project_id:id,email})});
-   $('team-managed-feedback').textContent='Colaborador adicionado ao projeto e avisado.';
+   try{
+    await api('/api/team/project-members'+qs(),{method:'POST',body:JSON.stringify({project_id:id,email})});
+    $('team-managed-feedback').textContent='Colaborador adicionado ao projeto e avisado.';
+   }catch(error){
+    if(!error.message.includes('não cadastrado'))throw error;
+    if(card.access_mode!=='restricted')
+     throw Error('Colaborador novo: configure o projeto como restrito para enviar convite pelo card, ou peça ao administrador para convidá-lo ao Nexus.');
+    const result=await api('/api/cards/'+id+'/assign'+qs(),{method:'POST',body:JSON.stringify({email})});
+    $('team-managed-feedback').textContent='Convite do projeto criado para novo colaborador.';
+    if(result.invite_url){
+     $('team-managed-invite-link').value=result.invite_url;
+     $('team-managed-invite-wrap').hidden=false;
+    }
+   }
   }
   $('team-managed-email').value='';
   const feedback=$('team-managed-feedback').textContent;

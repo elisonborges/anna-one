@@ -1539,3 +1539,17 @@ body:has(#signin:not([hidden])) #logout{display:none!important}
  #board:not(.production-active)>.board-actions-head .project-toolbar{justify-content:flex-start}
  #board .board-overview-summary #toggle-board-filters{margin-left:0}
 }
+
+/* v0.1.79 — gestão operacional da equipe, limitada ao projeto */
+#team-project-management .section-head p{font-size:12px;margin:5px 0 0}
+.team-project-controls{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin:12px 0}
+.team-project-controls label{flex:1 1 220px;min-width:0;margin:0}
+.team-project-controls label select,.team-project-controls label input{display:block;width:100%;margin-top:6px;min-height:42px}
+.team-project-controls button{min-height:42px}
+#team-managed-members{min-width:0;overflow-x:auto}
+#team-managed-members .member-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+#team-managed-members .member-actions select{min-width:120px}
+#team-managed-invite-wrap{display:grid;gap:7px;max-width:550px;margin:9px 0}
+#team-managed-invite-wrap input{width:100%}
+#team-managed-invite-wrap button{justify-self:start}
+@media(max-width:650px){.team-project-controls{flex-direction:column;align-items:stretch}.team-project-controls label,.team-project-controls button{width:100%}}

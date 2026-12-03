@@ -2142,7 +2142,7 @@ $('new-production').onclick=()=>{const form=$('production-create-form');form.hid
 $('production-create-cancel').onclick=()=>{$('production-create-form').hidden=true};
 $('production-create-shifts').addEventListener('change',()=>{$('production-create-shift-wrap').hidden=!$('production-create-shifts').checked});
 $('production-create-form').addEventListener('submit',async e=>{
- e.preventDefault();const btn=e.currentTarget.querySelector('button[type=submit]');btn.disabled=true;
+ e.preventDefault();const form=e.currentTarget;const btn=form.querySelector('button[type=submit]');btn.disabled=true;
  try{
   const q=$('production-create-quality').value;
   const shifts=$('production-create-shifts').checked?
@@ -2156,7 +2156,7 @@ $('production-create-form').addEventListener('submit',async e=>{
    goal_mode:$('production-create-goal').value,approval_required:$('production-create-approval').checked,
    quality_enabled:q!=='none',quality_actor:q==='inspector'?'inspector':'operator',shifts
   })});
-  e.currentTarget.reset();e.currentTarget.hidden=true;await refreshProjects();
+  form.reset();form.hidden=true;await refreshProjects();
   const card=state.projects.find(x=>x.id===result.card.id);if(card)await openProject(card);
   message('Card de Produção criado. Agora atribua os funcionários.');
  }catch(err){message(err.message,true)}finally{btn.disabled=false}

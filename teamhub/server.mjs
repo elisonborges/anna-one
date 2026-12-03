@@ -815,6 +815,67 @@ const route=async(req,res)=>{
   ORDER BY s.due_date,p.created_at DESC LIMIT 200`;
   return reply(res,200,{cards:rows});
  }
+ // Gestão de participações limitada ao card; nunca modifica login ou perfil global.
+ if(p==='/api/team/project-members'&&['GET','POST','PATCH','DELETE'].includes(req.method)){
+  if(!['admin','manager'].includes(role))bad('Operação reservada ao gestor ou administrador.',403);
+  const b=req.method==='GET'?{}:await json(req);
+  const id=req.method==='GET'?url.searchParams.get('project_id'):String(b.project_id||'');
+  if(!validId(id))bad('Selecione um projeto válido.',400);
+  if(!(await canManageProject(id)))bad('Projeto fora da sua gestão.',403);
+  const cards=await sql`SELECT id,name,card_type,completion_status,access_mode
+   FROM teamhub.projects WHERE id=${id} AND organization_id=${org} AND archived_at IS NULL`;
+  if(!cards.length)bad('Projeto não encontrado.',404);
+  const card=cards[0];
+  if(req.method==='GET'){
+   const members=await sql`SELECT m.auth_subject,pr.display_name,pr.email,m.role,
+    CASE WHEN pa.auth_subject IS NOT NULL THEN pa.production_role ELSE NULL END AS production_role,
+    pa.individual_target,pm.auth_subject IS NOT NULL AS in_project,
+    pa.auth_subject IS NOT NULL AS in_production
+    FROM teamhub.memberships m
+    LEFT JOIN teamhub.member_profiles pr ON pr.auth_subject=m.auth_subject
+    LEFT JOIN teamhub.project_members pm ON pm.organization_id=m.organization_id
+      AND pm.project_id=${id} AND pm.auth_subject=m.auth_subject
+    LEFT JOIN teamhub.production_assignments pa ON pa.organization_id=m.organization_id
+      AND pa.project_id=${id} AND pa.auth_subject=m.auth_subject
+    WHERE m.organization_id=${org} AND (pm.auth_subject IS NOT NULL OR pa.auth_subject IS NOT NULL)
+    ORDER BY pr.display_name NULLS LAST,pr.email NULLS LAST LIMIT 300`;
+   return reply(res,200,{card,members});
+  }
+  const worker=String(b.subject||'').trim();
+  if(req.method==='POST'&&card.card_type==='project'){
+   const email=String(b.email||'').trim().toLowerCase();
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)bad('Informe um e-mail válido.',400);
+   const found=await sql`SELECT m.auth_subject FROM teamhub.memberships m
+    JOIN teamhub.member_profiles pr ON pr.auth_subject=m.auth_subject
+    WHERE m.organization_id=${org} AND m.active=true AND lower(pr.email)=${email} LIMIT 1`;
+   if(!found.length)bad('Colaborador não cadastrado no Nexus. Utilize o convite no card.',404);
+   const added=await sql`INSERT INTO teamhub.project_members(organization_id,project_id,auth_subject,added_by_subject)
+    VALUES(${org},${id},${found[0].auth_subject},${subject})
+    ON CONFLICT DO NOTHING RETURNING auth_subject`;
+   if(!added.length)bad('Colaborador já participa deste projeto.',409);
+   await notifyDirectCardAssignment(org,subject,found[0].auth_subject,id,card.name);
+   return reply(res,201,{added:true});
+  }
+  if(req.method==='PATCH'&&card.card_type==='production'){
+   if(!worker||worker.length>200)bad('Colaborador inválido.',400);
+   const productionRole=String(b.production_role||'');
+   if(!['operator','inspector','viewer'].includes(productionRole))bad('Função de produção inválida.',400);
+   const changed=await sql`UPDATE teamhub.production_assignments SET production_role=${productionRole}
+    WHERE organization_id=${org} AND project_id=${id} AND auth_subject=${worker}
+    RETURNING auth_subject`;
+   if(!changed.length)bad('Atribuição não encontrada.',404);
+   return reply(res,200,{updated:true});
+  }
+  if(req.method==='DELETE'&&card.card_type==='project'){
+   if(worker===subject)bad('Não é permitido remover sua própria participação.',409);
+   const removed=await sql`DELETE FROM teamhub.project_members
+    WHERE organization_id=${org} AND project_id=${id} AND auth_subject=${worker}
+    RETURNING auth_subject`;
+   if(!removed.length)bad('Participante não encontrado.',404);
+   return reply(res,200,{removed:true});
+  }
+  bad('Utilize a gestão do card de produção para esta operação.',405);
+ }
  const standardCard=/^\/api\/cards\/([0-9a-f-]+)\/(assign|remove|members)$/.exec(p);
  if(standardCard){
   const cardId=standardCard[1],operation=standardCard[2];

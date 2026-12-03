@@ -1553,3 +1553,27 @@ body:has(#signin:not([hidden])) #logout{display:none!important}
 #team-managed-invite-wrap input{width:100%}
 #team-managed-invite-wrap button{justify-self:start}
 @media(max-width:650px){.team-project-controls{flex-direction:column;align-items:stretch}.team-project-controls label,.team-project-controls button{width:100%}}
+
+/* Nexus v0.1.80 — linha compacta com ações de equipe */
+#team-workload-panel{padding:14px 16px}
+#team-workload-panel .section-head{margin-bottom:10px}
+#team-workload-panel .section-head h2{font-size:17px;margin:0 0 4px}
+#team-workload-panel .section-head p{margin:0;font-size:11px}
+#team-workload-panel .team-heading-actions{display:flex;gap:8px;flex-wrap:wrap}
+#team-workload-panel .team-heading-actions button{min-height:36px;padding:8px 12px}
+#team-workload-panel>label{margin:8px 0 4px}
+#team-workload-search{margin-bottom:10px;min-height:36px}
+.team-workload-list{gap:6px}
+.team-member-compact{border:1px solid var(--line);border-radius:10px;background:var(--surface);min-width:0;overflow:hidden}
+.team-member-compact-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 10px;min-height:48px}
+.team-member-identity{display:grid;gap:3px;min-width:0;flex:1 1 220px}
+.team-member-identity strong{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.team-member-identity small{font-size:10px;line-height:1.3}
+.team-member-inline-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:5px}
+.team-member-inline-actions button{min-height:31px;padding:5px 9px;font-size:11px;border-radius:7px}
+.team-member-inline-actions select{min-height:31px;padding:5px 8px;font-size:11px;min-width:125px;max-width:185px}
+.team-member-inline-actions .team-action-add{color:#fff;background:var(--accent);border-color:var(--accent)}
+.team-member-inline-actions .team-action-remove{color:#a92732;border-color:#e8c4c6}
+.team-member-compact>.team-member-work-body{border-top:1px solid var(--line);padding:10px}
+@media(max-width:900px){.team-member-compact-head{align-items:flex-start;flex-wrap:wrap}.team-member-inline-actions{justify-content:flex-start;width:100%}}
+@media(max-width:450px){.team-member-inline-actions select{max-width:none;flex:1 1 100%}.team-member-inline-actions button{flex:1 1 auto}}

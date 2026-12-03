@@ -711,19 +711,76 @@ function renderTeamWorkload(){
  const members=state.members.filter(m=>(state.role==='admin'||visibleSubjects.has(m.auth_subject))
   &&(memberName(m.auth_subject)+' '+(m.email||'')).toLocaleLowerCase('pt-BR').includes(term));
  if(!members.length){host.textContent='Nenhum colaborador corresponde à busca.';return;}
+ const manageable=state.projects.filter(p=>state.role==='admin'||p.manager_subject===state.subject);
  const labels={todo:'A fazer',doing:'Em andamento',done:'Concluída',active:'Em andamento',review:'Aguardando validação',completed:'Concluído'};
+ async function openManager(id,email,focusAdd){
+  if(!id){message('Selecione um projeto ou produção.',true);return;}
+  $('team-project-management').hidden=false;
+  $('team-managed-project').value=id;
+  await loadManagedProject();
+  if(email)$('team-managed-email').value=email;
+  $('team-project-management').scrollIntoView({behavior:'smooth',block:'start'});
+  if(focusAdd)$('team-managed-email').focus();
+ }
  for(const member of members){
   const subject=member.auth_subject;
   const projects=teamAssignments.projects.filter(x=>x.auth_subject===subject);
   const tasks=teamAssignments.tasks.filter(x=>x.auth_subject===subject);
   const subtasks=teamAssignments.subtasks.filter(x=>x.auth_subject===subject);
-  const card=document.createElement('details');card.className='team-member-work';
-  const summary=document.createElement('summary');
+  const assignedIds=new Set(projects.map(p=>p.project_id));
+  const container=document.createElement('div');container.className='team-member-compact';
+  const head=document.createElement('div');head.className='team-member-compact-head';
+  const identity=document.createElement('div');identity.className='team-member-identity';
   const name=document.createElement('strong');name.textContent=memberName(subject);
-  const counts=document.createElement('span');counts.className='muted';
-  counts.textContent=projects.length+' projeto(s) · '+tasks.length+' tarefa(s) · '+subtasks.length+' subtarefa(s)'+(member.active?'':' · Acesso desativado');
-  summary.append(name,counts);card.append(summary);
-  const content=document.createElement('div');content.className='team-member-work-body';
+  const counts=document.createElement('small');counts.className='muted';
+  counts.textContent=projects.length+' projeto(s) · '+tasks.length+' tarefa(s) · '+subtasks.length+' subtarefa(s)'
+   +(member.active?'':' · Acesso desativado');
+  identity.append(name,counts);head.append(identity);
+  const actions=document.createElement('div');actions.className='team-member-inline-actions';
+  const selector=document.createElement('select');selector.className='team-member-project-select';
+  selector.setAttribute('aria-label','Projeto para gerenciar '+memberName(subject));
+  const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Selecionar projeto';
+  selector.append(placeholder);
+  for(const project of manageable){
+   const opt=document.createElement('option');opt.value=project.id;
+   opt.textContent=project.name+(assignedIds.has(project.id)?' · atribuído':'');
+   selector.append(opt);
+  }
+  selector.value=projects.find(p=>manageable.some(m=>m.id===p.project_id))?.project_id||'';
+  const include=makeAction('Incluir',()=>openManager(selector.value,member.email,true));
+  const edit=makeAction('Editar',()=>openManager(selector.value,member.email,false));
+  const remove=makeAction('Excluir',async()=>{
+   const id=selector.value;
+   if(!id||!assignedIds.has(id))return;
+   if(subject===state.subject)return;
+   const project=manageable.find(p=>p.id===id);
+   if(!confirm('Excluir '+memberName(subject)+' do projeto "'+(project?.name||'selecionado')+'"?'
+     +'\n\nAs atribuições ativas serão desvinculadas, mas o histórico de tarefas, produção e autoria será preservado. A conta e os demais projetos não serão afetados.'))return;
+   remove.disabled=true;
+   try{
+    await api('/api/team/project-members'+qs(),{
+     method:'DELETE',body:JSON.stringify({project_id:id,subject})
+    });
+    message('Colaborador desvinculado deste projeto; histórico preservado.');
+    await loadTeamWorkload();
+    if($('team-managed-project').value===id)await loadManagedProject();
+   }catch(error){message(error.message,true);remove.disabled=false;}
+  });
+  include.classList.add('team-action-add');
+  remove.classList.add('team-action-remove');
+  const toggle=makeAction('Ver atividades',()=>{
+   const show=detail.hidden;detail.hidden=!show;
+   toggle.textContent=show?'Ocultar':'Ver atividades';
+  });
+  const update=()=>{
+   include.disabled=!selector.value||!member.email||!member.active;
+   edit.disabled=!selector.value||!assignedIds.has(selector.value);
+   remove.disabled=!selector.value||!assignedIds.has(selector.value)||subject===state.subject;
+  };
+  selector.addEventListener('change',update);
+  actions.append(selector,include,edit,remove,toggle);
+  update();head.append(actions);container.append(head);
+  const detail=document.createElement('div');detail.className='team-member-work-body';detail.hidden=true;
   function section(label,items,getDescription){
    const panel=document.createElement('section');
    const heading=document.createElement('h3');heading.textContent=label+' ('+items.length+')';panel.append(heading);
@@ -731,19 +788,17 @@ function renderTeamWorkload(){
    else{
     const list=document.createElement('ul');list.className='team-work-items';
     for(const item of items){
-     const li=document.createElement('li');const strong=document.createElement('strong');
+     const li=document.createElement('li'),strong=document.createElement('strong');
      strong.textContent=item.project_name&&item.title?item.title:item.project_name||item.title||'Atividade';
      const status=document.createElement('small');status.textContent=getDescription(item);
      li.append(strong,status);list.append(li);
-    }
-    panel.append(list);
-   }
-   content.append(panel);
+    }panel.append(list);
+   }detail.append(panel);
   }
   section('Projetos',projects,p=>p.paused_at?'Em pausa':labels[p.completion_status]||'Vinculado');
   section('Tarefas em aberto',tasks,t=>(t.project_name||'Projeto')+' · '+(t.paused_at?'Em pausa':labels[t.status]||t.status));
   section('Subtarefas em aberto',subtasks,t=>(t.project_name||'Projeto')+' · '+(labels[t.status]||t.status));
-  card.append(content);host.append(card);
+  container.append(detail);host.append(container);
  }
 }
 async function loadTeamWorkload(){

@@ -1,0 +1,31 @@
+name: AnnA One - Validar Gestão de Usuários
+on:
+  push:
+    branches: [feature/gestao-usuarios-portal-p0-p2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+          python -m pip install openpyxl
+      - run: |
+          python - <<'PY'
+          from openpyxl import Workbook
+          w=Workbook()
+          w.active.append(['nome','email','perfil','departamento','cargo'])
+          w.active.append(['Pessoa fictícia','xlsx@example.invalid','Professor','Ensino','Professor'])
+          w.save('/tmp/anna-people.xlsx')
+          w.active['A2']='=1+1'
+          w.save('/tmp/anna-people-formula.xlsx')
+          PY
+          python3 -m http.server 8080 --bind 127.0.0.1 > /tmp/anna-people-http.log 2>&1 &
+          node tests/organization-users-ui.mjs

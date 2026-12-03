@@ -100,11 +100,25 @@ export async function handleProduction(c){
   if(description.length>1000||(reason==='other'&&description.length<5))
    fail('Descreva o motivo do impedimento (até 1000 caracteres).',400);
   if(!UUID.test(b.request_id||''))fail('Identificador do registro inválido.',400);
-  const created=await sql`INSERT INTO teamhub.production_blockers
-    (organization_id,project_id,author_subject,operational_date,reason,description)
-    VALUES(${org},${id},${subject},${dt},${reason},${description})
-    RETURNING id,created_at`;
-  reply(res,201,{blocker:created[0]});return true;
+  const reasonTitle={material:'Falta de material',energy:'Falta de energia',machine:'Problema na máquina',other:'Outro problema'}[reason];
+  const authorRows=await sql`SELECT COALESCE(NULLIF(TRIM(display_name),''),NULLIF(TRIM(email),''),'Colaborador') AS name
+   FROM teamhub.member_profiles WHERE auth_subject=${subject} LIMIT 1`;
+  const detail='Projeto: '+card.name+' | Colaborador: '+(authorRows[0]?.name||'Colaborador')+' | Data: '+dt+
+   ' | Motivo: '+reasonTitle+(description?' | Observações: '+description:'');
+  const created=await sql`WITH blocker AS (
+    INSERT INTO teamhub.production_blockers(organization_id,project_id,author_subject,operational_date,reason,description)
+    VALUES(${org},${id},${subject},${dt},${reason},${description}) RETURNING id,created_at
+   ), recipients AS (
+    SELECT DISTINCT m.auth_subject FROM teamhub.memberships m
+    WHERE m.organization_id=${org} AND m.active=true AND m.auth_subject<>${subject}
+    AND (m.role='admin' OR m.auth_subject=${card.manager_subject})
+   ), notices AS (
+    INSERT INTO teamhub.notifications(organization_id,recipient_subject,actor_subject,event_type,title,details,project_id)
+    SELECT ${org}::uuid,r.auth_subject,${subject},'production.blocker',
+     ${'Impedimento de produção: '+reasonTitle},${detail},${id}::uuid
+    FROM recipients r CROSS JOIN blocker RETURNING id
+   ) SELECT blocker.id,blocker.created_at,(SELECT count(*)::int FROM notices) AS notified FROM blocker`;
+  reply(res,201,{blocker:created[0],notified:created[0]?.notified||0});return true;
  }
  if(req.method==='POST'&&action==='entries'){
   if(!manager&&permission!=='operator')fail('Apenas operadores autorizados.',403);

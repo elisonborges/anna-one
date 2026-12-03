@@ -1,3 +1,4 @@
+import {handleOrganizationInvites,newInviteToken,inviteHash} from "../src/organization-invites.js";
 import {handleOrganizationUsers,normalizeIntake} from "../src/organization-users.js";
 import {validateExportTemplate,validateCodes,createExport} from "../src/agenda-diary-interoperability.js";
 import {validateCurriculumItem,curriculumCoverage,handleDiaryCurriculum} from "../src/agenda-diary-curriculum.js";
@@ -23,6 +24,8 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await db.query(await readFile(new URL("../migrations/agenda-diary-curriculum.sql",import.meta.url),"utf8"));
  await db.query(await readFile(new URL("../migrations/agenda-diary-interoperability.sql",import.meta.url),"utf8"));
  await db.query(await readFile(new URL("../migrations/organization-user-intake.sql",import.meta.url),"utf8"));
+ await db.query('CREATE SCHEMA neon_auth; CREATE TABLE neon_auth."user"(id uuid PRIMARY KEY,email text NOT NULL,"emailVerified" boolean NOT NULL DEFAULT false)');
+ await db.query(await readFile(new URL("../migrations/organization-user-invites.sql",import.meta.url),"utf8"));
  const [a,b,teacher,other,manager,printer,foreign,revoked,module,assignment]=Array.from({length:10},()=>randomUUID());
  const q=(sql,...p)=>db.query(sql,p);
  await q("INSERT INTO institutions(id,name,slug) VALUES ($1,'Escola fictícia A','e2e-a'),($2,'Escola fictícia B','e2e-b')",a,b);
@@ -86,6 +89,48 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  assert.equal((await q("SELECT count(*)::int AS n FROM memberships WHERE institution_id=$1 AND user_id=$2",a,foreign)).rows[0].n,0);
  assert.equal((await q("SELECT actor_id FROM organization_user_import_batches WHERE id=$1",queued.batch_id)).rows[0].actor_id,adminA);
  assert.equal((await org(adminA,a)).pending.length,2);
+ {
+ const requests=(await org(adminA,a)).pending;
+ const newRequest=requests.find(x=>x.email===row.email),foreignRequest=requests.find(x=>x.email===external.email);
+ const inviteCall=async(actor,inst,body,expected=200,adminRoute=true)=>{
+  const u=new URL("https://worker.invalid/v1/"+(adminRoute?"admin/organization-invitations":"organization-invitation"));if(inst)u.searchParams.set("institution_id",inst);
+  const req=new Request(u,{method:"POST",headers:{"Content-Type":"application/json",...(actor?{Authorization:"Bearer "+jwt(actor)}:{})},body:JSON.stringify(body)});
+  const r=await handleOrganizationInvites(req,env,{},u,adapter);const d=await r.json();assert.equal(r.status,expected,JSON.stringify(d));return d;
+ };
+ const issueBody={action:"issue",request_id:newRequest.id,confirmed:true};
+ await inviteCall(adminB,a,issueBody,403);
+ await inviteCall(adminA,b,issueBody,403);
+ await inviteCall(adminA,a,{...issueBody,confirmed:false},400);
+ const first=await inviteCall(adminA,a,issueBody),oldToken=new URL(first.link).hash.slice(1);
+ assert.equal((await inviteCall(null,null,{action:"inspect",token:oldToken},200,false)).invitation.email,row.email);
+ const renewed=await inviteCall(adminA,a,issueBody),newToken=new URL(renewed.link).hash.slice(1);
+ assert.notEqual(oldToken,newToken);
+ await inviteCall(null,null,{action:"inspect",token:oldToken},409,false);
+ const newUser=randomUUID();await q('INSERT INTO neon_auth."user"(id,email,"emailVerified") VALUES($1,$2,false)',newUser,row.email);
+ await inviteCall(null,null,{action:"accept",token:newToken},401,false);
+ await inviteCall(newUser,null,{action:"accept",token:newToken},403,false);
+ await q('UPDATE neon_auth."user" SET "emailVerified"=true WHERE id=$1',newUser);
+ await inviteCall(other,null,{action:"accept",token:newToken},403,false);
+ await inviteCall(adminA,a,{action:"revoke",request_id:newRequest.id,confirmed:true});
+ await inviteCall(newUser,null,{action:"accept",token:newToken},409,false);
+ const expired=await inviteCall(adminA,a,issueBody),expiredToken=new URL(expired.link).hash.slice(1);
+ await q("UPDATE organization_user_invites SET expires_at=now()-interval '1 minute' WHERE request_id=$1",newRequest.id);
+ await inviteCall(newUser,null,{action:"accept",token:expiredToken},409,false);
+ const finalInvite=await inviteCall(adminA,a,issueBody),finalToken=new URL(finalInvite.link).hash.slice(1);
+ assert.equal((await q("SELECT token_hash FROM organization_user_invites WHERE request_id=$1",newRequest.id)).rows[0].token_hash,await inviteHash(finalToken));
+ await inviteCall(newUser,null,{action:"accept",token:finalToken},200,false);
+ await inviteCall(newUser,null,{action:"accept",token:finalToken},409,false);
+ assert.equal((await q("SELECT role FROM memberships WHERE institution_id=$1 AND user_id=$2",a,newUser)).rows[0].role,"teacher");
+ assert.equal((await q("SELECT count(*)::int AS n FROM user_module_permissions WHERE user_id=$1",newUser)).rows[0].n,0);
+ const existingInvite=await inviteCall(adminA,a,{action:"issue",request_id:foreignRequest.id,confirmed:true});
+ await q('INSERT INTO neon_auth."user"(id,email,"emailVerified") VALUES($1,$2,true)',foreign,external.email);
+ await inviteCall(foreign,null,{action:"accept",token:new URL(existingInvite.link).hash.slice(1)},200,false);
+ assert.equal((await q("SELECT count(*)::int AS n FROM memberships WHERE user_id=$1",foreign)).rows[0].n,2);
+ assert.equal((await q("SELECT role FROM memberships WHERE institution_id=$1 AND user_id=$2",b,foreign)).rows[0].role,"manager");
+ assert.equal((await org(adminA,a)).pending.length,0);
+ assert.equal((await q("SELECT count(*)::int AS n FROM organization_user_invite_events WHERE action='accepted'")).rows[0].n,2);
+ }
+
  const text={classContent:"Experimento fictício",classActivity:"Atividade",homeActivity:"Revisão"};
  await call(revoked,"/daily-entries","GET",null,403);
  await call(foreign,"/daily-entries","GET",null,403);
@@ -329,3 +374,5 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  test("Interoperabilidade: campos, cabeçalhos, CSV seguro e JSON fiel",()=>{const b={name:"Teste",destination:"Sistema",format:"csv",delimiter:";",date_format:"iso",bom:true,columns:[{field:"date",header:"Data"},{field:"lessons",header:"Aulas"},{field:"content",header:"Texto"}]};const t=validateExportTemplate(b);assert.ok(t);assert.equal(validateExportTemplate({...b,columns:[...b.columns,{field:"teacher",header:"=X"}]}),null);assert.equal(validateExportTemplate({...b,columns:[...b.columns,{field:"teacher",header:"texto"}]}),null);assert.equal(validateCodes({},t).constructor,Object);const v={id:"v",status:"closed",revision:1,snapshot:{metadata:{start:"2027-01-01",end:"2027-01-31"},entries:[{date:"2027-01-02",lessons:2,content:'=1+1; "teste"'}]}};assert.ok(createExport(v,t,{}).file.includes("'=1+1"));assert.equal(JSON.parse(createExport(v,{...t,format:"json"},{}).file).records[0].Texto,v.snapshot.entries[0].content);assert.throws(()=>createExport({...v,status:"reopened"},t,{}));});
 
 test("Normalização de profissionais não aceita elevação de perfil ou e-mails repetidos",()=>{const r={name:"Nome Teste",email:"  TESTE@example.invalid ",role:"manager"};assert.equal(normalizeIntake([r])[0].email,"teste@example.invalid");assert.equal(normalizeIntake([r,{...r,email:"teste@example.invalid"}]),null);assert.equal(normalizeIntake([{...r,role:"institution_admin"}]),null);assert.equal(normalizeIntake([{...r,department:"a".repeat(121)}]),null);assert.equal(normalizeIntake(Array(501).fill(r)),null)});
+
+test("Convite usa segredo aleatório de 256 bits e hash",async()=>{const a=newInviteToken(),b=newInviteToken();assert.match(a,/^[a-f0-9]{64}$/);assert.notEqual(a,b);assert.notEqual(await inviteHash(a),a);assert.equal(await inviteHash(a),await inviteHash(a))});

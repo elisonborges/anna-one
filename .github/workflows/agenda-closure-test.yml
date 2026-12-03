@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       agenda-test:
-        image: postgres:16
+        image: postgres:18
         env:
           POSTGRES_USER: agenda_test
           POSTGRES_PASSWORD: agenda_test

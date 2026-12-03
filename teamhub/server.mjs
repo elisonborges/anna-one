@@ -649,7 +649,7 @@ const route=async(req,res)=>{
   // No other Nexus endpoint relaxes verification based on this rule.
   if(!req.identityEmail)bad('Entre com sua conta AnnA One para aceitar o convite.',403);
   const hash=createHash('sha256').update(token).digest('hex');
-  const invitations=await sql`SELECT id,organization_id,email,role,project_id,production_role,individual_target,invited_by_subject FROM teamhub.invitations WHERE token_hash=${hash} AND status='pending' AND expires_at>now()`;
+  const invitations=await sql`SELECT id,organization_id,email,role,project_id,production_role,individual_target,invited_by_subject,inviter_institution_id,inviter_institution_name FROM teamhub.invitations WHERE token_hash=${hash} AND status='pending' AND expires_at>now()`;
   if(!invitations.length)bad('Convite expirado, cancelado ou já utilizado.',410);
   const invitation=invitations[0];
   if(invitation.email!==req.identityEmail)bad('Este convite foi emitido para outro e-mail. Entre com a conta convidada do Portal AnnA One.',403);
@@ -669,7 +669,7 @@ const route=async(req,res)=>{
    WHERE id=${invitation.id} AND status='pending' AND expires_at>now()
     AND NOT EXISTS (SELECT 1 FROM teamhub.memberships m
       WHERE m.organization_id=${invitation.organization_id} AND m.auth_subject=${subject})
-   RETURNING organization_id,role,project_id,production_role,individual_target,invited_by_subject
+   RETURNING organization_id,role,project_id,production_role,individual_target,invited_by_subject,inviter_institution_id,inviter_institution_name,id
   ), membership AS (
    INSERT INTO teamhub.memberships(organization_id,auth_subject,role,active)
    SELECT organization_id,${subject},role,true FROM claimed
@@ -687,6 +687,16 @@ const route=async(req,res)=>{
    FROM claimed c JOIN membership m ON m.organization_id=c.organization_id
    JOIN teamhub.production_settings s ON s.project_id=c.project_id AND s.organization_id=c.organization_id
    ON CONFLICT DO NOTHING RETURNING project_id
+  ), institution_link AS (
+   INSERT INTO teamhub.employee_institution_links
+     (organization_id,auth_subject,institution_id,institution_name,invited_by_subject,invitation_id)
+   SELECT c.organization_id,${subject},c.inviter_institution_id,c.inviter_institution_name,c.invited_by_subject,c.id
+   FROM claimed c JOIN membership m ON m.organization_id=c.organization_id
+   WHERE c.inviter_institution_id IS NOT NULL AND c.inviter_institution_name IS NOT NULL
+   ON CONFLICT (organization_id,auth_subject,institution_id) DO UPDATE
+   SET active=true,invited_by_subject=EXCLUDED.invited_by_subject,
+       invitation_id=EXCLUDED.invitation_id,institution_name=EXCLUDED.institution_name
+   RETURNING organization_id
   )
   SELECT m.organization_id FROM membership m`;
   if(!linked.length)bad('O convite não está mais disponível.',409);

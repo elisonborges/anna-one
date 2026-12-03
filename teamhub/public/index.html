@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0c2646"><script src="./theme.js?v=0.1.73"></script><meta name="description" content="AnnA Nexus — gestão de projetos e equipes">
-<title>AnnA Nexus | AnnA One</title><link rel="stylesheet" href="./styles.css?v=0.1.73"><link rel="manifest" href="./manifest.webmanifest"></head>
+<meta name="theme-color" content="#0c2646"><script src="./theme.js?v=0.1.74"></script><meta name="description" content="AnnA Nexus — gestão de projetos e equipes">
+<title>AnnA Nexus | AnnA One</title><link rel="stylesheet" href="./styles.css?v=0.1.74"><link rel="manifest" href="./manifest.webmanifest"></head>
 <body>
-<header class="top"><button id="mobile-menu-toggle" class="icon mobile-menu-toggle" type="button" aria-label="Abrir menu de navegação" aria-controls="nexus-sidebar" aria-expanded="false">☰</button><div class="brand"><img class="logo" src="./anna-symbol.svg" alt="Símbolo AnnA One"><div><strong>AnnA <em>One</em></strong><small>NEXUS · GESTÃO DE EQUIPES</small></div></div><div class="top-actions"><span class="version-tag" title="Versão instalada do AnnA Nexus">v0.1.73</span><button id="notify-header" class="icon notify-header" type="button" aria-label="Abrir notificações">♧<span id="notify-header-count" hidden>0</span></button><button id="theme" class="icon" aria-label="Alternar tema">◐</button><span id="account">Verificando sessão…</span><a id="portal" href="https://annaone.com.br/app/login-neon.html">Portal</a></div></header>
+<header class="top"><button id="mobile-menu-toggle" class="icon mobile-menu-toggle" type="button" aria-label="Abrir menu de navegação" aria-controls="nexus-sidebar" aria-expanded="false">☰</button><div class="brand"><img class="logo" src="./anna-symbol.svg" alt="Símbolo AnnA One"><div><strong>AnnA <em>One</em></strong><small>NEXUS · GESTÃO DE EQUIPES</small></div></div><div class="top-actions"><span class="version-tag" title="Versão instalada do AnnA Nexus">v0.1.74</span><button id="notify-header" class="icon notify-header" type="button" aria-label="Abrir notificações">♧<span id="notify-header-count" hidden>0</span></button><button id="theme" class="icon" aria-label="Alternar tema">◐</button><span id="account">Verificando sessão…</span><a id="portal" href="https://annaone.com.br/app/login-neon.html">Portal</a></div></header>
 <div id="status" role="status" aria-live="polite"></div>
 <section id="signin" class="signin" hidden>
  <div class="signin-card">
@@ -178,9 +178,36 @@ Noite,22:00,06:00</textarea>
   </div>
   <button class="primary" id="production-entry-submit" type="submit">Registrar produção</button>
  </form>
+ <div id="production-blocker-panel" class="production-blocker-panel" hidden>
+  <button type="button" id="production-blocker-toggle" class="secondary" aria-expanded="false" aria-controls="production-blocker-form">Não consegui produzir · Informar impedimento</button>
+  <form id="production-blocker-form" class="production-form" hidden>
+   <h3>Informar impedimento de produção</h3>
+   <p class="muted">Use quando algo impedir seu trabalho. O registro não altera a quantidade produzida.</p>
+   <div class="production-fields">
+    <label>Data do ocorrido<input id="production-blocker-date" type="date" required></label>
+    <label>Motivo<select id="production-blocker-reason" required>
+     <option value="">Selecione o motivo</option>
+     <option value="material">Falta de material</option>
+     <option value="energy">Falta de energia</option>
+     <option value="machine">Problema na máquina</option>
+     <option value="other">Outro problema</option>
+    </select></label>
+   </div>
+   <label>Observações (opcional, exceto em Outro problema)
+    <textarea id="production-blocker-description" rows="3" maxlength="1000" placeholder="Explique o que aconteceu e, se possível, o que é necessário para continuar."></textarea>
+   </label>
+   <div class="production-blocker-actions">
+    <button type="submit" id="production-blocker-save" class="primary">Registrar impedimento</button>
+    <button type="button" id="production-blocker-cancel" class="secondary">Cancelar</button>
+   </div>
+  </form>
+  <p id="production-blocker-feedback" class="muted" role="status"></p>
+ </div>
  <div id="production-inspector-panel" hidden><h3>Aguardando conferência</h3><div id="production-inspector-list"></div></div>
  <div id="production-approvals-panel" hidden><h3>Produções aguardando aprovação do gestor</h3><p class="muted">Lançamentos que precisam da decisão do gestor antes de entrar na meta.</p><div id="production-approvals-list"></div></div>
- <div id="production-history-panel" hidden><h3>Histórico de produção</h3><div id="production-history"></div></div>
+ <div id="production-history-panel" hidden><h3>Histórico de produção</h3><div id="production-history"></div>
+  <h3>Impedimentos informados</h3><div id="production-blockers-history"></div>
+ </div>
  <div id="production-report-panel" hidden>
  <div class="production-section-head"><h3>Relatórios de produção</h3><button id="production-report-refresh" class="secondary" type="button">Atualizar relatórios</button></div>
  <p class="muted">Produção bruta, aprovada, rejeitada e pendente por data operacional, turno e funcionário.</p>
@@ -339,4 +366,4 @@ Noite,22:00,06:00</textarea>
  <button id="attachment-upload" type="button" class="secondary">Enviar anexo</button></div>
 </section>
 <div class="modal-actions"><button type="button" class="secondary" id="cancel">Cancelar</button><button class="primary" type="submit" id="save">Salvar</button></div></form></dialog>
-<script type="module" src="./app.js?v=0.1.73"></script></body></html>
+<script type="module" src="./app.js?v=0.1.74"></script></body></html>

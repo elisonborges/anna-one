@@ -1229,12 +1229,12 @@ const route=async(req,res)=>{
    FROM teamhub.projects p JOIN (
     SELECT organization_id,project_id,auth_subject FROM teamhub.project_members
     UNION SELECT organization_id,project_id,auth_subject FROM teamhub.production_assignments
-    UNION SELECT organization_id,project_id,assignee_subject AS auth_subject FROM teamhub.tasks WHERE assignee_subject IS NOT NULL AND deleted_at IS NULL AND archived_at IS NULL
+    UNION SELECT organization_id,project_id,assignee_subject AS auth_subject FROM teamhub.tasks WHERE assignee_subject IS NOT NULL AND deleted_at IS NULL AND archived_at IS NULL AND status<>'done'
     UNION SELECT t.organization_id,t.project_id,a.auth_subject FROM teamhub.task_assignees a
-     JOIN teamhub.tasks t ON t.id=a.task_id AND t.organization_id=a.organization_id WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
-    UNION SELECT organization_id,project_id,owner_subject AS auth_subject FROM teamhub.subtasks WHERE owner_subject IS NOT NULL
+     JOIN teamhub.tasks t ON t.id=a.task_id AND t.organization_id=a.organization_id WHERE t.deleted_at IS NULL AND t.archived_at IS NULL AND t.status<>'done'
+    UNION SELECT organization_id,project_id,owner_subject AS auth_subject FROM teamhub.subtasks WHERE owner_subject IS NOT NULL AND status<>'done'
     UNION SELECT s.organization_id,s.project_id,a.auth_subject FROM teamhub.subtask_assignees a
-     JOIN teamhub.subtasks s ON s.id=a.subtask_id AND s.organization_id=a.organization_id
+     JOIN teamhub.subtasks s ON s.id=a.subtask_id AND s.organization_id=a.organization_id AND s.status<>'done'
    ) assignment ON assignment.organization_id=p.organization_id AND assignment.project_id=p.id
    JOIN teamhub.memberships m ON m.organization_id=p.organization_id AND m.auth_subject=assignment.auth_subject
    WHERE p.organization_id=${org} AND p.archived_at IS NULL AND assignment.auth_subject IS NOT NULL

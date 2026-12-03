@@ -1228,3 +1228,7 @@ body[data-nexus-role="manager"] .bottom{grid-template-columns:repeat(5,minmax(0,
 .production-heading-line h2{flex:0 0 auto}
 .production-heading-line #production-empty-note{font-size:12px;line-height:1.45}
 .production-heading-line #production-empty-note[hidden]{display:none!important}
+
+/* Nexus v0.1.70 — vínculo institucional do convidado */
+#institution-responsible:not([hidden]){display:block;margin-top:5px;max-width:340px;font-size:11px;line-height:1.4}
+#institution-responsible[hidden],#invite-institution-wrap[hidden],#invite-institution[hidden],#production-assign-institution-wrap[hidden]{display:none!important}

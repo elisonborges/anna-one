@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {chromium} from "playwright";
-const browser=await chromium.launch({headless:true}),base="http://127.0.0.1:8080",school={id:"a",name:"Escola fictícia"},unit={id:"b",name:"Unidade fictícia",parent_name:school.name};
+const browser=await chromium.launch({headless:true}),base="http://127.0.0.1:8080",school={id:"a",name:"Escola fictícia"},unit={id:"b",name:"Unidade fictícia",parent_name:school.name,parent_institution_id:school.id};
 try{
  for(const width of [1280,360]){
  const page=await browser.newPage({viewport:{width,height:900}}),errors=[],writes=[];
@@ -32,7 +32,7 @@ try{
  await page.waitForFunction(()=>document.getElementById("status").textContent.includes("Vínculo atualizado"));
  assert.equal(writes.length,1);assert.equal(writes[0].expected_role,"teacher");assert.equal(writes[0].revision,1);assert.equal(writes[0].role,"manager");assert.equal(writes[0].confirmed,true);
  await page.locator("#peopleRole").selectOption("");await page.getByRole("button",{name:"Editar vínculo de Pessoa A"}).click();assert.equal(await page.locator("#editRole").inputValue(),"manager");
- await page.locator("#institution").selectOption("b");await page.waitForFunction(()=>document.getElementById("scopeHint").textContent.includes("Unidade de"));
+ await page.locator("#unitTarget").selectOption("b");await page.locator("#prepareUnit").click();await page.waitForFunction(()=>document.getElementById("status").textContent.includes("Confira o novo vínculo"));assert.equal(await page.locator("#institution").inputValue(),"b");assert.equal(await page.locator("#email").inputValue(),"a@example.invalid");assert.equal(await page.locator("#role").inputValue(),"manager");assert.equal(await page.locator("#department").inputValue(),"");assert.equal(await page.locator("#intake").isVisible(),true);
  assert.equal(await page.locator("#editPanel").isVisible(),false);assert.equal(writes.length,1);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);assert.deepEqual(errors,[]);await page.close();
  console.log("Gestão de vínculos e isolamento de interface:",width);
  }

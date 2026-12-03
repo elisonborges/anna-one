@@ -1427,3 +1427,39 @@ body[data-nexus-role="manager"] .bottom{grid-template-columns:repeat(5,minmax(0,
 @media(max-width:1050px){.reports-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.reports-visual-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:700px){.reports-detail-grid{grid-template-columns:minmax(0,1fr)}#reports details.reports-detail[open]{grid-column:auto}}
 @media(max-width:480px){#reports .panel{padding:12px}.reports-kpis article{padding:10px}.reports-kpis article strong{font-size:23px}.reports-status-ring{width:118px;height:118px;flex-basis:118px}.reports-status-ring::before{inset:17px}.reports-status-visual{gap:10px}.reports-status-legend{font-size:11px}}
+
+/* Produção: remove espaço de retorno e destaca prazo e status sem alterar navegação */
+#board.production-active>.section-head{display:none!important}
+#board.production-active{padding-top:0}
+.production-panel .production-section-head #production-status{
+ display:inline-flex;align-items:center;justify-content:center;
+ border-radius:999px;padding:7px 13px;font-size:12px;font-weight:800;
+ border:1px solid transparent;line-height:1.25;white-space:nowrap;
+ background:#e7f0ff;color:#1258b4;border-color:#bcd8ff;
+}
+.production-panel #production-status[data-status="active"]{background:#e7f0ff;color:#1258b4;border-color:#bcd8ff}
+.production-panel #production-status[data-status="goal"],
+.production-panel #production-status[data-status="completed"]{background:#e4f7eb;color:#126d38;border-color:#9bdcb4}
+.production-panel #production-status[data-status="overdue"]{background:#ffe9e9;color:#a61d28;border-color:#f0b4b9}
+.production-panel #production-status[data-status="paused"],
+.production-panel #production-status[data-status="review"]{background:#fff3d9;color:#815004;border-color:#eccb7b}
+.production-panel .production-instructions-deadline{
+ background:#fff4db;border:1px solid #eccb7b;border-radius:10px;
+ padding:12px 14px;min-width:0;color:#573e11;
+}
+.production-panel .production-instructions-deadline strong{color:#785009}
+.production-panel .production-instructions-deadline #production-meta{color:#65502a}
+.production-panel .production-instructions-deadline[data-deadline-state="overdue"]{background:#ffe9e9;border-color:#f0b4b9;color:#a61d28}
+.production-panel .production-instructions-deadline[data-deadline-state="overdue"] :is(strong,#production-meta){color:#a61d28}
+.production-panel .production-instructions-deadline[data-deadline-state="completed"]{background:#e4f7eb;border-color:#9bdcb4}
+.production-panel .production-instructions-deadline[data-deadline-state="completed"] :is(strong,#production-meta){color:#126d38}
+:root[data-theme="dark"] .production-panel .production-instructions-deadline{background:#45371c;color:#f7db9c;border-color:#816329}
+:root[data-theme="dark"] .production-panel .production-instructions-deadline :is(strong,#production-meta){color:#f7db9c}
+:root[data-theme="dark"] .production-panel .production-instructions-deadline[data-deadline-state="overdue"]{background:#4b2429;border-color:#a0474f}
+:root[data-theme="dark"] .production-panel .production-instructions-deadline[data-deadline-state="overdue"] :is(strong,#production-meta){color:#ffbfc4}
+:root[data-theme="dark"] .production-panel .production-instructions-deadline[data-deadline-state="completed"]{background:#1a4030;border-color:#328958}
+:root[data-theme="dark"] .production-panel .production-instructions-deadline[data-deadline-state="completed"] :is(strong,#production-meta){color:#aaf0c1}
+@media(max-width:650px){
+ .production-panel .production-instructions-deadline{padding:12px 14px;border:1px solid #eccb7b}
+ .production-panel .production-section-head #production-status{white-space:normal}
+}

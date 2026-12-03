@@ -54,6 +54,27 @@ async function user(req){
   return payload.sub;
  }catch(e){if(e.status)throw e;console.warn('Nexus auth verification failed:',String(e?.code||e?.name||'unknown'));bad('Sessão inválida ou expirada.',401);}
 }
+// Resolve a empresa do administrador pelo Portal (nunca por semelhança de nomes).
+// Quando há vínculos ambíguos, não atribuímos uma empresa automaticamente.
+async function inviterInstitution(req,organizationId){
+ try{
+  const response=await fetch('https://anna-one-auditoria.elisonborg.workers.dev/v1/institution/me',{
+   headers:{Authorization:req.headers.authorization},signal:AbortSignal.timeout(3500),cache:'no-store'
+  });
+  if(!response.ok)return null;
+  const data=await response.json();
+  if(data?.authorized!==true||!Array.isArray(data.institutions))return null;
+  const verified=data.institutions.filter(item=>validId(item?.id)&&typeof item?.name==='string'&&item.name.trim());
+  const [org]=await sql`SELECT master_institution_id FROM teamhub.organizations WHERE id=${organizationId}`;
+  const chosen=org?.master_institution_id
+   ?verified.find(item=>item.id===String(org.master_institution_id))
+   :verified.length===1?verified[0]:null;
+  return chosen?{id:chosen.id,name:chosen.name.trim()}:null;
+ }catch(e){
+  console.warn('Nexus invitation institution lookup unavailable:',String(e?.name||'unknown'));
+  return null;
+ }
+}
 async function membership(subject,org){
  const r=await sql`SELECT m.role FROM teamhub.memberships m
  JOIN teamhub.organizations o ON o.id=m.organization_id
@@ -822,9 +843,10 @@ const route=async(req,res)=>{
      AND status='pending' AND expires_at>now()`;
    if(pending.length)bad('Já existe um convite pendente para este e-mail.',409);
    const token=randomBytes(32).toString('hex'),tokenHash=createHash('sha256').update(token).digest('hex');
+   const inviterCompany=await inviterInstitution(req,org);
    const invitations=await sql`INSERT INTO teamhub.invitations
-    (organization_id,email,role,token_hash,invited_by_subject,expires_at,project_id)
-    VALUES(${org},${email},'member',${tokenHash},${subject},now()+interval '7 days',${cardId})
+    (organization_id,email,role,token_hash,invited_by_subject,expires_at,project_id,inviter_institution_id,inviter_institution_name)
+    VALUES(${org},${email},'member',${tokenHash},${subject},now()+interval '7 days',${cardId},${inviterCompany?.id||null},${inviterCompany?.name||null})
     RETURNING id`;
    const company=await sql`SELECT name,logo_url FROM teamhub.organizations WHERE id=${org}`;
    const inviteUrl=NEXUS_INVITE_URL+'#invite='+token;
@@ -836,7 +858,7 @@ const route=async(req,res)=>{
   return reply(res,405,{error:'Operação não permitida.'});
  }
  if(await handleProduction({req,res,p,org,subject,role,sql,reply,json,canManageProject,
-   notifyDirectCardAssignment,dispatchInvitationEmail,sendEmail:sendCardNotificationEmail,NEXUS_INVITE_URL}))return;
+   notifyDirectCardAssignment,dispatchInvitationEmail,sendEmail:sendCardNotificationEmail,inviterInstitution,NEXUS_INVITE_URL}))return;
  if(role==='guest'&&req.method!=='GET'&&!/^\/api\/notifications\/(?:read-all|[0-9a-f-]+\/read)$/.test(p))
   bad('Convidado possui acesso somente de leitura.',403);
  if(role==='guest'&&/^\/api\/(?:members|my-tasks|my-subtasks|reports|approvals|automation)/.test(p))
@@ -939,9 +961,10 @@ const route=async(req,res)=>{
   if(req.identityEmail===email)bad('Sua conta já está na organização.');
   const token=randomBytes(32).toString('hex');
   const tokenHash=createHash('sha256').update(token).digest('hex');
+  const inviterCompany=await inviterInstitution(req,org);
   try{
-   const rows=await sql`INSERT INTO teamhub.invitations(organization_id,email,role,token_hash,invited_by_subject,expires_at)
-     VALUES(${org},${email},${invitedRole},${tokenHash},${subject},now()+interval '7 days') RETURNING id,email,role,status,expires_at`;
+   const rows=await sql`INSERT INTO teamhub.invitations(organization_id,email,role,token_hash,invited_by_subject,expires_at,inviter_institution_id,inviter_institution_name)
+     VALUES(${org},${email},${invitedRole},${tokenHash},${subject},now()+interval '7 days',${inviterCompany?.id||null},${inviterCompany?.name||null}) RETURNING id,email,role,status,expires_at`;
    await sql`INSERT INTO teamhub.activities(organization_id,actor_subject,action) VALUES(${org},${subject},'invitation.created')`;
    const inviteUrl=NEXUS_INVITE_URL+'#invite='+token;
    const [organization]=await sql`SELECT name,display_name,logo_url FROM teamhub.organizations WHERE id=${org}`;

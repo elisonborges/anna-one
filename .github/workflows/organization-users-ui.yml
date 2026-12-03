@@ -1,7 +1,7 @@
 name: AnnA One - Validar Gestão de Usuários
 on:
   push:
-    branches: [feature/gestao-usuarios-portal-p0-p2, feature/gestao-usuarios-portal-p3]
+    branches: [feature/gestao-usuarios-portal-p0-p2, feature/gestao-usuarios-portal-p3, feature/gestao-usuarios-portal-p4]
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,3 +30,4 @@ jobs:
           python3 -m http.server 8080 --bind 127.0.0.1 > /tmp/anna-people-http.log 2>&1 &
           node tests/organization-users-ui.mjs
           node tests/organization-invites-ui.mjs
+          node tests/organization-memberships-ui.mjs

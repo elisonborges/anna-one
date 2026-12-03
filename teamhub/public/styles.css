@@ -1256,3 +1256,23 @@ body[data-nexus-role="manager"] .bottom{grid-template-columns:repeat(5,minmax(0,
  .production-panel .production-goals .production-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
  .production-panel .nexus-production-tabs button{flex:1 1 calc(50% - 8px)}
 }
+
+/* Nexus v0.1.73 — descrição e prazo dividem a mesma faixa do card */
+.production-panel .production-instructions{
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px;row-gap:12px;
+ align-items:start
+}
+.production-panel .production-instructions-main,
+.production-panel .production-instructions-deadline{min-width:0}
+.production-panel .production-instructions-deadline{
+ border-left:1px solid var(--line);padding-left:20px
+}
+.production-panel .production-instructions #production-meta{
+ margin:3px 0 6px;line-height:1.65;white-space:normal;overflow-wrap:anywhere
+}
+@media(max-width:650px){
+ .production-panel .production-instructions{grid-template-columns:minmax(0,1fr)}
+ .production-panel .production-instructions-deadline{
+  border-left:0;border-top:1px solid var(--line);padding:12px 0 0
+ }
+}

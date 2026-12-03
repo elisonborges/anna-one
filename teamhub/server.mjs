@@ -727,6 +727,27 @@ const route=async(req,res)=>{
     institutionStatus=institutions.length?'linked':'unlinked';
    }
   }catch(error){console.warn('Institution lookup unavailable:',String(error?.name||'unknown'))}
+  // Vínculos recebidos por convite e aceitos no Nexus são mantidos
+  // separadamente das matrículas institucionais do Portal central.
+  const invitationLinks=await sql`SELECT DISTINCT l.institution_id AS id,l.institution_name AS name,
+    l.invited_by_subject,COALESCE(NULLIF(TRIM(pr.display_name),''),NULLIF(TRIM(pr.email),''),'Administrador responsável') AS invited_by
+    FROM teamhub.employee_institution_links l
+    JOIN teamhub.memberships m ON m.organization_id=l.organization_id
+      AND m.auth_subject=l.auth_subject AND m.active=true
+    JOIN teamhub.organizations o ON o.id=l.organization_id AND o.module_enabled=true
+    LEFT JOIN teamhub.member_profiles pr ON pr.auth_subject=l.invited_by_subject
+    WHERE l.auth_subject=${subject} AND l.active=true
+    ORDER BY name LIMIT 20`;
+  for(const link of invitationLinks){
+   const existing=institutions.find(item=>item.id===link.id);
+   if(existing){
+    existing.invited_by=link.invited_by;
+    existing.nexus_invitation=true;
+   }else institutions.push({id:link.id,name:link.name,source:'nexus_invitation',
+    invited_by:link.invited_by,nexus_invitation:true});
+  }
+  institutionNames=institutions.map(item=>item.name);
+  if(institutions.length)institutionStatus='linked';
   return reply(res,200,{institutions,institution_names:institutionNames,institution_status:institutionStatus});
  }
  const org=url.searchParams.get('org')||req.headers['x-organization-id'];

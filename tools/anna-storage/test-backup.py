@@ -25,6 +25,7 @@ def tool(*args, ok=True, env=ENV):
     return r.stdout
 sql(SRC,f"""INSERT INTO public.institutions(id,name,slug) VALUES('{A}','Arquivo A','archive-a'),('{B}','Arquivo B','archive-b');
 INSERT INTO public.app_users(id,email,display_name) VALUES('{U}','archive@example.invalid','Docente teste');
+INSERT INTO public.memberships(institution_id,user_id,role) VALUES('{A}','{U}','teacher'),('{B}','{U}','teacher');
 INSERT INTO public.agenda_teaching_assignments(id,institution_id,teacher_user_id,academic_year,grade,classroom,subject) VALUES('{X}','{A}','{U}',2027,'5','A','Ciências'),('{Y}','{B}','{U}',2027,'5','B','Ciências');
 INSERT INTO public.agenda_daily_entries(assignment_id,author_id,agenda_date,content) VALUES('{X}','{U}','2027-02-01','{{"classContent":"EXCLUSIVO_A"}}'),('{Y}','{U}','2027-02-01','{{"classContent":"EXCLUSIVO_B"}}');
 INSERT INTO public.agenda_daily_entry_history(entry_id,actor_id,snapshot) SELECT id,'{U}',content FROM public.agenda_daily_entries WHERE assignment_id='{X}';""")

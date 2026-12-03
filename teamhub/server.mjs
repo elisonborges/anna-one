@@ -822,8 +822,11 @@ const route=async(req,res)=>{
   const id=req.method==='GET'?url.searchParams.get('project_id'):String(b.project_id||'');
   if(!validId(id))bad('Selecione um projeto válido.',400);
   if(!(await canManageProject(id)))bad('Projeto fora da sua gestão.',403);
-  const cards=await sql`SELECT id,name,card_type,completion_status,access_mode
-   FROM teamhub.projects WHERE id=${id} AND organization_id=${org} AND archived_at IS NULL`;
+  const cards=await sql`SELECT p.id,p.name,p.card_type,p.completion_status,p.access_mode,
+    cfg.goal_mode,cfg.unit,cfg.target
+   FROM teamhub.projects p
+   LEFT JOIN teamhub.production_settings cfg ON cfg.organization_id=p.organization_id AND cfg.project_id=p.id
+   WHERE p.id=${id} AND p.organization_id=${org} AND p.archived_at IS NULL`;
   if(!cards.length)bad('Projeto não encontrado.',404);
   const card=cards[0];
   if(req.method==='GET'){

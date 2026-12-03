@@ -27,6 +27,8 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await db.query('CREATE SCHEMA neon_auth; CREATE TABLE neon_auth."user"(id uuid PRIMARY KEY,email text NOT NULL,"emailVerified" boolean NOT NULL DEFAULT false)');
  await db.query(await readFile(new URL("../migrations/organization-user-invites.sql",import.meta.url),"utf8"));
  await db.query(await readFile(new URL("../migrations/organization-membership-profiles.sql",import.meta.url),"utf8"));
+ await db.query("CREATE SCHEMA business; CREATE TABLE business.test_commercial_rights(institution_id uuid,module_id uuid,enabled boolean,PRIMARY KEY(institution_id,module_id)); CREATE VIEW business.master_effective_institution_modules AS SELECT institution_id,module_id,bool_or(enabled) AS enabled FROM (SELECT institution_id,module_id,enabled FROM public.institution_modules UNION ALL SELECT institution_id,module_id,enabled FROM business.test_commercial_rights) rights GROUP BY institution_id,module_id");
+ await db.query(await readFile(new URL("../migrations/organization-permission-batches.sql",import.meta.url),"utf8"));
  const [a,b,teacher,other,manager,printer,foreign,revoked,module,assignment]=Array.from({length:10},()=>randomUUID());
  const q=(sql,...p)=>db.query(sql,p);
  await q("INSERT INTO institutions(id,name,slug) VALUES ($1,'Escola fictícia A','e2e-a'),($2,'Escola fictícia B','e2e-b')",a,b);
@@ -164,6 +166,59 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
 
  }
 
+
+ {
+ // P5: isolated branch, manual and commercial entitlements, atomic changes.
+ const [personA,personB,unitAdmin,otherModule,blockedModule,plannedModule,deskModule]=Array.from({length:7},()=>randomUUID());
+ for(const [id,role] of [[personA,"teacher"],[personB,"manager"],[unitAdmin,"institution_admin"]]){
+  await q("INSERT INTO app_users(id,email,display_name) VALUES($1,$2,$3)",id,id+"@example.invalid",role);
+  await q("INSERT INTO memberships(institution_id,user_id,role) VALUES($1,$2,$3)",unit,id,role);
+ }
+ for(const [id,code,status] of [[otherModule,"test-labpc","available"],[blockedModule,"test-blocked","available"],[plannedModule,"test-planned","planned"],[deskModule,"service-desk","available"]])
+  await q("INSERT INTO modules(id,code,name,status) VALUES($1,$2,$2,$3)",id,code,status);
+ await q("INSERT INTO institution_modules(institution_id,module_id) VALUES($1,$2),($1,$3),($1,$4),($1,$5),($6,$4),($6,$5)",unit,module,blockedModule,plannedModule,deskModule,a);
+ await q("INSERT INTO business.test_commercial_rights VALUES($1,$2,true),($3,$2,true)",unit,otherModule,a);
+ const catalog=(await org(unitAdmin,unit)).modules;
+ assert.equal(catalog.find(m=>m.module_id===module).can_grant,true);
+ assert.equal(catalog.find(m=>m.module_id===otherModule).can_grant,true);
+ assert.equal(catalog.find(m=>m.module_id===blockedModule).can_grant,false);
+ assert.equal(catalog.find(m=>m.module_id===plannedModule).can_grant,false);
+ assert.equal(catalog.find(m=>m.module_id===deskModule).supported,false);
+ const p={action:"permissions_preview",user_ids:[personA,personB],module_ids:[module,otherModule],enabled:true};
+ await org(adminA,unit,p,403);await org(personA,unit,p,403);
+ await org(unitAdmin,unit,{...p,user_ids:[personA,foreign]},403);
+ await org(unitAdmin,unit,{...p,user_ids:[unitAdmin]},403);
+ await org(unitAdmin,unit,{...p,user_ids:[personA,personA]},400);
+ await org(unitAdmin,unit,{...p,module_ids:[module,blockedModule]},403);
+ await org(unitAdmin,unit,{...p,module_ids:[plannedModule]},403);
+ await org(unitAdmin,unit,{...p,module_ids:[deskModule],enabled:false},403);
+ const preview=await org(unitAdmin,unit,p);
+ assert.equal(preview.changed,4);assert.equal(preview.requested,4);
+ assert.equal((await q("SELECT count(*)::int AS n FROM user_module_permissions WHERE institution_id=$1",unit)).rows[0].n,0);
+ const apply={...p,action:"permissions_apply",snapshot:preview.snapshot,reason:"Implantação autorizada",confirmed:true};
+ await org(unitAdmin,unit,{...apply,confirmed:false},400);
+ await q("UPDATE memberships SET active=false WHERE institution_id=$1 AND user_id=$2",unit,personB);
+ await org(unitAdmin,unit,apply,403);
+ await q("UPDATE memberships SET active=true WHERE institution_id=$1 AND user_id=$2",unit,personB);
+ const saved=await org(unitAdmin,unit,apply);assert.equal(saved.changed,4);
+ assert.equal((await q("SELECT count(*)::int AS n FROM user_module_permissions WHERE institution_id=$1 AND enabled",unit)).rows[0].n,4);
+ assert.equal((await call(personA,"","GET",null,200,unit)).guides.length,0);
+ await org(unitAdmin,unit,apply,409);
+ const noop=await org(unitAdmin,unit,p);assert.equal(noop.changed,0);
+ assert.equal((await org(unitAdmin,unit,{...apply,snapshot:noop.snapshot})).changed,0);
+ const auditBatch=(await q("SELECT * FROM organization_permission_batches WHERE id=$1",saved.batch_id)).rows[0];
+ assert.equal(auditBatch.actor_id,unitAdmin);assert.equal(auditBatch.institution_id,unit);assert.equal(auditBatch.changes.length,4);assert.equal(auditBatch.changes[0].enabled,false);
+ // Commercial rights removed: grants denied, revocations remain available.
+ await q("UPDATE business.test_commercial_rights SET enabled=false WHERE institution_id=$1 AND module_id=$2",a,otherModule);
+ await org(unitAdmin,unit,p,403);
+ const revoke={...p,enabled:false},rev=await org(unitAdmin,unit,revoke);
+ assert.equal(rev.changed,4);
+ const revokedBatch=await org(unitAdmin,unit,{...revoke,action:"permissions_apply",snapshot:rev.snapshot,confirmed:true,reason:"Revogação autorizada"});
+ assert.equal(revokedBatch.changed,4);
+ await call(personA,"","GET",null,403,unit);
+ assert.equal((await q("SELECT count(*)::int AS n FROM organization_permission_batches WHERE institution_id=$1",unit)).rows[0].n,2);
+ assert.equal((await q("SELECT enabled FROM user_module_permissions WHERE institution_id=$1 AND user_id=$2 AND module_id=$3",a,teacher,module)).rows[0].enabled,true);
+ }
  const text={classContent:"Experimento fictício",classActivity:"Atividade",homeActivity:"Revisão"};
  await call(revoked,"/daily-entries","GET",null,403);
  await call(foreign,"/daily-entries","GET",null,403);

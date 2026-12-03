@@ -1116,6 +1116,48 @@ const route=async(req,res)=>{
   ORDER BY CASE m.role WHEN 'admin' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END,m.auth_subject`;
   return reply(res,200,{members,viewer:subject,role});
  }
+ if(p==='/api/team/assignments'&&req.method==='GET'){
+  if(role!=='admin')bad('Acompanhamento da equipe exclusivo do administrador.',403);
+  const projects=await sql`SELECT DISTINCT assignment.auth_subject,p.id AS project_id,p.name AS project_name,
+    p.completion_status,p.paused_at,p.card_type
+   FROM teamhub.projects p JOIN (
+    SELECT organization_id,project_id,auth_subject FROM teamhub.project_members
+    UNION SELECT organization_id,project_id,auth_subject FROM teamhub.production_assignments
+    UNION SELECT organization_id,project_id,assignee_subject AS auth_subject FROM teamhub.tasks WHERE assignee_subject IS NOT NULL AND deleted_at IS NULL AND archived_at IS NULL
+    UNION SELECT t.organization_id,t.project_id,a.auth_subject FROM teamhub.task_assignees a
+     JOIN teamhub.tasks t ON t.id=a.task_id AND t.organization_id=a.organization_id WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
+    UNION SELECT organization_id,project_id,owner_subject AS auth_subject FROM teamhub.subtasks WHERE owner_subject IS NOT NULL
+    UNION SELECT s.organization_id,s.project_id,a.auth_subject FROM teamhub.subtask_assignees a
+     JOIN teamhub.subtasks s ON s.id=a.subtask_id AND s.organization_id=a.organization_id
+    UNION SELECT organization_id,id AS project_id,manager_subject AS auth_subject FROM teamhub.projects WHERE manager_subject IS NOT NULL
+    UNION SELECT organization_id,id AS project_id,owner_subject AS auth_subject FROM teamhub.projects WHERE owner_subject IS NOT NULL
+   ) assignment ON assignment.organization_id=p.organization_id AND assignment.project_id=p.id
+   JOIN teamhub.memberships m ON m.organization_id=p.organization_id AND m.auth_subject=assignment.auth_subject
+   WHERE p.organization_id=${org} AND p.archived_at IS NULL AND assignment.auth_subject IS NOT NULL
+   ORDER BY assignment.auth_subject,p.name LIMIT 3000`;
+  const tasks=await sql`SELECT DISTINCT people.auth_subject,t.id,t.project_id,p.name AS project_name,t.title,t.status,t.paused_at,t.due_at
+   FROM teamhub.tasks t JOIN teamhub.projects p ON p.id=t.project_id AND p.organization_id=t.organization_id
+   JOIN (
+    SELECT organization_id,task_id,auth_subject FROM teamhub.task_assignees
+    UNION SELECT organization_id,id AS task_id,assignee_subject AS auth_subject FROM teamhub.tasks WHERE assignee_subject IS NOT NULL
+   ) people ON people.organization_id=t.organization_id AND people.task_id=t.id
+   JOIN teamhub.memberships m ON m.organization_id=t.organization_id AND m.auth_subject=people.auth_subject
+   WHERE t.organization_id=${org} AND t.deleted_at IS NULL AND t.archived_at IS NULL
+     AND t.status<>'done' AND p.archived_at IS NULL
+   ORDER BY people.auth_subject,t.title LIMIT 3000`;
+  const subtasks=await sql`SELECT DISTINCT people.auth_subject,s.id,s.project_id,p.name AS project_name,s.title,s.status,s.due_at
+   FROM teamhub.subtasks s JOIN teamhub.projects p ON p.id=s.project_id AND p.organization_id=s.organization_id
+   JOIN teamhub.tasks t ON t.id=s.task_id AND t.organization_id=s.organization_id
+   JOIN (
+    SELECT organization_id,subtask_id,auth_subject FROM teamhub.subtask_assignees
+    UNION SELECT organization_id,id AS subtask_id,owner_subject AS auth_subject FROM teamhub.subtasks WHERE owner_subject IS NOT NULL
+   ) people ON people.organization_id=s.organization_id AND people.subtask_id=s.id
+   JOIN teamhub.memberships m ON m.organization_id=s.organization_id AND m.auth_subject=people.auth_subject
+   WHERE s.organization_id=${org} AND s.status<>'done'
+     AND t.deleted_at IS NULL AND t.archived_at IS NULL AND p.archived_at IS NULL
+   ORDER BY people.auth_subject,s.title LIMIT 3000`;
+  return reply(res,200,{projects,tasks,subtasks,generated_at:new Date().toISOString()});
+ }
  if(p==='/api/my-tasks'&&req.method==='GET'){
   const showArchived=url.searchParams.get('archived')==='1';
   const tasks=await sql`SELECT t.id,t.title,t.status,t.priority,t.due_at,t.project_id,p.name AS project_name,t.paused_at,t.archived_at,t.created_at,t.treatment_status FROM teamhub.tasks t JOIN teamhub.projects p ON p.id=t.project_id AND p.organization_id=t.organization_id WHERE t.organization_id=${org} AND t.deleted_at IS NULL AND (t.archived_at IS NULL OR ${showArchived}) AND (${unrestricted} OR (p.access_mode='organization' AND ${role!=='guest'}) OR (p.owner_subject=${subject} AND ${role!=='guest'}) OR p.manager_subject=${subject} OR EXISTS (SELECT 1 FROM teamhub.project_members pm WHERE pm.organization_id=${org} AND pm.project_id=p.id AND pm.auth_subject=${subject})) AND (t.assignee_subject=${subject} OR EXISTS (SELECT 1 FROM teamhub.task_assignees a WHERE a.task_id=t.id AND a.organization_id=t.organization_id AND a.auth_subject=${subject})) AND p.archived_at IS NULL ORDER BY (t.status='done'),t.due_at NULLS LAST,t.created_at DESC LIMIT 200`;

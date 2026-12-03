@@ -815,6 +815,43 @@ const route=async(req,res)=>{
   ORDER BY s.due_date,p.created_at DESC LIMIT 200`;
   return reply(res,200,{cards:rows});
  }
+
+ // Transferência pontual de responsabilidade no projeto, sem mexer em contas ou históricos.
+ if(p==='/api/team/transfer-responsibility'&&req.method==='POST'){
+  if(!['admin','manager'].includes(role))bad('Ação reservada ao administrador ou gestor.',403);
+  const b=await json(req);
+  const id=String(b.project_id||''),worker=String(b.from_subject||'');
+  const successor=String(b.to_subject||''),kind=String(b.kind||'');
+  if(!validId(id)||!worker||!successor||worker===successor)bad('Selecione um projeto e outro responsável válido.',400);
+  if(!['owner','manager'].includes(kind))bad('Tipo de responsabilidade inválido.',400);
+  if(kind==='manager'&&role!=='admin')bad('A transferência de gestor principal exige administrador.',403);
+  if(!(await canManageProject(id)))bad('Projeto fora da sua gestão.',403);
+  const current=await sql`SELECT id,name,owner_subject,manager_subject
+   FROM teamhub.projects WHERE organization_id=${org} AND id=${id} AND archived_at IS NULL`;
+  if(!current.length)bad('Projeto não encontrado.',404);
+  const previous=kind==='manager'?current[0].manager_subject:current[0].owner_subject;
+  if(previous!==worker)bad('Este colaborador não ocupa mais essa responsabilidade. Atualize a equipe.',409);
+  const eligible=await sql`SELECT 1 FROM teamhub.memberships
+   WHERE organization_id=${org} AND auth_subject=${successor} AND active=true
+     AND (${kind==='owner'}::boolean OR role='manager') LIMIT 1`;
+  if(!eligible.length)bad('Escolha um integrante ativo autorizado a assumir esta responsabilidade.',403);
+  const change=await sql`WITH changed AS(
+    UPDATE teamhub.projects SET
+     owner_subject=CASE WHEN ${kind}='owner' THEN ${successor} ELSE owner_subject END,
+     manager_subject=CASE WHEN ${kind}='manager' THEN ${successor} ELSE manager_subject END
+    WHERE organization_id=${org} AND id=${id} AND archived_at IS NULL
+     AND (CASE WHEN ${kind}='owner' THEN owner_subject ELSE manager_subject END)=${worker}
+    RETURNING id,owner_subject,manager_subject
+   ), audited AS(
+    INSERT INTO teamhub.activities(organization_id,actor_subject,action,project_id)
+    SELECT ${org}::uuid,${subject},${'project.responsibility.'+kind+'.transferred'},id
+    FROM changed RETURNING id
+   ) SELECT changed.id,changed.owner_subject,changed.manager_subject
+   FROM changed JOIN audited ON true`;
+  if(!change.length)bad('A responsabilidade foi alterada por outra sessão. Atualize a página.',409);
+  if(kind==='owner')await notifyMembers(org,subject,[successor],'project.assigned','Você recebeu um projeto',current[0].name,id);
+  return reply(res,200,{transferred:true,project:change[0]});
+ }
  // Gestão de participações limitada ao card; nunca modifica login ou perfil global.
  if(p==='/api/team/project-members'&&['GET','POST','PATCH','DELETE'].includes(req.method)){
   if(!['admin','manager'].includes(role))bad('Operação reservada ao gestor ou administrador.',403);

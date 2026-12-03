@@ -851,6 +851,23 @@ function showInviteSignin(messageText=''){
  $('signin').hidden=false;
  if(messageText)$('signin-feedback').textContent=messageText;
 }
+$('logout').addEventListener('click',async()=>{
+ if(!state.auth)return;
+ const button=$('logout');button.disabled=true;
+ try{
+  await state.auth.signOut();
+  state.jwt=null;state.subject=null;state.org=null;state.role=null;
+  state.project=null;state.projects=[];state.tasks=[];state.members=[];
+  $('app').hidden=true;
+  $('account').textContent='Não conectado';
+  $('signin-password').value='';
+  showInviteSignin('Sessão encerrada. Entre novamente para acessar o Nexus.');
+  message('Você saiu do AnnA Nexus.');
+ }catch(error){
+  button.disabled=false;
+  message('Não foi possível encerrar a sessão: '+(error?.message||'tente novamente.'),true);
+ }
+});
 $('signin-switch-mode').addEventListener('click',()=>setInviteAuthMode($('signup-form').hidden));
 $('invitation-change-account').addEventListener('click',async()=>{
  try{

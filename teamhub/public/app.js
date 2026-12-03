@@ -59,7 +59,7 @@ const assignedUI=t=>!!t&&(t.assignee_subject===state.subject||(Array.isArray(t.a
 const canExecuteUI=t=>canManageUI(state.project)||(['member','manager'].includes(state.role)&&assignedUI(t));
 const roleViews={
  admin:['overview','projects','board','mytasks','calendar','approvals','reports','notifications','team'],
- manager:['overview','projects','board','mytasks','calendar','approvals','reports','notifications'],
+ manager:['overview','projects','board','mytasks','calendar','approvals','reports','notifications','team'],
  member:['overview','projects','board','mytasks','calendar','approvals','notifications'],
  guest:['projects','board','calendar','notifications']
 };
@@ -705,9 +705,11 @@ async function loadMembers(){
 let teamAssignments={projects:[],tasks:[],subtasks:[]};
 function renderTeamWorkload(){
  const host=$('team-workload-list');host.replaceChildren();
- if(state.role!=='admin')return;
+ if(!['admin','manager'].includes(state.role))return;
  const term=$('team-workload-search').value.trim().toLocaleLowerCase('pt-BR');
- const members=state.members.filter(m=>(memberName(m.auth_subject)+' '+(m.email||'')).toLocaleLowerCase('pt-BR').includes(term));
+ const visibleSubjects=new Set([...(teamAssignments.projects||[]),...(teamAssignments.tasks||[]),...(teamAssignments.subtasks||[])].map(x=>x.auth_subject));
+ const members=state.members.filter(m=>(state.role==='admin'||visibleSubjects.has(m.auth_subject))
+  &&(memberName(m.auth_subject)+' '+(m.email||'')).toLocaleLowerCase('pt-BR').includes(term));
  if(!members.length){host.textContent='Nenhum colaborador corresponde à busca.';return;}
  const labels={todo:'A fazer',doing:'Em andamento',done:'Concluída',active:'Em andamento',review:'Aguardando validação',completed:'Concluído'};
  for(const member of members){
@@ -745,7 +747,7 @@ function renderTeamWorkload(){
  }
 }
 async function loadTeamWorkload(){
- if(state.role!=='admin'){ $('team-workload-panel').hidden=true;return; }
+ if(!['admin','manager'].includes(state.role)){ $('team-workload-panel').hidden=true;return; }
  $('team-workload-panel').hidden=false;
  $('team-workload-list').textContent='Carregando projetos e atividades…';
  try{
@@ -2400,7 +2402,11 @@ document.querySelectorAll('[data-view]').forEach(x=>x.addEventListener('click',a
  try{
   if(view==='projects')await refreshProjects({lightweight:true});
   if(view==='mytasks')await loadMyTasks();
-  if(view==='team'){await Promise.all([loadMembers(),loadInvitations()]);await loadTeamWorkload();}
+  if(view==='team'){
+   $('team-admin-panel').hidden=state.role!=='admin';
+   await Promise.all([loadMembers(),loadInvitations()]);
+   await loadTeamWorkload();
+  }
   if(view==='reports')await Promise.all([loadReports(),loadAutomationMonitor()]);
   if(view==='notifications')await Promise.all([loadNotifications(),loadNotificationPreferences()]);
   if(view==='calendar')await loadCalendar();

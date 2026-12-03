@@ -89,6 +89,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  assert.equal((await q("SELECT count(*)::int AS n FROM memberships WHERE institution_id=$1 AND user_id=$2",a,foreign)).rows[0].n,0);
  assert.equal((await q("SELECT actor_id FROM organization_user_import_batches WHERE id=$1",queued.batch_id)).rows[0].actor_id,adminA);
  assert.equal((await org(adminA,a)).pending.length,2);
+ {
  const requests=(await org(adminA,a)).pending;
  const newRequest=requests.find(x=>x.email===row.email),foreignRequest=requests.find(x=>x.email===external.email);
  const inviteCall=async(actor,inst,body,expected=200,adminRoute=true)=>{
@@ -128,6 +129,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  assert.equal((await q("SELECT role FROM memberships WHERE institution_id=$1 AND user_id=$2",b,foreign)).rows[0].role,"manager");
  assert.equal((await org(adminA,a)).pending.length,0);
  assert.equal((await q("SELECT count(*)::int AS n FROM organization_user_invite_events WHERE action='accepted'")).rows[0].n,2);
+ }
 
  const text={classContent:"Experimento fictício",classActivity:"Atividade",homeActivity:"Revisão"};
  await call(revoked,"/daily-entries","GET",null,403);

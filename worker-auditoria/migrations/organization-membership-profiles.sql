@@ -46,6 +46,21 @@ BEGIN
 END $$;
 CREATE TRIGGER organization_profile_from_invite AFTER UPDATE OF accepted_at ON public.organization_user_invites
 FOR EACH ROW EXECUTE FUNCTION public.organization_profile_from_invite();
+-- Recupera metadados de eventuais convites aceitos antes da migração P4, sem sobrescrever perfis.
+WITH recovered AS (
+ INSERT INTO public.organization_membership_profiles(institution_id,user_id,department,job_title,updated_by)
+ SELECT DISTINCT ON (r.institution_id,v.accepted_by) r.institution_id,v.accepted_by,r.department,r.job_title,v.accepted_by
+ FROM public.organization_user_requests r JOIN public.organization_user_invites v ON v.request_id=r.id
+ JOIN public.memberships m ON m.institution_id=r.institution_id AND m.user_id=v.accepted_by
+ WHERE r.status='accepted' AND v.accepted_at IS NOT NULL
+ ORDER BY r.institution_id,v.accepted_by,v.accepted_at DESC,r.id
+ ON CONFLICT(institution_id,user_id) DO NOTHING RETURNING *
+)
+INSERT INTO public.organization_membership_events(institution_id,user_id,actor_id,action,before_state,after_state,reason)
+SELECT p.institution_id,p.user_id,p.updated_by,'profile_created','{}'::jsonb,
+ jsonb_build_object('role',m.role,'department',p.department,'job_title',p.job_title,'revision',p.revision),'Recuperação de dados do convite aceito'
+FROM recovered p JOIN public.memberships m ON m.institution_id=p.institution_id AND m.user_id=p.user_id;
+
 
 -- Edição limitada aos perfis operacionais. Não promove administradores, não revoga
 -- nem concede permissões e não move usuários entre organizações.
@@ -71,6 +86,9 @@ BEGIN
  IF m.role<>p_expected_role OR old_revision<>p_revision THEN RETURN jsonb_build_object('error','stale'); END IF;
  changing_role:=m.role<>p_role;
  IF changing_role THEN
+  -- Bloqueia alterações simultâneas dos registros existentes; novos registros dependem da FK do vínculo.
+  PERFORM 1 FROM public.user_module_permissions WHERE institution_id=p_institution AND user_id=p_user FOR UPDATE;
+  PERFORM 1 FROM public.agenda_teaching_assignments WHERE institution_id=p_institution AND teacher_user_id=p_user FOR UPDATE;
   IF EXISTS(SELECT 1 FROM public.user_module_permissions WHERE institution_id=p_institution AND user_id=p_user AND enabled)
   THEN RETURN jsonb_build_object('error','module_permissions'); END IF;
   IF EXISTS(SELECT 1 FROM public.agenda_teaching_assignments WHERE institution_id=p_institution AND teacher_user_id=p_user AND active)

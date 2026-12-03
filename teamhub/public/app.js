@@ -284,10 +284,13 @@ async function loadPersonalHome(){
   const open=tasks.filter(x=>x.status!=='done');
   const doing=tasks.filter(x=>x.status==='doing');
   const today=todayInFortaleza(),soon=tasks.filter(x=>x.status!=='done'&&x.due_at&&String(x.due_at).slice(0,10)<=today);
-  $('member-total').textContent=String(open.length);
-  $('member-doing').textContent=String(doing.length);
-  $('member-due').textContent=String(soon.length);
-  $('member-subtasks').textContent=String(subtasks.filter(x=>x.status!=='done').length);
+  const memberMetrics={total:open.length,doing:doing.length,due:soon.length,subtasks:subtasks.filter(x=>x.status!=='done').length};
+  const memberScale=Math.max(1,...Object.values(memberMetrics));
+  for(const [key,count] of Object.entries(memberMetrics)){
+   $('member-'+key).textContent=String(count);
+   $('member-chart-'+key+'-value').textContent=String(count);
+   $('member-chart-'+key).style.width=(count/memberScale*100)+'%';
+  }
   $('member-home-list').replaceChildren();
   const rows=open.slice(0,12).map(task=>{
    const btn=makeAction('Abrir',async()=>{try{await openTaskFromList(task)}catch(e){message(e.message,true)}});

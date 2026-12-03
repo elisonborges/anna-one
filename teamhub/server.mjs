@@ -872,6 +872,10 @@ const route=async(req,res)=>{
   if(req.method==='DELETE'){
    if(worker===subject)bad('Não é permitido remover sua própria participação.',409);
    if(!worker||worker.length>200)bad('Colaborador inválido.',400);
+   const responsibility=await sql`SELECT 1 FROM teamhub.projects
+    WHERE organization_id=${org} AND id=${id}
+      AND (manager_subject=${worker} OR owner_subject=${worker}) LIMIT 1`;
+   if(responsibility.length)bad('Este colaborador ainda é responsável pelo projeto. Altere o responsável antes de excluir seu vínculo.',409);
    const found=await sql`SELECT 1 FROM teamhub.project_members
     WHERE organization_id=${org} AND project_id=${id} AND auth_subject=${worker}
     UNION SELECT 1 FROM teamhub.production_assignments

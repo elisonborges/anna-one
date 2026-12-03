@@ -1241,6 +1241,36 @@ async function loadMySubtasks(){
  });
  renderTable('my-subtasks',['Subtarefa','Projeto','Tarefa principal','Situação','Prazo','Ações'],rows);
 }
+async function loadMyProductions(){
+ const host=$('my-productions');
+ host.textContent='Carregando produções atribuídas…';
+ try{
+  const result=await api('/api/my-productions'+qs());
+  const rows=(result.productions||[]).map(item=>{
+   const actions=document.createElement('div');actions.className='mytask-actions';
+   const open=makeAction('Abrir produção',async()=>{
+    try{
+     let card=state.projects.find(p=>p.id===item.project_id);
+     if(!card){await refreshProjects({lightweight:true});card=state.projects.find(p=>p.id===item.project_id);}
+     if(!card)throw Error('O projeto não está disponível entre seus acessos autorizados.');
+     await openProject(card);
+    }catch(error){message(error.message,true);}
+   });
+   actions.append(open);
+   const today=todayInFortaleza(),due=String(item.due_date||'').slice(0,10);
+   const complete=item.completion_status==='completed';
+   const paused=!!item.paused_at;
+   const status=complete?'Concluído':item.completion_status==='review'?'Aguardando validação'
+    :paused?'Em pausa':due&&due<today?'Prazo vencido':'Em andamento';
+   const date=due?due.split('-').reverse().join('/'):'—';
+   const role=({operator:'Operador',inspector:'Conferente',viewer:'Acompanhamento'})[item.production_role]||'Integrante';
+   return [item.project_name,role,status,date,actions];
+  });
+  renderTable('my-productions',['Produção / Projeto','Participação','Situação','Prazo','Ação'],rows);
+ }catch(error){
+  host.textContent='Não foi possível carregar as produções atribuídas: '+error.message;
+ }
+}
 async function loadMyTasks(){
  const includeArchived=$('show-archived').checked?'&archived=1':'';
  const data=await api('/api/my-tasks'+qs()+includeArchived);
@@ -1270,7 +1300,7 @@ async function loadMyTasks(){
    task.due_at?new Date(task.due_at).toLocaleDateString('pt-BR',{timeZone:'UTC'}):'—',controls];
  });
  renderTable('mine',['Tarefa','Projeto','Situação','Prazo','Ações'],rows);
- await loadMySubtasks();
+ await Promise.all([loadMySubtasks(),loadMyProductions()]);
 }
 let reportSnapshot=null;
 async function loadAutomationMonitor(){

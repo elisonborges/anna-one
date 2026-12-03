@@ -11,7 +11,7 @@ import struct
 import subprocess
 import tempfile
 from datetime import datetime, timezone
-from urllib.parse import urlparse
+from urllib.parse import urlparse, unquote, parse_qsl
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 MAGIC = b"ANNA-BACKUP-1\n"
@@ -112,7 +112,20 @@ def connection_env(name):
     if parsed.scheme not in ("postgres", "postgresql") or not parsed.hostname:
         raise ValueError("Conexão PostgreSQL inválida.")
     env = {k:v for k,v in os.environ.items() if not k.startswith("PG")}
-    env["PGDATABASE"] = url
+    if not parsed.path or parsed.path == "/" or not parsed.username or parsed.fragment:
+        raise ValueError("Informe usuário e banco na conexão.")
+    env.update(PGHOST=parsed.hostname, PGPORT=str(parsed.port or 5432),
+               PGDATABASE=unquote(parsed.path[1:]), PGUSER=unquote(parsed.username),
+               PGPASSWORD=unquote(parsed.password or ""), PGCONNECT_TIMEOUT="10")
+    if parsed.hostname != "127.0.0.1":
+        env["PGSSLMODE"] = "require"
+    for name, value in parse_qsl(parsed.query, strict_parsing=True):
+        if name == "sslmode" and value in ("require", "verify-ca", "verify-full"):
+            env["PGSSLMODE"] = value
+        elif name == "channel_binding" and value in ("require", "prefer"):
+            env["PGCHANNELBINDING"] = value
+        else:
+            raise ValueError("Parâmetro de conexão não suportado.")
     return env, parsed
 
 def backup(args, key):
@@ -153,7 +166,7 @@ def archive(args, key):
 def restore(args, key):
     env, p = connection_env("ANNA_RESTORE_DATABASE_URL")
     # Strict local-only target; disallow URI options capable of redirecting libpq.
-    if p.hostname != "127.0.0.1" or not p.path.startswith("/anna_restore_") or p.query or p.fragment:
+    if p.hostname != "127.0.0.1" or not __import__("re").fullmatch(r"/anna_restore_[a-z0-9_]+", p.path) or p.query or p.fragment:
         raise ValueError("Restauração permitida somente em banco local anna_restore_*, sem parâmetros URI.")
     with tempfile.TemporaryDirectory() as tmp:
         dump = Path(tmp) / "database.dump"
@@ -165,8 +178,7 @@ def restore(args, key):
         if result.strip() != b"0":
             raise ValueError("Banco de restauração não está vazio.")
         run(["pg_restore", "--exit-on-error", "--single-transaction", "--no-owner", "--no-privileges",
-             "--no-password", "--dbname=" + p.path[1:], str(dump)], {**env, "PGHOST":"127.0.0.1",
-             "PGPORT":str(p.port or 5432), "PGUSER":p.username or "", "PGPASSWORD":__import__("urllib.parse",fromlist=["unquote"]).unquote(p.password or "")})
+             "--no-password", "--dbname=" + env["PGDATABASE"], str(dump)], env)
     print("Restauração local concluída. Valide registros e permissões antes de qualquer uso.")
 
 def main():

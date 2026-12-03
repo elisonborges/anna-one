@@ -1276,3 +1276,20 @@ body[data-nexus-role="manager"] .bottom{grid-template-columns:repeat(5,minmax(0,
   border-left:0;border-top:1px solid var(--line);padding:12px 0 0
  }
 }
+
+/* Nexus v0.1.74 — impedimentos, sem alterar o lançamento de quantidades */
+.production-panel #production-blocker-panel[hidden],
+.production-panel #production-blocker-form[hidden]{display:none!important}
+.production-panel .production-blocker-panel{margin:8px 0 14px}
+.production-panel #production-blocker-toggle{min-height:44px}
+.production-panel #production-blocker-form{margin:10px 0 0}
+.production-panel #production-blocker-form h3{margin:0 0 8px}
+.production-panel #production-blocker-form p{font-size:12px;margin:0 0 12px}
+.production-panel #production-blocker-form textarea{display:block;width:100%;box-sizing:border-box;min-height:78px;margin-top:6px}
+.production-panel .production-blocker-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.production-panel #production-blocker-feedback:not(:empty){margin:8px 0;font-size:12px}
+.production-panel #production-blockers-history{margin-bottom:10px}
+@media(max-width:520px){
+ .production-panel .production-blocker-actions>*{flex:1 1 100%}
+ .production-panel #production-blocker-toggle{width:100%}
+}

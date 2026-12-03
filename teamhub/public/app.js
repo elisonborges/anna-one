@@ -2656,7 +2656,21 @@ async function loadProduction(){
   cell.append(k,v);stats.append(cell);
  }
  $('production-progress-fill').style.width=Math.min(100,done/target*100)+'%';
- $('production-status').textContent=done>=target?'Meta atingida':'Em andamento';
+ const productionStatus=$('production-status');
+ const dueDay=String(cfg.due_date||'').slice(0,10);
+ const currentDay=todayInFortaleza();
+ const completion=cfg.completion_status||state.project?.completion_status||'active';
+ const paused=!!(cfg.paused_at||state.project?.paused_at);
+ const statusKind=completion==='completed'?'completed'
+  :completion==='review'?'review'
+  :paused?'paused'
+  :dueDay&&dueDay<currentDay&&done<target?'overdue'
+  :done>=target?'goal':'active';
+ const statusLabels={completed:'Concluído',review:'Aguardando validação',paused:'Em pausa',overdue:'Prazo vencido',goal:'Meta atingida',active:'Em andamento'};
+ productionStatus.textContent=statusLabels[statusKind];
+ productionStatus.dataset.status=statusKind;
+ const deadlineBox=document.querySelector('.production-panel .production-instructions-deadline');
+ if(deadlineBox)deadlineBox.dataset.deadlineState=completion==='completed'?'completed':dueDay&&dueDay<currentDay?'overdue':dueDay&&dueDay<=new Date(Date.parse(currentDay+'T12:00:00Z')+3*86400000).toISOString().slice(0,10)?'soon':'normal';
  $('production-meta').textContent='Prazo: '+String(cfg.due_date).slice(0,10)+
   ' · '+(cfg.goal_mode==='collective'?'Meta coletiva':'Metas individuais')+
   ' · '+(cfg.approval_required?'Aprovação do gestor':'Registro automático')+

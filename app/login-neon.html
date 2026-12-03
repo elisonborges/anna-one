@@ -19,24 +19,41 @@ main small{margin-top:9px}
 </style></head>
 <body><header class="anna-header"><div class="anna-header-inner"><a class="anna-brand" href="../"><img src="../assets/anna-symbol.svg" alt="Símbolo AnnA One"><span><strong>AnnA <span>One</span></strong><small>TECNOLOGIA E EDUCAÇÃO JUNTAS</small></span></a><a class="anna-back" href="../">← AnnA One</a></div></header><main><h1>AnnA One</h1><p>Entre com sua conta para acessar a plataforma.</p><form id="login"><label for="email">E-mail</label><input id="email" type="email" autocomplete="username" required><label for="password">Senha</label><input id="password" type="password" autocomplete="current-password" required><button id="enter" type="submit">Entrar</button></form><p id="message" role="status">Verificando sessão…</p><small><a href="./password-recovery.html">Primeiro acesso ou recuperar senha</a> · <a href="../">Voltar ao site</a></small></main>
 <script type="module">
-const message=document.getElementById('message'),button=document.getElementById('enter');
-const params=new URLSearchParams(location.search);if(params.get("signed_out")==="1"){message.textContent="Sessão encerrada com sucesso. Entre novamente quando desejar.";message.style.color="#17643a";}const destination=params.get('next')==='master'?'./admin-master-preview.html':'./';
+const message=document.getElementById('message'),button=document.getElementById('enter'),form=document.getElementById('login');
+const params=new URLSearchParams(location.search),destination=params.get('next')==='master'?'./admin-master-preview.html':'./';
+const say=(value,error=false)=>{message.textContent=value;message.style.color=error?'#a12626':'#526b83';};
+const userOf=r=>r?.data?.user||r?.data?.session?.user;
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function describe(e){
+ const code=String(e?.code||e?.error?.code||'').toUpperCase(),status=Number(e?.status||e?.statusCode||0);
+ if(code==='EMAIL_NOT_VERIFIED')return 'Confirme seu e-mail antes de entrar. Utilize o convite recebido ou a opção de recuperação.';
+ if(status===429||code.includes('RATE_LIMIT'))return 'Muitas tentativas. Aguarde alguns minutos antes de tentar novamente.';
+ if(status>=500||e instanceof TypeError||code==='NETWORK_ERROR')return 'Não foi possível comunicar com o serviço de autenticação. Tente novamente em instantes.';
+ if(code==='NO_SESSION')return 'A autenticação não estabeleceu uma sessão. Verifique se o navegador permite cookies e tente novamente.';
+ if(status===401||code==='INVALID_EMAIL_OR_PASSWORD'||code==='INVALID_PASSWORD')return 'E-mail ou senha inválidos. Confira os dados ou utilize a recuperação de senha.';
+ return 'Não foi possível concluir o acesso. Tente novamente ou utilize a recuperação de senha.';
+}
+button.disabled=true;
 try{
  const {createAuthClient}=await import('https://esm.sh/@neondatabase/auth@0.5.0-beta?bundle');
  const auth=createAuthClient('https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth');
- const existing=await auth.getSession();
- if(existing?.data?.user||existing?.data?.session?.user){location.replace(destination);}
- else if(params.get('signed_out')!=='1'){message.textContent='Informe seu e-mail e senha.';}
- document.getElementById('login').addEventListener('submit',async event=>{
-  event.preventDefault();button.disabled=true;message.textContent='Autenticando…';
+ form.addEventListener('submit',async event=>{
+  event.preventDefault();if(button.disabled)return;button.disabled=true;say('Autenticando…');
   try{
    const result=await auth.signIn.email({email:document.getElementById('email').value.trim(),password:document.getElementById('password').value});
-   if(result?.error)throw Error('invalid credentials');
-   const verified=await auth.getSession();
-   if(!verified?.data?.user&&!verified?.data?.session?.user)throw Error('no session');
-   location.replace(destination);
-  }catch{message.textContent='Não foi possível entrar. Confira suas credenciais e tente novamente.';}
+   if(result?.error)throw result.error;
+   for(const delay of [0,350,900]){
+    if(delay)await wait(delay);
+    const verified=await auth.getSession();
+    if(userOf(verified)){location.replace(destination);return;}
+    if(verified?.error)throw verified.error;
+   }
+   throw {code:'NO_SESSION'};
+  }catch(e){say(describe(e),true);}
   finally{button.disabled=false;}
  });
-}catch{message.textContent='Serviço de autenticação temporariamente indisponível.';button.disabled=true;}
+ try{const existing=await auth.getSession();if(userOf(existing)){location.replace(destination);}else if(existing?.error){say(describe(existing.error),true);}else{say(params.get('signed_out')==='1'?'Sessão encerrada com sucesso. Entre novamente quando desejar.':'Informe seu e-mail e senha.');}}
+ catch(e){say(describe(e),true);}
+ finally{button.disabled=false;}
+}catch{say('Serviço de autenticação temporariamente indisponível. Atualize a página para tentar novamente.',true);}
 </script><footer class="anna-footer"><strong>AnnA One</strong> · Tecnologia e Educação Juntas<br>© 2026 AnnA One. Todos os direitos reservados.<br>Desenvolvido por Prof. Elison Borges · Projeto e desenvolvimento original.</footer></body></html>

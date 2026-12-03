@@ -2427,7 +2427,7 @@ $('invite-copy').addEventListener('click',async()=>{
  catch{ $('invite-link').focus();$('invite-link').select();message('Selecione e copie o link apresentado.');}
 });
 $('guest-projects-refresh').addEventListener('click',async()=>{try{await refreshProjects();message(state.projects.length?'Projetos autorizados atualizados.':'Ainda não há projetos compartilhados.')}catch(e){message(e.message,true)}});
-$('back-projects').onclick=async()=>{await refreshProjects();show('projects')};
+// Navegação de volta aos projetos feita pelo menu lateral (sem botão redundante).
 $('new-project').onclick=()=>modal('project');
 $('new-production').onclick=()=>{const form=$('production-create-form');form.hidden=!form.hidden;if(!form.hidden){$('production-create-due').min=todayInFortaleza();$('production-create-name').focus();}};
 $('production-create-cancel').onclick=()=>{$('production-create-form').hidden=true};

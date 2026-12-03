@@ -102,5 +102,24 @@ BEGIN
  IF changed IS NOT NULL THEN INSERT INTO public.anna_storage_events(institution_id,actor_id,action,details) VALUES(p_inst,p_actor,'ready',jsonb_build_object('id',p_id)); END IF;
  RETURN jsonb_build_object('ok',EXISTS(SELECT 1 FROM public.anna_storage_files WHERE id=p_id AND institution_id=p_inst AND status='ready'));
 END $$;
+-- Conservative operation allowances for this service, not the provider account.
+CREATE TABLE public.anna_storage_operation_months (
+ month date PRIMARY KEY,
+ writes integer NOT NULL DEFAULT 0 CHECK(writes BETWEEN 0 AND 100000),
+ reads integer NOT NULL DEFAULT 0 CHECK(reads BETWEEN 0 AND 1000000)
+);
+ALTER TABLE public.anna_storage_operation_months ENABLE ROW LEVEL SECURITY;
+CREATE FUNCTION public.anna_storage_charge_ops(p_inst uuid,p_actor uuid,p_write integer,p_read integer) RETURNS boolean
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
+DECLARE m date:=date_trunc('month',now() AT TIME ZONE 'UTC')::date; changed date;
+BEGIN
+ IF p_write IS NULL OR p_read IS NULL OR p_write NOT BETWEEN 0 AND 1 OR p_read<>1 OR NOT public.anna_storage_allowed(p_inst,p_actor) THEN RETURN false; END IF;
+ INSERT INTO public.anna_storage_operation_months(month,writes,reads) VALUES(m,p_write,p_read)
+ ON CONFLICT(month) DO UPDATE SET writes=anna_storage_operation_months.writes+excluded.writes,reads=anna_storage_operation_months.reads+excluded.reads
+ WHERE anna_storage_operation_months.writes+excluded.writes<=100000 AND anna_storage_operation_months.reads+excluded.reads<=1000000
+ RETURNING month INTO changed;
+ RETURN changed IS NOT NULL;
+END $$;
+REVOKE ALL ON FUNCTION public.anna_storage_charge_ops(uuid,uuid,integer,integer) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.anna_storage_allowed(uuid,uuid),public.anna_storage_config(uuid,uuid,bigint,boolean),public.anna_storage_reserve(uuid,uuid,text,text,integer),public.anna_storage_ready(uuid,uuid,uuid) FROM PUBLIC;
 COMMIT;

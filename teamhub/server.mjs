@@ -875,7 +875,17 @@ const route=async(req,res)=>{
    const found=await sql`SELECT 1 FROM teamhub.project_members
     WHERE organization_id=${org} AND project_id=${id} AND auth_subject=${worker}
     UNION SELECT 1 FROM teamhub.production_assignments
-    WHERE organization_id=${org} AND project_id=${id} AND auth_subject=${worker} LIMIT 1`;
+    WHERE organization_id=${org} AND project_id=${id} AND auth_subject=${worker}
+    UNION SELECT 1 FROM teamhub.tasks
+    WHERE organization_id=${org} AND project_id=${id} AND assignee_subject=${worker}
+    UNION SELECT 1 FROM teamhub.task_assignees a JOIN teamhub.tasks t
+      ON t.organization_id=a.organization_id AND t.id=a.task_id
+    WHERE a.organization_id=${org} AND t.project_id=${id} AND a.auth_subject=${worker}
+    UNION SELECT 1 FROM teamhub.subtasks
+    WHERE organization_id=${org} AND project_id=${id} AND owner_subject=${worker}
+    UNION SELECT 1 FROM teamhub.subtask_assignees a JOIN teamhub.subtasks st
+      ON st.organization_id=a.organization_id AND st.id=a.subtask_id
+    WHERE a.organization_id=${org} AND st.project_id=${id} AND a.auth_subject=${worker} LIMIT 1`;
    if(!found.length)bad('Vínculo não encontrado neste card.',404);
    // Desvincula atribuições ativas sem apagar tarefas, produções, autoria ou auditoria.
    // A operação permanece circunscrita ao projeto validado acima.

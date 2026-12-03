@@ -370,7 +370,7 @@ function enableProjectCardReorder(card,handle){
 async function deleteCard(p){
  if(!canManageUI(p))return message('Você não tem permissão para excluir este card.',true);
  const kind=p.card_type==='production'?'Card de Produção':'card de projeto';
- const accepted=confirm('Excluir '+kind+' "'+p.name+'"?\\n\\nEle desaparecerá dos projetos e ficará indisponível para os participantes. O histórico será preservado.');
+ const accepted=confirm('Excluir '+kind+' "'+p.name+'"?\n\nEle desaparecerá dos projetos e ficará indisponível para os participantes. O histórico será preservado.');
  if(!accepted)return;
  try{
   await api('/api/projects/'+encodeURIComponent(p.id)+qs(),{method:'DELETE'});

@@ -2397,7 +2397,7 @@ function setProductionTab(tab){
   el.setAttribute('aria-selected',String(value===tab));
   el.classList.toggle('active',value===tab);
  }
- const operationIds=['production-goals','production-entry-form',
+ const operationIds=['production-goals','production-entry-form','production-blocker-panel',
   'production-inspector-panel','production-approvals-panel'];
  for(const id of operationIds)$(id).hidden=tab!=='operation'||($(id).dataset.productionHidden==='true');
  $('production-history-panel').hidden=tab!=='history';
@@ -2582,6 +2582,8 @@ async function loadProduction(){
   ' · '+(cfg.approval_required?'Aprovação do gestor':'Registro automático')+
   ' · '+(cfg.quality_enabled?('Qualidade: '+(cfg.quality_actor==='inspector'?'conferente':'operador')):'Sem qualidade');
  $('production-entry-form').dataset.productionHidden=String(cfg.completion_status!=='active'||!(data.manager||data.permission==='operator'));
+ $('production-blocker-panel').dataset.productionHidden=String(cfg.completion_status!=='active'||!(data.manager||data.permission==='operator'));
+ if(!$('production-blocker-date').value)$('production-blocker-date').value=todayInFortaleza();
  $('production-quality-fields').hidden=!(cfg.quality_enabled&&cfg.quality_actor==='operator');
  $('production-shift-wrap').hidden=!cfg.shifts?.length;
  const shift=$('production-entry-shift');shift.replaceChildren();
@@ -2620,6 +2622,18 @@ async function loadProduction(){
   history.append(productionLine(e,actions));
  }
  if(!data.entries.length)history.textContent='Nenhuma produção registrada.';
+ const blockersHost=$('production-blockers-history');blockersHost.replaceChildren();
+ const blockerReasons={material:'Falta de material',energy:'Falta de energia',machine:'Problema na máquina',other:'Outro problema'};
+ for(const blocker of data.blockers||[]){
+  const item=document.createElement('div');item.className='production-history-row';
+  const info=document.createElement('div');
+  const title=document.createElement('strong');
+  title.textContent=(blockerReasons[blocker.reason]||'Impedimento')+' · '+String(blocker.operational_date).slice(0,10);
+  const details=document.createElement('small');
+  details.textContent=(data.manager?(blocker.author_name+' · '):'')+(blocker.description||'Sem observações adicionais.');
+  info.append(title,details);item.append(info);blockersHost.append(item);
+ }
+ if(!data.blockers?.length)blockersHost.textContent='Nenhum impedimento registrado.';
  $('production-inspector-panel').dataset.productionHidden=String(!((data.manager||data.permission==='inspector')&&cfg.quality_enabled&&cfg.quality_actor==='inspector'));
  const inspection=$('production-inspector-list');inspection.replaceChildren();
  for(const e of data.entries.filter(e=>e.status==='awaiting_quality')){
@@ -2675,6 +2689,47 @@ async function loadProduction(){
  }
  setProductionTab(productionTab);
 }
+$('production-blocker-toggle').addEventListener('click',()=>{
+ const form=$('production-blocker-form');
+ form.hidden=!form.hidden;
+ $('production-blocker-toggle').setAttribute('aria-expanded',String(!form.hidden));
+ if(!form.hidden){
+  if(!$('production-blocker-date').value)$('production-blocker-date').value=todayInFortaleza();
+  $('production-blocker-reason').focus();
+ }
+});
+$('production-blocker-cancel').addEventListener('click',()=>{
+ $('production-blocker-form').hidden=true;
+ $('production-blocker-toggle').setAttribute('aria-expanded','false');
+});
+$('production-blocker-form').addEventListener('submit',async e=>{
+ e.preventDefault();
+ const form=e.currentTarget;
+ const button=$('production-blocker-save');
+ if(!productionData?.card)return;
+ button.disabled=true;
+ $('production-blocker-feedback').textContent='';
+ const reason=$('production-blocker-reason').value;
+ const description=$('production-blocker-description').value.trim();
+ if(reason==='other'&&description.length<5){
+  $('production-blocker-feedback').textContent='Descreva o problema em pelo menos 5 caracteres.';
+  button.disabled=false;return;
+ }
+ try{
+  await api('/api/production/'+productionData.card.id+'/blockers'+qs(),{
+   method:'POST',body:JSON.stringify({
+    operational_date:$('production-blocker-date').value,reason,description,
+    request_id:crypto.randomUUID()
+   })
+  });
+  form.reset();form.hidden=true;
+  $('production-blocker-toggle').setAttribute('aria-expanded','false');
+  $('production-blocker-feedback').textContent='Impedimento registrado. O gestor poderá consultá-lo no Histórico.';
+  await loadProduction();
+ }catch(err){
+  $('production-blocker-feedback').textContent=err.message||'Não foi possível registrar o impedimento.';
+ }finally{button.disabled=false}
+});
 $('production-entry-form').addEventListener('submit',async e=>{
  e.preventDefault();const b=$('production-entry-submit');b.disabled=true;
  try{

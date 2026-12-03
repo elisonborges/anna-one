@@ -1158,6 +1158,27 @@ const route=async(req,res)=>{
    ORDER BY people.auth_subject,s.title LIMIT 3000`;
   return reply(res,200,{projects,tasks,subtasks,generated_at:new Date().toISOString()});
  }
+ if(p==='/api/my-productions'&&req.method==='GET'){
+  if(role==='guest')bad('Área indisponível ao convidado.',403);
+  const productions=await sql`SELECT p.id AS project_id,p.name AS project_name,p.description,
+    p.completion_status,p.paused_at,s.due_date,s.target,s.unit,
+    a.production_role,a.individual_target,
+    COALESCE((SELECT SUM(CASE WHEN e.status='approved' THEN COALESCE(e.quality_approved,e.quantity) ELSE 0 END)
+      FROM teamhub.production_entries e WHERE e.organization_id=p.organization_id
+       AND e.project_id=p.id AND e.author_subject=${subject}),0) AS my_approved
+   FROM teamhub.production_assignments a
+   JOIN teamhub.projects p ON p.id=a.project_id AND p.organization_id=a.organization_id
+   JOIN teamhub.production_settings s ON s.project_id=p.id AND s.organization_id=p.organization_id
+   WHERE a.organization_id=${org} AND a.auth_subject=${subject}
+    AND p.card_type='production' AND p.archived_at IS NULL
+    AND (p.manager_subject=${subject} OR p.owner_subject=${subject}
+      OR p.access_mode='organization'
+      OR EXISTS(SELECT 1 FROM teamhub.project_members pm
+        WHERE pm.organization_id=${org} AND pm.project_id=p.id AND pm.auth_subject=${subject})
+      OR ${unrestricted})
+   ORDER BY (p.completion_status='completed'),s.due_date NULLS LAST,p.name LIMIT 200`;
+  return reply(res,200,{productions});
+ }
  if(p==='/api/my-tasks'&&req.method==='GET'){
   const showArchived=url.searchParams.get('archived')==='1';
   const tasks=await sql`SELECT t.id,t.title,t.status,t.priority,t.due_at,t.project_id,p.name AS project_name,t.paused_at,t.archived_at,t.created_at,t.treatment_status FROM teamhub.tasks t JOIN teamhub.projects p ON p.id=t.project_id AND p.organization_id=t.organization_id WHERE t.organization_id=${org} AND t.deleted_at IS NULL AND (t.archived_at IS NULL OR ${showArchived}) AND (${unrestricted} OR (p.access_mode='organization' AND ${role!=='guest'}) OR (p.owner_subject=${subject} AND ${role!=='guest'}) OR p.manager_subject=${subject} OR EXISTS (SELECT 1 FROM teamhub.project_members pm WHERE pm.organization_id=${org} AND pm.project_id=p.id AND pm.auth_subject=${subject})) AND (t.assignee_subject=${subject} OR EXISTS (SELECT 1 FROM teamhub.task_assignees a WHERE a.task_id=t.id AND a.organization_id=t.organization_id AND a.auth_subject=${subject})) AND p.archived_at IS NULL ORDER BY (t.status='done'),t.due_at NULLS LAST,t.created_at DESC LIMIT 200`;

@@ -1293,3 +1293,30 @@ body[data-nexus-role="manager"] .bottom{grid-template-columns:repeat(5,minmax(0,
  .production-panel .production-blocker-actions>*{flex:1 1 100%}
  .production-panel #production-blocker-toggle{width:100%}
 }
+
+/* Ajuste responsivo — painéis de notificações em colunas, sem alterar a lógica */
+#notifications{
+ grid-template-columns:minmax(0,0.9fr) minmax(0,1.35fr);
+ align-items:start;
+ gap:12px;
+}
+#notifications>.panel{min-width:0;padding:14px}
+#notifications>.panel .section-head{margin-bottom:8px}
+#notifications>.panel .section-head h2{margin:0}
+#notifications>.panel>p.muted{margin:6px 0 10px;line-height:1.45}
+#notifications .notification-filters{margin:8px 0;gap:8px}
+#notifications .notification-filters select{min-height:36px;min-width:120px;padding:7px 9px}
+#notifications .notification-pref-options{gap:8px;margin:10px 0}
+#notifications .notification-pref-options label{min-height:40px;padding:8px 10px;gap:8px;font-size:11px}
+#notifications .notification-pref-options input{width:16px;height:16px}
+#notifications .notification-email-choice{margin:10px 0;padding:9px 10px;font-size:11px}
+#notifications .notification-pref-actions button{min-height:38px}
+#notifications #notifications-list{min-width:0;overflow-x:auto}
+#notify-header{font-size:12px;font-weight:750;min-width:auto;min-height:36px}
+@media(max-width:1100px){
+ #notifications{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:680px){
+ #notifications .notification-pref-options{grid-template-columns:minmax(0,1fr)}
+ #notifications>.panel{padding:12px}
+}

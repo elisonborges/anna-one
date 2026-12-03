@@ -1,6 +1,12 @@
 const $=id=>document.getElementById(id);
 const AUTH='https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth';
 const state={jwt:null,org:null,role:null,projects:[],tasks:[],project:null,view:'overview',subject:null,auth:null,members:[],organizations:[],inviteOrg:null};
+function showInstitutionInviter(institution){
+ const note=$('institution-responsible');
+ const inviter=String(institution?.invited_by||'').trim();
+ note.hidden=!inviter;
+ note.textContent=inviter?'Administrador responsável pelo vínculo: '+inviter:'';
+}
 // Só instituições confirmadas pelo Portal podem ser usadas como origem de convites.
 function populateInvitationCompanyChoices(data){
  const institutions=Array.isArray(data?.institutions)
@@ -2061,6 +2067,7 @@ async function boot(){
    if(institutions.length===1){
     $('org-current').hidden=false;
     $('org-current').textContent=institutions[0].name;
+    showInstitutionInviter(institutions[0]);
     return;
    }
    if(institutions.length>1){
@@ -2072,6 +2079,7 @@ async function boot(){
      const option=document.createElement('option');option.value=item.id;option.textContent=item.name;return option;
     }));
     institutionSelect.value=selected;
+    showInstitutionInviter(institutions.find(item=>item.id===selected));
     institutionSelect.hidden=false;
     $('institution-select-label').hidden=false;
     $('institution-selection-note').hidden=false;
@@ -2079,14 +2087,17 @@ async function boot(){
     institutionSelect.onchange=()=>{
      // A escolha não troca permissões ou o banco: a organização Nexus é independente.
      try{localStorage.setItem(preferenceKey,institutionSelect.value)}catch{}
+     showInstitutionInviter(institutions.find(item=>item.id===institutionSelect.value));
     };
     return;
    }
+   showInstitutionInviter(null);
    $('org-current').hidden=false;
    $('org-current').textContent=data.institution_status==='unlinked'
     ?'Nenhuma empresa vinculada ao seu cadastro no Portal AnnA One'
     :'Cadastro da empresa temporariamente indisponível';
   }).catch(()=>{
+   showInstitutionInviter(null);
    $('org-current').hidden=false;
    $('org-current').textContent='Cadastro da empresa temporariamente indisponível';
   });

@@ -1,6 +1,6 @@
 // Pendências calculadas dos registros existentes; não cria notificações nem dispara mensagens.
-export async function agendaPendingTasks(sql,institution,user,manager,teacher,printer){
- const rows=await sql`WITH scope AS (SELECT ${institution}::uuid AS inst,${user}::uuid AS actor,${manager}::boolean AS manager,${teacher}::boolean AS teacher,${printer}::boolean AS printer,(now() AT TIME ZONE 'America/Fortaleza')::date AS today),
+export async function agendaPendingTasks(sql,institution,user,manager,teacher,printer,page={limit:200,offset:0,paged:false}){
+ const rows=await sql`WITH scope AS NOT MATERIALIZED (SELECT ${institution}::uuid AS inst,${user}::uuid AS actor,${manager}::boolean AS manager,${teacher}::boolean AS teacher,${printer}::boolean AS printer,(now() AT TIME ZONE 'America/Fortaleza')::date AS today),
 tasks AS (
 SELECT e.id::text AS id,'daily'::text AS kind,CASE e.status WHEN 'submitted' THEN 'review' WHEN 'needs_clarification' THEN 'correction' ELSE 'draft' END AS category,a.subject AS title,concat_ws(' · ',a.grade,a.classroom,to_char(e.agenda_date,'DD/MM/YYYY')) AS detail,NULL::date AS deadline,e.updated_at AS updated,CASE WHEN e.status='needs_clarification' THEN 1 WHEN e.status='submitted' THEN 2 ELSE 3 END AS priority
 FROM public.agenda_daily_entries e JOIN public.agenda_teaching_assignments a ON a.id=e.assignment_id CROSS JOIN scope p
@@ -15,6 +15,6 @@ SELECT j.id::text,'print','print',COALESCE(j.snapshot->>'title',j.snapshot->'fie
 UNION ALL
 SELECT d.id::text,'inbox','unread',COALESCE(j.snapshot->>'title',j.snapshot->'fields'->>'titulo','Documento escolar'),concat_ws(' · ',j.grade,j.classroom),NULL::date,d.scheduled_at,3 FROM public.agenda_editorial_delivery d JOIN public.agenda_print_jobs j ON j.id=d.job_id AND j.institution_id=d.institution_id CROSS JOIN scope p WHERE (p.manager OR p.teacher) AND d.institution_id=p.inst AND d.recipient_id=p.actor AND d.cancelled_at IS NULL AND d.scheduled_at<=now() AND d.read_at IS NULL
 )
-SELECT (SELECT count(*)::int FROM tasks) AS total,(SELECT COALESCE(jsonb_object_agg(category,n),'{}'::jsonb) FROM (SELECT category,count(*)::int AS n FROM tasks GROUP BY category) x) AS counts,(SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY priority,deadline NULLS LAST,updated,id),'[]'::jsonb) FROM (SELECT * FROM tasks ORDER BY priority,deadline NULLS LAST,updated,id LIMIT 200) t) AS tasks`;
- return rows[0];
+SELECT (SELECT count(*)::int FROM tasks) AS total,(SELECT COALESCE(jsonb_object_agg(category,n),'{}'::jsonb) FROM (SELECT category,count(*)::int AS n FROM tasks GROUP BY category) x) AS counts,(SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY priority,deadline NULLS LAST,updated,id),'[]'::jsonb) FROM (SELECT * FROM tasks ORDER BY priority,deadline NULLS LAST,updated,id LIMIT ${page.limit} OFFSET ${page.offset}) t) AS tasks`;
+ return {...rows[0],...(page.paged?{pagination:{offset:page.offset,limit:page.limit,has_more:page.offset+page.limit>=(rows[0]?.total||0)?false:true}}:{})};
 }

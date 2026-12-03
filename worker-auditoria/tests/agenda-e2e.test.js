@@ -416,7 +416,9 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await storage(masterUser,null,"config",{max_bytes:100,enabled:false,confirmed:true});
  await storage(adminA,a,"upload",pdf("A"),503);
  assert.deepEqual(await storage(adminA,a,null,null,200,bucket,first.id),pdf("A"));
- console.log("AnnA Storage: cotas, bloqueios, duplicidade, recuperação de reserva, download e isolamento validados.");
+ await q("UPDATE anna_storage_operation_months SET reads=1000000 WHERE month=date_trunc('month',now() AT TIME ZONE 'UTC')::date");
+ await storage(adminA,a,null,null,429,bucket,first.id);
+ console.log("AnnA Storage: cotas, orçamento de operações, bloqueios, duplicidade, recuperação de reserva, download e isolamento validados.");
  }
  const text={classContent:"Experimento fictício",classActivity:"Atividade",homeActivity:"Revisão"};
  await call(revoked,"/daily-entries","GET",null,403);

@@ -869,13 +869,43 @@ const route=async(req,res)=>{
    if(!changed.length)bad('Atribuição não encontrada.',404);
    return reply(res,200,{updated:true});
   }
-  if(req.method==='DELETE'&&card.card_type==='project'){
+  if(req.method==='DELETE'){
    if(worker===subject)bad('Não é permitido remover sua própria participação.',409);
-   const removed=await sql`DELETE FROM teamhub.project_members
+   if(!worker||worker.length>200)bad('Colaborador inválido.',400);
+   const found=await sql`SELECT 1 FROM teamhub.project_members
     WHERE organization_id=${org} AND project_id=${id} AND auth_subject=${worker}
-    RETURNING auth_subject`;
-   if(!removed.length)bad('Participante não encontrado.',404);
-   return reply(res,200,{removed:true});
+    UNION SELECT 1 FROM teamhub.production_assignments
+    WHERE organization_id=${org} AND project_id=${id} AND auth_subject=${worker} LIMIT 1`;
+   if(!found.length)bad('Vínculo não encontrado neste card.',404);
+   // Desvincula atribuições ativas sem apagar tarefas, produções, autoria ou auditoria.
+   // A operação permanece circunscrita ao projeto validado acima.
+   await sql`WITH task_links AS (
+    DELETE FROM teamhub.task_assignees a USING teamhub.tasks t
+    WHERE a.organization_id=${org} AND a.auth_subject=${worker}
+      AND a.task_id=t.id AND t.organization_id=${org} AND t.project_id=${id}
+    RETURNING a.task_id
+   ), subtask_links AS (
+    DELETE FROM teamhub.subtask_assignees a USING teamhub.subtasks t
+    WHERE a.organization_id=${org} AND a.auth_subject=${worker}
+      AND a.subtask_id=t.id AND t.organization_id=${org} AND t.project_id=${id}
+    RETURNING a.subtask_id
+   ), clear_tasks AS (
+    UPDATE teamhub.tasks SET assignee_subject=NULL WHERE organization_id=${org}
+     AND project_id=${id} AND assignee_subject=${worker} RETURNING id
+   ), clear_subtasks AS (
+    UPDATE teamhub.subtasks SET owner_subject=NULL WHERE organization_id=${org}
+     AND project_id=${id} AND owner_subject=${worker} RETURNING id
+   ), unlink_production AS (
+    DELETE FROM teamhub.production_assignments WHERE organization_id=${org}
+     AND project_id=${id} AND auth_subject=${worker} RETURNING auth_subject
+   ), unlink_project AS (
+    DELETE FROM teamhub.project_members WHERE organization_id=${org}
+     AND project_id=${id} AND auth_subject=${worker} RETURNING auth_subject
+   )
+   SELECT (SELECT count(*) FROM task_links)+(SELECT count(*) FROM subtask_links)
+    +(SELECT count(*) FROM clear_tasks)+(SELECT count(*) FROM clear_subtasks) AS activities_unassigned,
+    (SELECT count(*) FROM unlink_production)+(SELECT count(*) FROM unlink_project) AS links_removed`;
+   return reply(res,200,{removed:true,history_preserved:true});
   }
   bad('Utilize a gestão do card de produção para esta operação.',405);
  }

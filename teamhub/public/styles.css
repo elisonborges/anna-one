@@ -1463,3 +1463,30 @@ body[data-nexus-role="manager"] .bottom{grid-template-columns:repeat(5,minmax(0,
  .production-panel .production-instructions-deadline{padding:12px 14px;border:1px solid #eccb7b}
  .production-panel .production-section-head #production-status{white-space:normal}
 }
+
+/* Nexus v0.1.75 — encerramento de sessão e acompanhamento administrativo */
+.nexus-logout{background:#ffffff15;border:1px solid #ffffff80;color:#fff;border-radius:9px;padding:8px 12px;min-height:36px;font-size:12px;font-weight:800}
+.nexus-logout:hover{background:#ffffff2b}
+body:has(#signin:not([hidden])) #logout{display:none!important}
+#team .team-delete-note{font-size:11px;margin:12px 0 0}
+#team-workload-panel .section-head{align-items:center;flex-wrap:wrap}
+#team-workload-panel .section-head p{margin:5px 0 0;font-size:12px}
+#team-workload-search{width:min(100%,400px);min-height:40px;margin:0 0 14px}
+.team-workload-list{display:grid;gap:9px}
+.team-member-work{border:1px solid var(--line);border-radius:11px;background:var(--surface);min-width:0;overflow:hidden}
+.team-member-work>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 14px;cursor:pointer;font-size:13px;list-style:none}
+.team-member-work>summary::-webkit-details-marker{display:none}
+.team-member-work>summary::after{content:"+";font-weight:800;color:var(--accent);font-size:18px}
+.team-member-work[open]>summary::after{content:"−"}
+.team-member-work>summary>span{margin-left:auto;font-size:11px}
+.team-member-work[open]>summary{border-bottom:1px solid var(--line)}
+.team-member-work-body{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:12px}
+.team-member-work-body>section{min-width:0;background:var(--tint);border-radius:9px;padding:10px}
+.team-member-work-body h3{margin:0 0 9px;font-size:12px}
+.team-member-work-body p{font-size:11px;margin:0}
+.team-work-items{margin:0;padding:0;list-style:none;display:grid;gap:7px}
+.team-work-items li{display:grid;gap:3px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);min-width:0}
+.team-work-items strong{font-size:12px;overflow-wrap:anywhere}
+.team-work-items small{font-size:10px;color:var(--muted);line-height:1.4}
+@media(max-width:1000px){.team-member-work-body{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.team-member-work>summary{flex-wrap:wrap}.team-member-work>summary>span{margin-left:0;flex:1 1 100%}.nexus-logout{padding:7px 9px;min-height:34px}}

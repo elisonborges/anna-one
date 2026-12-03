@@ -56,7 +56,7 @@ async function user(req){
 }
 // Resolve a empresa do administrador pelo Portal (nunca por semelhança de nomes).
 // Quando há vínculos ambíguos, não atribuímos uma empresa automaticamente.
-async function inviterInstitution(req,organizationId){
+async function inviterInstitution(req,organizationId,requestedInstitutionId=null){
  try{
   const response=await fetch('https://anna-one-auditoria.elisonborg.workers.dev/v1/institution/me',{
    headers:{Authorization:req.headers.authorization},signal:AbortSignal.timeout(3500),cache:'no-store'
@@ -68,6 +68,7 @@ async function inviterInstitution(req,organizationId){
   const [org]=await sql`SELECT master_institution_id FROM teamhub.organizations WHERE id=${organizationId}`;
   const chosen=org?.master_institution_id
    ?verified.find(item=>item.id===String(org.master_institution_id))
+   :requestedInstitutionId?verified.find(item=>item.id===requestedInstitutionId)
    :verified.length===1?verified[0]:null;
   return chosen?{id:chosen.id,name:chosen.name.trim()}:null;
  }catch(e){
@@ -874,7 +875,10 @@ const route=async(req,res)=>{
      AND status='pending' AND expires_at>now()`;
    if(pending.length)bad('Já existe um convite pendente para este e-mail.',409);
    const token=randomBytes(32).toString('hex'),tokenHash=createHash('sha256').update(token).digest('hex');
-   const inviterCompany=await inviterInstitution(req,org);
+   const chosenInstitution=typeof b.institution_id==='string'?b.institution_id.trim():null;
+  if(chosenInstitution&&!validId(chosenInstitution))bad('Instituição selecionada inválida.',400);
+  const inviterCompany=await inviterInstitution(req,org,chosenInstitution);
+  if(chosenInstitution&&inviterCompany?.id!==chosenInstitution)bad('A empresa escolhida não está confirmada para este administrador.',403);
    const invitations=await sql`INSERT INTO teamhub.invitations
     (organization_id,email,role,token_hash,invited_by_subject,expires_at,project_id,inviter_institution_id,inviter_institution_name)
     VALUES(${org},${email},'member',${tokenHash},${subject},now()+interval '7 days',${cardId},${inviterCompany?.id||null},${inviterCompany?.name||null})
@@ -992,7 +996,10 @@ const route=async(req,res)=>{
   if(req.identityEmail===email)bad('Sua conta já está na organização.');
   const token=randomBytes(32).toString('hex');
   const tokenHash=createHash('sha256').update(token).digest('hex');
-  const inviterCompany=await inviterInstitution(req,org);
+  const chosenInstitution=typeof b.institution_id==='string'?b.institution_id.trim():null;
+  if(chosenInstitution&&!validId(chosenInstitution))bad('Instituição selecionada inválida.',400);
+  const inviterCompany=await inviterInstitution(req,org,chosenInstitution);
+  if(chosenInstitution&&inviterCompany?.id!==chosenInstitution)bad('A empresa escolhida não está confirmada para este administrador.',403);
   try{
    const rows=await sql`INSERT INTO teamhub.invitations(organization_id,email,role,token_hash,invited_by_subject,expires_at,inviter_institution_id,inviter_institution_name)
      VALUES(${org},${email},${invitedRole},${tokenHash},${subject},now()+interval '7 days',${inviterCompany?.id||null},${inviterCompany?.name||null}) RETURNING id,email,role,status,expires_at`;

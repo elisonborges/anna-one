@@ -1500,3 +1500,42 @@ body:has(#signin:not([hidden])) #logout{display:none!important}
 #my-productions .mytask-actions{min-width:0}
 #my-productions .nexus-table td:last-child{min-width:130px}
 @media(max-width:1100px){#mytasks>.my-productions-panel{grid-column:auto}}
+
+/* Nexus v0.1.77 — resumo compacto dos projetos, sem retorno redundante */
+#board:not(.production-active)>.board-actions-head{justify-content:flex-end;margin:0 0 10px;min-height:0}
+#board:not(.production-active)>.board-actions-head .project-toolbar{width:100%;justify-content:flex-end}
+#board:not(.production-active)>.board-overview-grid{
+ display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+ align-items:start;gap:12px;margin:0 0 12px
+}
+#board .board-overview-main,#board .board-overview-summary{min-width:0}
+#board .board-overview-main{display:grid;gap:10px}
+#board .board-overview-main>#board-description{
+ margin:0;padding:13px 15px;min-height:72px;
+ border:1px solid var(--line);background:var(--surface);border-radius:12px;
+ white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px
+}
+#board .board-overview-main>#board-description::before{
+ content:"Descrição do projeto";display:block;font-size:12px;color:var(--ink);
+ font-weight:800;margin:0 0 7px
+}
+#board .board-overview-main #standard-card-team{padding:14px;min-width:0;box-shadow:none}
+#board .board-overview-main #standard-card-team h3{margin:0 0 8px;font-size:15px}
+#board .board-overview-main #standard-card-team p{margin:6px 0 8px;font-size:12px}
+#board .board-overview-summary{display:grid;gap:10px}
+#board .board-overview-summary .board-progress{margin:0;padding:14px;align-self:start}
+#board .board-overview-summary .board-progress-copy{align-items:start;flex-direction:column;gap:6px}
+#board .board-overview-summary .board-quickbar{
+ border:1px solid var(--line);border-radius:12px;background:var(--surface);
+ padding:12px;display:flex;gap:9px;flex-wrap:wrap;align-items:center
+}
+#board .board-overview-summary .board-quickstats{display:flex;gap:7px;flex-wrap:wrap;min-width:0}
+#board .board-overview-summary #toggle-board-filters{margin-left:auto}
+#board.production-active>.board-overview-grid{display:none!important}
+@media(max-width:1000px){
+ #board:not(.production-active)>.board-overview-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:750px){
+ #board:not(.production-active)>.board-actions-head .project-toolbar{justify-content:flex-start}
+ #board .board-overview-summary #toggle-board-filters{margin-left:0}
+}

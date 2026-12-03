@@ -90,6 +90,7 @@ try{
  // Explicitly verify paging, date validation and no cross-institution access.
  const x=teachers[0],full=await agenda(x.id,a,"/daily-entries"),p1=await agenda(x.id,a,"/daily-entries",null,200,{limit:30}),p2=await agenda(x.id,a,"/daily-entries",null,200,{limit:30,offset:30});
  assert.equal(p1.pagination.has_more,true);assert.equal(new Set([...p1.entries,...p2.entries].map(e=>e.id)).size,60);assert.deepEqual([...p1.entries,...p2.entries].map(e=>e.id),full.entries.slice(0,60).map(e=>e.id));
+ const exact=await agenda(x.id,a,"/daily-entries",null,200,{entry_id:full.entries[0].id,limit:30});assert.equal(exact.entries.length,1);assert.equal(exact.entries[0].id,full.entries[0].id);const other=await agenda(teachers[1].id,a,"/daily-entries",null,200,{entry_id:full.entries[0].id,limit:30});assert.equal(other.entries.length,0);
  const pend=await agenda(x.id,a,"/pending-tasks",null,200,{limit:30,offset:150});assert.equal(pend.total,164);assert.equal(pend.tasks.length,14);assert.equal(pend.pagination.has_more,false);
  await agenda(x.id,a,"/daily-entries",null,400,{month:"2027-13"});await agenda(x.id,a,"/pending-tasks",null,400,{limit:201});await agenda(x.id,a,"/class-diary",null,400,{year:2027,month:"2028-01",assignment_id:map.get(x.id)});
  const until=performance.now()+30000;const sustain=Array.from({length:50},(_,i)=>async()=>{let j=i;while(performance.now()<until){await readTask(teachers[j%teachers.length],true)();j+=50;await new Promise(r=>setTimeout(r,200))}});

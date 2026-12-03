@@ -1,0 +1,12 @@
+# Central de Gestão de Usuários — P6 Situação dos vínculos
+
+## Implementação
+- Suspender temporariamente, desligar, reativar vínculo suspenso/inativo legado e reintegrar desligado são operações distintas. Até 500 vínculos operacionais por lote (inclusive um). A fonte de autorização permanece public.memberships.active. A tabela organization_membership_lifecycle guarda estado e revisão de vínculos geridos; vínculos anteriores não são reclassificados na migração.
+- Cada transição retira permissões individuais habilitadas da organização selecionada. Reativação/reintegração não restaura permissões anteriores: exige nova concessão explícita P5. Preserva conta central, demais organizações, registros históricos, cargos e atribuições docentes. Atribuições continuam cadastradas, inclusive ativas; revisar antes de conceder novamente Agenda. Não encerra sessão global nem garante revogação em módulos que não consultem a autorização central.
+- Master ou administrador com vínculo explícito na organização ativa; protege própria conta, Master, administradores e alvos de outras organizações. Prévia de situação, perfil, revisão, permissões habilitadas e quantidade de atribuições docentes ativas. Aplicação exige snapshot igual, confirmação e motivo. Validação e transação em lote, sem gravação parcial. Auditoria com ator, motivo, operação, estado anterior e data.
+- Gatilhos protegem vínculos geridos inativos contra reativação direta legada e impedem nova concessão de permissão individual enquanto inativo. Não exclui vínculos nem altera contas. Não trata convites de solicitações ainda sem vínculo (revogação P3).
+- Interface com aba Situação dos vínculos, seleção filtrada por perfil/nome/cargo/departamento, prévia e confirmação. Diferencia inativo legado, suspenso e desligado. Reintegração é opção explícita, não reativação automática. 
+- Migração organization-membership-lifecycle.sql após P0–P5. Tabelas RLS, funções SECURITY INVOKER com EXECUTE público revogado. Verificar papel do Worker e compatibilidade de rotas legadas antes da implantação; erros P7511 bloqueiam alterações incompatíveis. Não aplicar em produção sem autorização.
+- Testes em PostgreSQL isolado e Chromium com sessões simuladas, incluindo rota Agenda antes/depois, preservação de outra organização e bloqueio de alterações legadas. Homologação de todos os módulos e sessões reais permanece P9. Sem envio de mensagens, alteração de produção ou contratação.
+
+Próxima prioridade P7: importação em massa das atribuições docentes.

@@ -1,7 +1,7 @@
 name: AnnA Agenda - Validar Diário P5 e P6
 on:
   push:
-    branches: [feature/agenda-diario-fechamento-p5, feature/agenda-diario-curriculo-p6, feature/agenda-diario-interoperabilidade-p8, feature/gestao-usuarios-p0-p2, feature/gestao-usuarios-p3, feature/gestao-usuarios-p4, feature/gestao-usuarios-p5]
+    branches: [feature/agenda-diario-fechamento-p5, feature/agenda-diario-curriculo-p6, feature/agenda-diario-interoperabilidade-p8, feature/gestao-usuarios-p0-p2, feature/gestao-usuarios-p3, feature/gestao-usuarios-p4, feature/gestao-usuarios-p5, feature/gestao-usuarios-p6]
 permissions:
   contents: read
 jobs:

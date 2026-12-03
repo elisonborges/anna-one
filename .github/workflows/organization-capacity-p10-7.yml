@@ -2,7 +2,7 @@ name: AnnA One - Homologação P10.7
 on:
   push:
     branches: [test/homologacao-capacidade-p10-7]
-    paths: ['worker-auditoria/tests/organization-capacity-p10-7.mjs','.github/workflows/organization-capacity-p10-7.yml']
+    paths: ['worker-auditoria/tests/organization-capacity-p10-7.mjs','.github/workflows/organization-capacity-p10-7.yml','tools/anna-storage/test-capacity-restore.py']
   workflow_dispatch:
 permissions:
   contents: read

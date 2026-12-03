@@ -1,3 +1,4 @@
+import {handleOrganizationUsers,normalizeIntake} from "../src/organization-users.js";
 import {validateExportTemplate,validateCodes,createExport} from "../src/agenda-diary-interoperability.js";
 import {validateCurriculumItem,curriculumCoverage,handleDiaryCurriculum} from "../src/agenda-diary-curriculum.js";
 import {handleDiaryClosure,closureBounds} from "../src/agenda-diary-closure.js";
@@ -21,6 +22,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await db.query(await readFile(new URL("../migrations/agenda-diary-closures.sql",import.meta.url),"utf8"));
  await db.query(await readFile(new URL("../migrations/agenda-diary-curriculum.sql",import.meta.url),"utf8"));
  await db.query(await readFile(new URL("../migrations/agenda-diary-interoperability.sql",import.meta.url),"utf8"));
+ await db.query(await readFile(new URL("../migrations/organization-user-intake.sql",import.meta.url),"utf8"));
  const [a,b,teacher,other,manager,printer,foreign,revoked,module,assignment]=Array.from({length:10},()=>randomUUID());
  const q=(sql,...p)=>db.query(sql,p);
  await q("INSERT INTO institutions(id,name,slug) VALUES ($1,'Escola fictícia A','e2e-a'),($2,'Escola fictícia B','e2e-b')",a,b);
@@ -45,6 +47,45 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
    const r=await handleStudyGuides(new Request(u,{method,headers:{Authorization:"Bearer "+jwt(actor),"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})}),env,{},u,adapter);
    const result=await r.json();assert.equal(r.status,expected,method+" "+path+" "+JSON.stringify(result));return result;
  };
+ // Central de gestão: escopo organizacional exato, sem consulta de identidade externa.
+ const [adminA,adminB,masterUser,unit]=Array.from({length:4},()=>randomUUID());
+ for(const [id,inst] of [[adminA,a],[adminB,b]]){
+  await q("INSERT INTO app_users(id,display_name,email) VALUES($1,'Admin fictício',$2)",id,id+"@example.invalid");
+  await q("INSERT INTO memberships(institution_id,user_id,role) VALUES($1,$2,'institution_admin')",inst,id);
+ }
+ await q("INSERT INTO app_users(id,display_name,email) VALUES($1,'Master fictício',$2)",masterUser,masterUser+"@example.invalid");
+ await q("INSERT INTO platform_admins(user_id) VALUES($1)",masterUser);
+ await q("INSERT INTO institutions(id,name,slug,parent_institution_id,organization_kind) VALUES($1,'Unidade fictícia','e2e-unit',$2,'branch')",unit,a);
+ const org=async(id,inst,body,expected=200)=>{
+  const u=new URL("https://worker.invalid/v1/admin/organization-users");if(inst)u.searchParams.set("institution_id",inst);
+  const r=await handleOrganizationUsers(new Request(u,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+jwt(id),"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})}),env,{},u,adapter);
+  const d=await r.json();assert.equal(r.status,expected,JSON.stringify(d));return d
+ };
+ assert.deepEqual((await org(adminA,null)).institutions.map(x=>x.id),[a]);
+ assert.equal((await org(masterUser,null)).institutions.length,3);
+ assert.equal((await org(teacher,null)).institutions.length,0);
+ await org(adminA,b,null,403);await org(adminA,unit,null,403);await org(manager,a,null,403);
+ const row={name:"Pessoa fictícia",email:"novo@example.invalid",role:"teacher",department:"Ensino",job_title:"Professor"};
+ const existing={...row,email:teacher+"@example.invalid"};
+ const external={...row,email:foreign+"@example.invalid"};
+ const conflict={...existing,role:"manager"};
+ assert.equal((await org(adminA,a,{action:"preview",rows:[existing]})).rows[0].result,"linked");
+ assert.equal((await org(adminA,a,{action:"preview",rows:[external]})).rows[0].result,"new_request");
+ assert.equal((await org(adminA,a,{action:"preview",rows:[conflict]})).rows[0].result,"conflict");
+ await org(adminA,a,{action:"import",confirmed:true,rows:[row,conflict]},409);
+ assert.equal((await org(adminA,a)).pending.length,0);
+ await org(adminA,a,{action:"import",rows:[row]},400);
+ await org(adminA,a,{action:"import",confirmed:true,rows:[row,{...row,email:"NOVO@example.invalid"}]},400);
+ await org(adminA,a,{action:"import",confirmed:true,rows:[{...row,role:"institution_admin"}]},400);
+ const queued=await org(adminA,a,{action:"import",confirmed:true,rows:[row,existing,external]},201);
+ assert.equal(queued.created,2);assert.equal(queued.skipped,1);
+ const repeat=await org(adminA,a,{action:"import",confirmed:true,rows:[row]},201);assert.equal(repeat.created,0);
+ await org(adminA,a,{action:"import",confirmed:true,rows:[{...row,role:"manager"}]},409);
+ assert.equal((await org(adminB,b)).pending.length,0);
+ assert.equal((await q("SELECT count(*)::int AS n FROM app_users WHERE email=$1",row.email)).rows[0].n,0);
+ assert.equal((await q("SELECT count(*)::int AS n FROM memberships WHERE institution_id=$1 AND user_id=$2",a,foreign)).rows[0].n,0);
+ assert.equal((await q("SELECT actor_id FROM organization_user_import_batches WHERE id=$1",queued.batch_id)).rows[0].actor_id,adminA);
+ assert.equal((await org(adminA,a)).pending.length,2);
  const text={classContent:"Experimento fictício",classActivity:"Atividade",homeActivity:"Revisão"};
  await call(revoked,"/daily-entries","GET",null,403);
  await call(foreign,"/daily-entries","GET",null,403);
@@ -286,3 +327,5 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  test("Currículo: validação e cobertura sem contagem duplicada de habilidades",()=>{const b={period_start:"2027-01-01",period_end:"2027-02-28",object:"Objeto",expected_lessons:2,skills:[{framework:"bncc",code:"EFXX",description:"Exemplo fictício"}]};const c=validateCurriculumItem(b,2027);assert.ok(c);assert.equal(validateCurriculumItem({...b,period_end:"2027-02-30"},2027),null);assert.equal(validateCurriculumItem({...b,skills:[...b.skills,...b.skills]},2027),null);const p={id:"p",content:c},q={id:"q",content:c};const r=curriculumCoverage([p,q],[{confirmed_at:"yes",lesson_count:2,items:[p,q]}]);assert.equal(r.worked_skills,1);assert.equal(r.worked_items,2);assert.equal(r.linked_dates,1);});
 
  test("Interoperabilidade: campos, cabeçalhos, CSV seguro e JSON fiel",()=>{const b={name:"Teste",destination:"Sistema",format:"csv",delimiter:";",date_format:"iso",bom:true,columns:[{field:"date",header:"Data"},{field:"lessons",header:"Aulas"},{field:"content",header:"Texto"}]};const t=validateExportTemplate(b);assert.ok(t);assert.equal(validateExportTemplate({...b,columns:[...b.columns,{field:"teacher",header:"=X"}]}),null);assert.equal(validateExportTemplate({...b,columns:[...b.columns,{field:"teacher",header:"texto"}]}),null);assert.equal(validateCodes({},t).constructor,Object);const v={id:"v",status:"closed",revision:1,snapshot:{metadata:{start:"2027-01-01",end:"2027-01-31"},entries:[{date:"2027-01-02",lessons:2,content:'=1+1; "teste"'}]}};assert.ok(createExport(v,t,{}).file.includes("'=1+1"));assert.equal(JSON.parse(createExport(v,{...t,format:"json"},{}).file).records[0].Texto,v.snapshot.entries[0].content);assert.throws(()=>createExport({...v,status:"reopened"},t,{}));});
+
+test("Normalização de profissionais não aceita elevação de perfil ou e-mails repetidos",()=>{const r={name:"Nome Teste",email:"  TESTE@example.invalid ",role:"manager"};assert.equal(normalizeIntake([r])[0].email,"teste@example.invalid");assert.equal(normalizeIntake([r,{...r,email:"teste@example.invalid"}]),null);assert.equal(normalizeIntake([{...r,role:"institution_admin"}]),null);assert.equal(normalizeIntake([{...r,department:"a".repeat(121)}]),null);assert.equal(normalizeIntake(Array(501).fill(r)),null)});

@@ -352,10 +352,10 @@ Noite,22:00,06:00</textarea>
   </div>
   <form id="team-managed-add-form" class="team-project-controls">
    <label for="team-managed-email">Incluir colaborador já cadastrado (e-mail)<input id="team-managed-email" type="email" maxlength="254" required placeholder="colaborador@empresa.com.br"></label>
-   <label id="team-managed-role-wrap" for="team-managed-role" hidden>Função na produção<select id="team-managed-role"><option value="operator">Operador</option><option value="inspector">Conferente</option><option value="viewer">Acompanhamento</option></select></label>
+   <label id="team-managed-role-wrap" for="team-managed-role" hidden>Função na produção<select id="team-managed-role"><option value="operator">Operador</option><option value="inspector">Conferente</option><option value="viewer">Acompanhamento</option></select></label><label id="team-managed-target-wrap" for="team-managed-target" hidden>Meta individual<input id="team-managed-target" type="number" min="0" step=".001" placeholder="Quantidade"></label>
    <button type="submit" class="primary">Adicionar ao card</button>
   </form>
-  <p id="team-managed-feedback" class="muted" role="status"></p>
+  <p id="team-managed-feedback" class="muted" role="status"></p><div id="team-managed-invite-wrap" hidden><label for="team-managed-invite-link">Link do convite para novo colaborador</label><input id="team-managed-invite-link" readonly><button id="team-managed-copy-invite" class="secondary" type="button">Copiar link</button></div>
   <div id="team-managed-members" class="data-container"></div>
  </div>
  <div class="panel invite-admin" id="brand-admin" hidden><h2>Identidade do cliente</h2><p class="muted">O nome do módulo AnnA Nexus permanece visível; abaixo dele aparece a identidade da empresa.</p>

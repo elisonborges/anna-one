@@ -1288,7 +1288,80 @@ async function loadReports(){
  ]);
  renderTable('reports-approvals',['Projeto','Decisão','Responsável','Justificativa','Conferência','Data'],approvalRows);
 
- $('reports-summary').textContent='Relatório gerado em '+new Date(data.generated_at).toLocaleString('pt-BR')+'. O tempo total continua correndo durante as pausas.';
+ const blockerRows=(data.blockers||[]).map(b=>[
+  data.projects.find(p=>p.project_id===b.project_id)?.project_name||'Projeto',
+  ({material:'Falta de material',energy:'Falta de energia',machine:'Problema na máquina',other:'Outro problema'})[b.reason]||b.reason,
+  String(b.operational_date).slice(0,10).split('-').reverse().join('/'),
+  b.resolved?'Resolvido':'Aguardando providência'
+ ]);
+ renderTable('reports-blockers',['Projeto','Motivo','Data','Situação'],blockerRows);
+ renderReportDashboard(data,now);
+  $('reports-summary').textContent='Relatório gerado em '+new Date(data.generated_at).toLocaleString('pt-BR')+'. O tempo total continua correndo durante as pausas.';
+}
+
+function renderReportDashboard(data,now){
+ const projects=data.projects||[], blockers=data.blockers||[];
+ const active=projects.filter(p=>p.completion_status==='active'&&!p.project_paused_at).length;
+ const paused=projects.filter(p=>!!p.project_paused_at).length;
+ const done=projects.reduce((sum,p)=>sum+Number(p.done_tasks||0),0);
+ const pending=blockers.filter(b=>!b.resolved).length;
+ $('report-kpi-active').textContent=String(active);
+ $('report-kpi-blockers').textContent=String(pending);
+ $('report-kpi-done').textContent=String(done);
+ $('report-kpi-paused').textContent=String(paused);
+ const chart=$('reports-time-chart');
+ chart.replaceChildren();
+ const times=projects.map(p=>({
+  name:p.project_name||'Projeto',
+  total:Math.max(0,(now-new Date(p.project_created_at).getTime())/1000),
+  pending:Math.max(0,Number(p.project_pending_seconds)||0)
+ })).sort((a,b)=>b.total-a.total).slice(0,5);
+ if(!times.length){chart.textContent='Nenhum projeto disponível para o gráfico.';}
+ else{
+  const maximum=Math.max(1,...times.map(x=>x.total));
+  for(const item of times){
+   const row=document.createElement('div');row.className='reports-time-item';
+   const head=document.createElement('div');head.className='reports-time-item-head';
+   const name=document.createElement('strong');name.textContent=item.name;name.title=item.name;
+   const duration=document.createElement('span');duration.textContent=secondsLabel(item.total);
+   head.append(name,duration);
+   const track=document.createElement('div');track.className='reports-time-track';
+   const total=document.createElement('div');total.className='reports-time-total';
+   total.style.width=(item.total/maximum*100)+'%';
+   const pendingBar=document.createElement('div');pendingBar.className='reports-time-pending';
+   pendingBar.style.width=(item.total?Math.min(100,item.pending/item.total*100):0)+'%';
+   total.append(pendingBar);track.append(total);
+   const note=document.createElement('small');note.textContent='Em pendência: '+secondsLabel(item.pending);
+   row.append(head,track,note);chart.append(row);
+  }
+  const legend=document.createElement('p');legend.className='reports-time-note muted';
+  legend.textContent='Azul: tempo decorrido · Laranja: parte em pendência (os períodos podem se sobrepor).';
+  chart.append(legend);
+ }
+ const completed=projects.filter(p=>p.completion_status==='completed'&&!p.project_paused_at).length;
+ const other=Math.max(0,projects.length-active-paused-completed);
+ const status=[{name:'Em andamento',count:active,color:'#1677e8'},
+  {name:'Em pausa',count:paused,color:'#e1a12c'},
+  {name:'Concluídos',count:completed,color:'#25a092'},
+  {name:'Outros',count:other,color:'#8191a5'}].filter(item=>item.count>0);
+ const ring=$('reports-status-ring');const legend=$('reports-status-legend');
+ legend.replaceChildren();
+ $('reports-status-total').textContent=String(projects.length);
+ let offset=0;
+ const parts=status.map(item=>{
+  const start=offset;offset+=item.count/projects.length*100;
+  return item.color+' '+start.toFixed(2)+'% '+offset.toFixed(2)+'%';
+ });
+ ring.style.background=parts.length?'conic-gradient('+parts.join(',')+')':'var(--line)';
+ ring.setAttribute('aria-label',projects.length?'Situação dos '+projects.length+' projetos':'Nenhum projeto disponível');
+ for(const item of status){
+  const line=document.createElement('div');line.className='reports-status-legend-row';
+  const swatch=document.createElement('span');swatch.className='reports-status-swatch';
+  swatch.style.backgroundColor=item.color;
+  const label=document.createElement('span');label.textContent=item.name+': '+item.count;
+  line.append(swatch,label);legend.append(line);
+ }
+ if(!status.length)legend.textContent='Nenhum projeto disponível.';
 }
 function exportReport(){
  if(!reportSnapshot)return;
@@ -1298,7 +1371,10 @@ function exportReport(){
  for(const t of data.tasks)lines.push(['Tarefa',data.projects.find(p=>p.project_id===t.project_id)?.project_name||'',t.title,t.deleted_at?'Excluída':t.archived_at?'Arquivada':t.paused_at?'Pausada':t.status,t.created_at,'',t.pending_seconds,t.pauses]);
  for(const x of (data.subtasks||[]))lines.push(['Subtarefa',x.project_name,x.parent_title+' / '+x.title,x.status,x.created_at,'',0,0]);
  for(const a of (data.approvals||[]))lines.push(['Validação',a.project_name,a.action,a.note,a.created_at,'',Object.values(a.checklist||{}).filter(Boolean).length,'']);
- for(const x of data.pauses)lines.push(['Pausa',data.projects.find(p=>p.project_id===x.project_id)?.project_name||'',x.task_id||x.project_id,x.reason,x.started_at,x.ended_at||'Em aberto',x.elapsed_seconds,'']);
+ for(const x of (data.blockers||[]))lines.push(['Impedimento',data.projects.find(p=>p.project_id===x.project_id)?.project_name||'',x.id,
+  ({material:'Falta de material',energy:'Falta de energia',machine:'Problema na máquina',other:'Outro problema'})[x.reason]||x.reason,
+  x.operational_date,x.resolved?'Resolvido':'Aguardando providência',0,0]);
+  for(const x of data.pauses)lines.push(['Pausa',data.projects.find(p=>p.project_id===x.project_id)?.project_name||'',x.task_id||x.project_id,x.reason,x.started_at,x.ended_at||'Em aberto',x.elapsed_seconds,'']);
  const csv='\uFEFF'+lines.map(cols=>cols.map(v=>{let x=String(v??'');if(/^[=+@\-]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';}).join(';')).join('\r\n');
  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
  const link=document.createElement('a');link.href=url;link.download='nexus-relatorio-pendencias.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);

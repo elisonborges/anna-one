@@ -814,6 +814,16 @@ async function loadTeamWorkload(){
 }
 $('team-workload-search').addEventListener('input',renderTeamWorkload);
 $('team-workload-refresh').addEventListener('click',()=>loadTeamWorkload());
+$('team-new-collaborator').addEventListener('click',async()=>{
+ $('team-project-management').hidden=false;
+ if(!$('team-managed-project').value){
+  const first=$('team-managed-project').options[1];
+  if(first)$('team-managed-project').value=first.value;
+ }
+ await loadManagedProject();
+ $('team-project-management').scrollIntoView({behavior:'smooth',block:'start'});
+ $('team-managed-email').focus();
+});
 // Gestão operacional de colaboradores: vínculos por card, nunca contas globais.
 let selectedTeamCard=null;
 async function refreshManagedProjectChoices(){
@@ -2587,7 +2597,7 @@ document.querySelectorAll('[data-view]').forEach(x=>x.addEventListener('click',a
    await Promise.all([loadMembers(),loadInvitations()]);
    await loadTeamWorkload();
    await refreshManagedProjectChoices();
-   $('team-project-management').hidden=false;
+   $('team-project-management').hidden=true;
   }
   if(view==='reports')await Promise.all([loadReports(),loadAutomationMonitor()]);
   if(view==='notifications')await Promise.all([loadNotifications(),loadNotificationPreferences()]);

@@ -21,12 +21,20 @@ export async function handleOrganizationUsers(request,env,cors,url,makeSql=neon)
   if(request.method==="GET"&&!institution)return send({institutions:scope});
   if(!uuid(institution)||!scope.some(i=>i.id===institution))return send({error:"Organização não autorizada"},403);
   if(request.method==="GET"){
-   const people=await sql`SELECT u.id,u.display_name,u.email,m.role,m.active FROM public.memberships m JOIN public.app_users u ON u.id=m.user_id WHERE m.institution_id=${institution}::uuid ORDER BY u.display_name,u.id LIMIT 2000`;
+   const people=await sql`SELECT u.id,u.display_name,u.email,m.role,m.active,COALESCE(p.department,'') AS department,COALESCE(p.job_title,'') AS job_title,COALESCE(p.revision,0) AS revision,p.updated_at, (m.active AND m.role<>'institution_admin' AND u.id<>${actor}::uuid AND NOT EXISTS(SELECT 1 FROM public.platform_admins pa WHERE pa.user_id=u.id)) AS can_edit, (NOT EXISTS(SELECT 1 FROM public.user_module_permissions up WHERE up.institution_id=m.institution_id AND up.user_id=m.user_id AND up.enabled) AND NOT EXISTS(SELECT 1 FROM public.agenda_teaching_assignments ta WHERE ta.institution_id=m.institution_id AND ta.teacher_user_id=m.user_id AND ta.active)) AS role_change_available FROM public.memberships m JOIN public.app_users u ON u.id=m.user_id LEFT JOIN public.organization_membership_profiles p ON p.institution_id=m.institution_id AND p.user_id=m.user_id WHERE m.institution_id=${institution}::uuid ORDER BY u.display_name,u.id LIMIT 2000`;
    const pending=await sql`SELECT r.id,r.email,r.display_name,r.requested_role,r.department,r.job_title,r.status,r.created_at,v.expires_at,CASE WHEN v.request_id IS NULL THEN 'not_issued' WHEN v.revoked_at IS NOT NULL THEN 'revoked' WHEN v.expires_at<=now() THEN 'expired' ELSE 'issued' END AS invitation_status FROM public.organization_user_requests r LEFT JOIN public.organization_user_invites v ON v.request_id=r.id WHERE r.institution_id=${institution}::uuid AND r.status='pending' ORDER BY r.created_at DESC,r.id LIMIT 2000`;
    return send({institution:scope.find(i=>i.id===institution),people,pending,limit:2000});
   }
   if(request.method!=="POST")return send({error:"Método não permitido"},405);
-  const b=await request.json().catch(()=>null),rows=normalizeIntake(b?.rows);
+  const b=await request.json().catch(()=>null);
+  if(b?.action==="edit_membership"){
+   if(b.confirmed!==true||!uuid(b.user_id)||!["teacher","manager","technician"].includes(b.expected_role)||!["teacher","manager","technician"].includes(b.role)||!Number.isInteger(b.revision)||b.revision<0||b.revision>2147483646||!validText(b.department,120)||!validText(b.job_title,120)||!validText(b.reason,300,3))return send({error:"Dados inválidos ou confirmação ausente"},400);
+   const result=(await sql`SELECT public.organization_membership_edit(${institution}::uuid,${actor}::uuid,${b.user_id}::uuid,${b.expected_role},${b.revision}::integer,${b.role},${b.department.trim()},${b.job_title.trim()},${b.reason.trim()}) AS result`)[0]?.result;
+   if(result?.ok)return send(result);
+   const errors={forbidden:[403,"Organização não autorizada"],protected:[403,"Perfil administrativo, Master ou própria conta não pode ser alterado"],unavailable:[404,"Vínculo não encontrado nesta organização"],inactive:[409,"Vínculo inativo. Utilize a gestão de situação quando disponível"],stale:[409,"O vínculo mudou. Atualize a lista antes de editar"],module_permissions:[409,"Revise e revogue os acessos de módulos antes de mudar o perfil"],teaching_assignments:[409,"Há atribuições docentes ativas. Regularize-as antes de mudar o perfil"],invalid:[400,"Dados inválidos"]};
+   const [code,message]=errors[result?.error]||[503,"Operação indisponível"];return send({error:message},code);
+  }
+  const rows=normalizeIntake(b?.rows);
   if(!rows||!["preview","import"].includes(b?.action)||b.action==="import"&&b.confirmed!==true)return send({error:"Lote inválido: 1 a 500 e-mails únicos, nomes e perfis válidos, com confirmação explícita"},400);
   // Não consulta contas de outras organizações. Identidades externas não são enumeradas.
   const classified=await sql`WITH input AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS r(email text,display_name text,requested_role text,department text,job_title text))

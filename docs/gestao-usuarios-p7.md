@@ -1,0 +1,9 @@
+# Central de Gestão de Usuários — P7 Atribuições docentes em massa
+
+- Integra a Agenda Educacional à identidade central, sem nova tabela de professores. Importa na tabela public.agenda_teaching_assignments usada por Diário de Classe, Agenda diária e Roteiros.
+- Excel XLSX (primeira planilha) ou CSV UTF-8 com cabeçalho email;ano;serie;turma;disciplina. Até 500 linhas por lote, 2 MB por arquivo. Ano 2027–2100; uma linha por combinação. Leitura local, sem CDN; fórmulas rejeitadas. 
+- Coordenação/gestão autorizada no módulo ou Master, instituição e matriz ativas e direitos Agenda validados. Professor com vínculo ativo, papel teacher e permissão individual Agenda. Solicitações ainda pendentes não criam atribuições. Não revela contas externas à instituição.
+- Prévia e importação confirmada via /v1/agenda/study-guides/assignment-import. Revalida snapshot, escopo, permissões e atribuições, preserva históricos. Compara combinações sem distinção de maiúsculas/minúsculas; existentes ativos são ignorados, inativos ou conflitantes bloqueiam todo o lote. Sem reativação, sobrescrita ou exclusão. Bloqueio transacional por ano e conflito de unicidade abortam lote concorrente. 
+- Auditoria RLS registra instituição, autor, data, contagens e IDs criados. Função SECURITY INVOKER com EXECUTE público revogado. Migração agenda-assignment-import.sql após P0–P6 e migrations do Diário; validar papel de serviço e visão comercial antes de implantação.
+- Frontend anna-agenda/atribuicoes-importacao/ com link na seção Atribuições docentes em Roteiros institucionais. Mantém cadastro individual e fluxo existente. A planilha pode ser reutilizada para outro ano após revisão manual do ano, turmas e professores; não há replicação automática. 
+- Testes isolados PostgreSQL e Chromium com sessões simuladas, sem dados reais. Não publicar nem aplicar migração em produção sem autorização. Próxima P8: auditoria e relatórios centralizados.

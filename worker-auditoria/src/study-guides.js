@@ -8,6 +8,7 @@ import {handleDiaryReplication} from "./agenda-diary-replication.js";
 import {handleDiaryClosure} from "./agenda-diary-closure.js";
 import {handleDiaryCurriculum} from "./agenda-diary-curriculum.js";
 import {handleDiaryInteroperability} from "./agenda-diary-interoperability.js";
+import {handleAssignmentImport} from "./agenda-assignment-import.js";
 
 const reply=(body,status=200,cors={})=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...cors}});
 const uuid=x=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
@@ -304,6 +305,7 @@ export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
         return reply({saved:true},200,cors);
       }
     }
+    if(url.pathname===base+"/assignment-import")return handleAssignmentImport(request,sql,{institution,user,manager},cors);
     if(url.pathname===base+"/assignments"){
       if(!manager)return reply({error:"Acesso restrito à coordenação"},403,cors);
       if(request.method==="GET"){

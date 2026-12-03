@@ -30,6 +30,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await db.query("CREATE SCHEMA business; CREATE TABLE business.test_commercial_rights(institution_id uuid,module_id uuid,enabled boolean,PRIMARY KEY(institution_id,module_id)); CREATE VIEW business.master_effective_institution_modules AS SELECT institution_id,module_id,bool_or(enabled) AS enabled FROM (SELECT institution_id,module_id,enabled FROM public.institution_modules UNION ALL SELECT institution_id,module_id,enabled FROM business.test_commercial_rights) rights GROUP BY institution_id,module_id");
  await db.query(await readFile(new URL("../migrations/organization-permission-batches.sql",import.meta.url),"utf8"));
  await db.query(await readFile(new URL("../migrations/organization-membership-lifecycle.sql",import.meta.url),"utf8"));
+ await db.query(await readFile(new URL("../migrations/agenda-assignment-import.sql",import.meta.url),"utf8"));
  const [a,b,teacher,other,manager,printer,foreign,revoked,module,assignment]=Array.from({length:10},()=>randomUUID());
  const q=(sql,...p)=>db.query(sql,p);
  await q("INSERT INTO institutions(id,name,slug) VALUES ($1,'Escola fictícia A','e2e-a'),($2,'Escola fictícia B','e2e-b')",a,b);
@@ -267,6 +268,40 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await call(lteacher,"","GET",null,200,la);
  assert.equal((await q("SELECT count(*)::int AS n FROM organization_lifecycle_batches WHERE institution_id=$1",la)).rows[0].n,4);
  const audit=(await q("SELECT * FROM organization_lifecycle_batches WHERE id=$1",saved.batch_id)).rows[0];assert.equal(audit.actor_id,ladmin);assert.equal(audit.changes.length,2);
+ }
+
+ {
+ const row={email:teacher+"@example.invalid",academic_year:2027,grade:"5º ano",classroom:"B",subject:"Ciências"};
+ const preview={action:"preview",rows:[row]};
+ await call(teacher,"/assignment-import","POST",preview,403);
+ await call(foreign,"/assignment-import","POST",preview,403);
+ await call(manager,"/assignment-import","POST",{...preview,rows:[row,{...row,subject:"ciências"}]},400);
+ await call(manager,"/assignment-import","POST",{...preview,rows:[{...row,academic_year:2026}]},400);
+ const bad=await call(manager,"/assignment-import","POST",{...preview,rows:[row,{...row,email:revoked+"@example.invalid"},{...row,email:foreign+"@example.invalid"}]});
+ assert.equal(bad.new_count,1);assert.equal(bad.blocked_count,2);
+ await call(manager,"/assignment-import","POST",{action:"import",rows:[row,{...row,email:revoked+"@example.invalid"},{...row,email:foreign+"@example.invalid"}],snapshot:bad.rows,confirmed:true},409);
+ assert.equal((await q("SELECT count(*)::int AS n FROM agenda_teaching_assignments WHERE institution_id=$1 AND academic_year=2027",a)).rows[0].n,0);
+ const pv=await call(manager,"/assignment-import","POST",preview);
+ assert.equal(pv.new_count,1);
+ const apply={action:"import",rows:[row],snapshot:pv.rows,confirmed:true};
+ await call(manager,"/assignment-import","POST",{...apply,confirmed:false},400);
+ await q("UPDATE user_module_permissions SET enabled=false WHERE institution_id=$1 AND user_id=$2 AND module_id=$3",a,teacher,module);
+ await call(manager,"/assignment-import","POST",apply,409);
+ await q("UPDATE user_module_permissions SET enabled=true WHERE institution_id=$1 AND user_id=$2 AND module_id=$3",a,teacher,module);
+ const saved=await call(manager,"/assignment-import","POST",apply,201);
+ assert.equal(saved.created,1);assert.equal(saved.skipped,0);
+ const inserted=(await q("SELECT id,active FROM agenda_teaching_assignments WHERE institution_id=$1 AND academic_year=2027 AND classroom='B'",a)).rows[0];
+ assert.equal(inserted.active,true);
+ const existing=await call(manager,"/assignment-import","POST",{action:"preview",rows:[{...row,subject:"ciências"}]});
+ assert.equal(existing.existing_count,1);
+ const idem=await call(manager,"/assignment-import","POST",{action:"import",rows:[{...row,subject:"ciências"}],snapshot:existing.rows,confirmed:true},201);
+ assert.equal(idem.created,0);
+ await q("UPDATE agenda_teaching_assignments SET active=false WHERE id=$1",inserted.id);
+ const inactive=await call(manager,"/assignment-import","POST",preview);
+ assert.equal(inactive.rows[0].result,"inactive");
+ await call(manager,"/assignment-import","POST",{...apply,snapshot:inactive.rows},409);
+ assert.equal((await q("SELECT active FROM agenda_teaching_assignments WHERE id=$1",inserted.id)).rows[0].active,false);
+ const audit=(await q("SELECT * FROM agenda_assignment_import_batches WHERE id=$1",saved.batch_id)).rows[0];assert.equal(audit.actor_id,manager);assert.deepEqual(audit.assignment_ids,[inserted.id]);
  }
  const text={classContent:"Experimento fictício",classActivity:"Atividade",homeActivity:"Revisão"};
  await call(revoked,"/daily-entries","GET",null,403);

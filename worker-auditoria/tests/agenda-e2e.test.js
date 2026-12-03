@@ -1,3 +1,4 @@
+import {handleAnnaStorage} from "../src/anna-storage.js";
 import {handleOrganizationAudit,auditFilters} from "../src/organization-audit.js";
 import {handleOrganizationInvites,newInviteToken,inviteHash} from "../src/organization-invites.js";
 import {handleOrganizationUsers,normalizeIntake} from "../src/organization-users.js";
@@ -33,6 +34,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await db.query(await readFile(new URL("../migrations/organization-membership-lifecycle.sql",import.meta.url),"utf8"));
  await db.query(await readFile(new URL("../migrations/agenda-assignment-import.sql",import.meta.url),"utf8"));
  await db.query(await readFile(new URL("../migrations/organization-audit.sql",import.meta.url),"utf8"));
+ await db.query(await readFile(new URL("../migrations/anna-storage.sql",import.meta.url),"utf8"));
  const [a,b,teacher,other,manager,printer,foreign,revoked,module,assignment]=Array.from({length:10},()=>randomUUID());
  const q=(sql,...p)=>db.query(sql,p);
  await q("INSERT INTO institutions(id,name,slug) VALUES ($1,'Escola fictícia A','e2e-a'),($2,'Escola fictícia B','e2e-b')",a,b);
@@ -375,6 +377,46 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  assert.equal(audit.current_summary.terminated,1);assert.equal(audit.current_summary.active_assignments,1);
  assert.equal((await q("SELECT count(*)::int AS n FROM app_users WHERE id=$1",person)).rows[0].n,1);
  console.log("P9: percurso integrado de cadastro, convite, perfil, acesso, atribuição, suspensão, reativação, desligamento e auditoria.");
+ }
+
+ {
+ // Storage test: private in-memory R2 contract adapter, real quota functions in Postgres.
+ const objects=new Map();let failWrite=false;
+ const bucket={head:async k=>objects.get(k)||null,get:async k=>objects.get(k)||null,put:async(k,bytes,opts)=>{if(failWrite)throw Error("provider unavailable");assert.equal(opts.onlyIf.etagDoesNotMatch,"*");if(objects.has(k))return null;const o={size:bytes.length,body:bytes.slice(),customMetadata:opts.customMetadata};objects.set(k,o);return o}};
+ const pdf=n=>new TextEncoder().encode("%PDF-1.4\n"+n+"\n%%EOF");
+ const storage=async(actor,inst,action,body,expected=200,binding=bucket,id=null)=>{
+  const u=new URL("https://worker.invalid/v1/admin/anna-storage");if(inst)u.searchParams.set("institution_id",inst);if(action)u.searchParams.set("action",action);if(id)u.searchParams.set("file_id",id);
+  const raw=body instanceof Uint8Array;
+  const r=await handleAnnaStorage(new Request(u,{method:body?"POST":"GET",headers:{...(actor?{Authorization:"Bearer "+jwt(actor)}:{}),"Content-Type":raw?"application/pdf":"application/json",...(raw?{"x-file-name":"arquivo.pdf"}:{})},...(body?{body:raw?body:JSON.stringify(body)}:{})}),{...env,ANNA_STORAGE_BUCKET:binding},{},u,adapter);
+  assert.equal(r.status,expected,r.status===200&&id?"download":await r.clone().text());
+  return id&&r.ok?new Uint8Array(await r.arrayBuffer()):r.json()
+ };
+ await storage(null,a,null,null,401);
+ await storage(teacher,a,null,null,403);
+ await storage(adminA,b,null,null,403);
+ await storage(adminA,a,"config",{max_bytes:100,confirmed:true},403);
+ await storage(masterUser,null,"config",{max_bytes:100,enabled:true,confirmed:true},503,null);
+ await storage(masterUser,null,"config",{max_bytes:100,enabled:true,confirmed:true});
+ await storage(adminA,a,"upload",pdf("A"),409);
+ await storage(masterUser,a,"config",{max_bytes:40,confirmed:true});
+ const first=await storage(adminA,a,"upload",pdf("A"),201);
+ assert.equal(objects.size,1);
+ const same=await storage(adminA,a,"upload",pdf("A"));assert.equal(same.id,first.id);assert.equal(same.duplicate,true);
+ assert.equal(objects.size,1);
+ assert.deepEqual(await storage(adminA,a,null,null,200,bucket,first.id),pdf("A"));
+ await storage(adminB,b,null,null,404,bucket,first.id);
+ await storage(adminA,a,"upload",new TextEncoder().encode("not PDF"),400);
+ failWrite=true;await storage(adminA,a,"upload",pdf("B"),503);failWrite=false;
+ const pending=await storage(adminA,a,null,null);assert.equal(pending.files.filter(x=>x.status==="pending").length,1);
+ const second=await storage(adminA,a,"upload",pdf("B"),201);assert.ok(second.id);
+ assert.equal(objects.size,2);
+ await storage(adminA,a,"upload",pdf("C"),409);
+ await storage(masterUser,a,"config",{max_bytes:1,confirmed:true},409);
+ const global=await storage(masterUser,null,null,null);assert.equal(Number(global.usage.reserved_bytes),pdf("A").length+pdf("B").length);
+ await storage(masterUser,null,"config",{max_bytes:100,enabled:false,confirmed:true});
+ await storage(adminA,a,"upload",pdf("A"),503);
+ assert.deepEqual(await storage(adminA,a,null,null,200,bucket,first.id),pdf("A"));
+ console.log("AnnA Storage: cotas, bloqueios, duplicidade, recuperação de reserva, download e isolamento validados.");
  }
  const text={classContent:"Experimento fictício",classActivity:"Atividade",homeActivity:"Revisão"};
  await call(revoked,"/daily-entries","GET",null,403);

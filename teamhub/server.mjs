@@ -1704,12 +1704,22 @@ const route=async(req,res)=>{
     FROM teamhub.project_approvals a
     JOIN teamhub.projects p ON p.id=a.project_id AND p.organization_id=a.organization_id
     WHERE a.organization_id=${org} ORDER BY a.created_at DESC LIMIT 1000`;
+  const blockerRows=await sql`SELECT b.id,b.project_id,b.reason,b.operational_date,
+    EXISTS(SELECT 1 FROM teamhub.production_audit a
+     WHERE a.organization_id=b.organization_id AND a.project_id=b.project_id
+      AND a.action='blocker.resolved' AND a.details->>'blocker_id'=b.id::text) AS resolved
+   FROM teamhub.production_blockers b
+   JOIN teamhub.projects pr ON pr.id=b.project_id AND pr.organization_id=b.organization_id
+   WHERE b.organization_id=${org} AND pr.archived_at IS NULL
+    AND (${role==='admin'}::boolean OR pr.manager_subject=${subject})
+   ORDER BY b.created_at DESC LIMIT 2000`;
   const reportIds=new Set(role==='admin'?rows.map(x=>x.project_id):(await sql`SELECT id FROM teamhub.projects WHERE organization_id=${org} AND manager_subject=${subject}`).map(x=>x.id));
   return reply(res,200,{projects:rows.filter(x=>reportIds.has(x.project_id)),
    tasks:taskRows.filter(x=>reportIds.has(x.project_id)),
    subtasks:subtaskRows.filter(x=>reportIds.has(x.project_id)),
    pauses:pauses.filter(x=>reportIds.has(x.project_id)),
    approvals:approvals.filter(x=>reportIds.has(x.project_id)),
+   blockers:blockerRows.filter(x=>reportIds.has(x.project_id)),
    generated_at:new Date().toISOString()});
  }
  // Reordenação dentro de um projeto: operação atômica, escopada à organização.

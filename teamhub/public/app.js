@@ -1,6 +1,30 @@
 const $=id=>document.getElementById(id);
 const AUTH='https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth';
 const state={jwt:null,org:null,role:null,projects:[],tasks:[],project:null,view:'overview',subject:null,auth:null,members:[],organizations:[],inviteOrg:null};
+// Só instituições confirmadas pelo Portal podem ser usadas como origem de convites.
+function populateInvitationCompanyChoices(data){
+ const institutions=Array.isArray(data?.institutions)
+  ?data.institutions.filter(x=>x&&x.source!=='nexus_invitation'&&typeof x.id==='string'&&typeof x.name==='string')
+  :[];
+ for(const [selectId,wrapId] of [['invite-institution','invite-institution-wrap'],['production-assign-institution','production-assign-institution-wrap']]){
+  const select=$(selectId),wrap=$(wrapId);
+  select.replaceChildren();
+  if(institutions.length===0){
+   select.hidden=true;wrap.hidden=true;select.required=false;
+   continue;
+  }
+  if(institutions.length===1){
+   const option=document.createElement('option');option.value=institutions[0].id;option.textContent=institutions[0].name;
+   select.append(option);select.value=institutions[0].id;select.hidden=true;wrap.hidden=true;select.required=false;
+  }else{
+   const empty=document.createElement('option');empty.value='';empty.textContent='Selecione a empresa que convida';
+   select.append(empty,...institutions.map(item=>{
+    const option=document.createElement('option');option.value=item.id;option.textContent=item.name;return option;
+   }));
+   select.value='';select.hidden=false;wrap.hidden=false;select.required=true;
+  }
+ }
+}
 const invitationToken=()=>/^#invite=([a-f0-9]{64})$/i.exec(location.hash)?.[1]?.toLowerCase()||null;
 async function loadInvitationPreview(){
  const token=invitationToken();if(!token)return;
@@ -2029,6 +2053,7 @@ async function boot(){
   $('institution-selection-note').hidden=true;
   institutionSelect.replaceChildren();
   api('/api/me/institution').then(data=>{
+   populateInvitationCompanyChoices(data);
    // O Portal fornece vínculos institucionais reais; IDs evitam confundir nomes iguais.
    const institutions=Array.isArray(data.institutions)
     ?data.institutions.filter(item=>item&&typeof item.id==='string'&&typeof item.name==='string'&&item.name.trim())
@@ -2124,10 +2149,12 @@ $('invite-form').addEventListener('submit',async e=>{
  e.preventDefault();const button=$('invite-create');button.disabled=true;
  const email=$('invite-email').value.trim().toLowerCase(),role=$('invite-role').value;
  try{
-  const data=await api('/api/invitations'+qs(),{method:'POST',body:JSON.stringify({email,role})});
+  const companyId=$('invite-institution').value||null;
+  const data=await api('/api/invitations'+qs(),{method:'POST',body:JSON.stringify({email,role,institution_id:companyId})});
   showInvitationDelivery(data,email,role);
   $('invite-email').value='';
-  message(data.email_status==='sent'?'Convite criado. E-mail aceito pelo Resend.':'Convite criado, mas o envio automático não foi confirmado; utilize o link manual.');
+  message((data.email_status==='sent'?'Convite criado. E-mail aceito pelo Resend.':'Convite criado, mas o envio automático não foi confirmado; utilize o link manual.')+
+   (data.institution_linked?' Empresa vinculada ao convite.':' Atenção: o administrador não possui uma empresa confirmada neste convite; não haverá associação institucional automática.'),!data.institution_linked);
   await loadInvitations();
  }catch(e){message(e.message,true)}finally{button.disabled=false}
 });
@@ -2582,7 +2609,7 @@ $('production-assign-form').addEventListener('submit',async e=>{
  try{
   const cfg=productionData.card;
   const payload={email:$('production-assign-email').value.trim().toLowerCase(),
-   production_role:$('production-assign-role').value};
+   production_role:$('production-assign-role').value,institution_id:$('production-assign-institution').value||null};
   if(cfg.goal_mode==='individual'&&$('production-individual-target').value!=='')
    payload.individual_target=Number($('production-individual-target').value);
   const result=await api('/api/production/'+cfg.id+'/assign'+qs(),{method:'POST',body:JSON.stringify(payload)});
@@ -2594,7 +2621,10 @@ $('production-assign-form').addEventListener('submit',async e=>{
   const deliveryMessage=deliveryMessages[result.email_status]||'Não foi possível confirmar o status do envio.';
   $('production-assign-feedback').textContent=(result.assignment==='existing'
    ?'Colaborador adicionado ao Card de Produção. '
-   :'Convite para o novo colaborador criado. ')+deliveryMessage;
+   :'Convite para o novo colaborador criado. ')+deliveryMessage+
+   (result.assignment==='invited'?(result.institution_linked
+    ?' O vínculo institucional será registrado quando o convite for aceito.'
+    :' Atenção: não foi possível confirmar uma empresa do gestor para este convite; o vínculo institucional não será automático.'):'');
   $('production-invite-link-wrap').hidden=result.assignment!=='invited';
   if(result.invite_url)$('production-invite-link').value=result.invite_url;
   $('production-assign-email').value='';

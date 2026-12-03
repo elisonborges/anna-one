@@ -1577,3 +1577,14 @@ body:has(#signin:not([hidden])) #logout{display:none!important}
 .team-member-compact>.team-member-work-body{border-top:1px solid var(--line);padding:10px}
 @media(max-width:900px){.team-member-compact-head{align-items:flex-start;flex-wrap:wrap}.team-member-inline-actions{justify-content:flex-start;width:100%}}
 @media(max-width:450px){.team-member-inline-actions select{max-width:none;flex:1 1 100%}.team-member-inline-actions button{flex:1 1 auto}}
+
+/* Nexus v0.1.81 — transferência de responsabilidade junto a Excluir */
+.team-member-inline-actions .team-action-transfer{border-color:#93b4dd;color:var(--accent)}
+.team-transfer-editor{border-top:1px solid var(--line);background:var(--tint);padding:12px;display:grid;gap:10px}
+.team-transfer-editor[hidden]{display:none!important}
+.team-transfer-editor>strong{font-size:12px}
+.team-transfer-fields{display:flex;align-items:end;gap:9px;flex-wrap:wrap}
+.team-transfer-fields label{display:grid;gap:5px;flex:1 1 190px;font-size:11px;font-weight:700}
+.team-transfer-fields select{min-height:38px;width:100%;font-size:12px}
+.team-transfer-fields button{min-height:38px;white-space:nowrap}
+@media(max-width:650px){.team-transfer-fields button{flex:1 1 auto}.team-member-inline-actions .team-action-transfer{flex:1 1 auto}}

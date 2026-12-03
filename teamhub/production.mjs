@@ -62,8 +62,15 @@ export async function handleProduction(c){
   const audit=manager?await sql`SELECT action,actor_subject,details,created_at
    FROM teamhub.production_audit WHERE organization_id=${org} AND project_id=${id}
    ORDER BY created_at DESC LIMIT 100`:[];
+  const blockers=await sql`SELECT b.id,b.operational_date,b.reason,b.description,b.created_at,b.author_subject,
+   COALESCE(NULLIF(TRIM(pr.display_name),''),NULLIF(TRIM(pr.email),''),'Colaborador') AS author_name
+   FROM teamhub.production_blockers b
+   LEFT JOIN teamhub.member_profiles pr ON pr.auth_subject=b.author_subject
+   WHERE b.organization_id=${org} AND b.project_id=${id}
+     AND (${manager}::boolean OR b.author_subject=${subject})
+   ORDER BY b.created_at DESC LIMIT 100`;
   reply(res,200,{summary,card,manager,permission,entries:manager||permission==='inspector'?entries:entries.filter(e=>e.author_subject===subject),
-   assignments:manager?assignments:assignments.filter(a=>a.auth_subject===subject),audit});return true;
+   assignments:manager?assignments:assignments.filter(a=>a.auth_subject===subject),audit,blockers});return true;
  }
  if(req.method==='GET'&&action==='report'){
   if(!manager)fail('Relatório reservado ao gestor deste card.',403);
@@ -83,6 +90,21 @@ export async function handleProduction(c){
   const returns=await sql`SELECT SUM(approved) AS approved,SUM(rejected) AS rejected
    FROM teamhub.production_rework WHERE organization_id=${org} AND project_id=${id}`;
   reply(res,200,{rows:grouped,rework:returns[0]||{approved:0,rejected:0}});return true;
+ }
+ if(req.method==='POST'&&action==='blockers'){
+  if(!manager&&permission!=='operator')fail('Apenas operadores e gestores autorizados podem informar impedimentos.',403);
+  if(card.completion_status!=='active')fail('Card encerrado.',409);
+  const b=await json(req);
+  const reason=String(b.reason||''),description=String(b.description||'').trim(),dt=day(b.operational_date);
+  if(!['material','energy','machine','other'].includes(reason))fail('Selecione um motivo válido.',400);
+  if(description.length>1000||(reason==='other'&&description.length<5))
+   fail('Descreva o motivo do impedimento (até 1000 caracteres).',400);
+  if(!UUID.test(b.request_id||''))fail('Identificador do registro inválido.',400);
+  const created=await sql`INSERT INTO teamhub.production_blockers
+    (organization_id,project_id,author_subject,operational_date,reason,description)
+    VALUES(${org},${id},${subject},${dt},${reason},${description})
+    RETURNING id,created_at`;
+  reply(res,201,{blocker:created[0]});return true;
  }
  if(req.method==='POST'&&action==='entries'){
   if(!manager&&permission!=='operator')fail('Apenas operadores autorizados.',403);

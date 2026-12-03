@@ -26,6 +26,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await db.query(await readFile(new URL("../migrations/organization-user-intake.sql",import.meta.url),"utf8"));
  await db.query('CREATE SCHEMA neon_auth; CREATE TABLE neon_auth."user"(id uuid PRIMARY KEY,email text NOT NULL,"emailVerified" boolean NOT NULL DEFAULT false)');
  await db.query(await readFile(new URL("../migrations/organization-user-invites.sql",import.meta.url),"utf8"));
+ await db.query(await readFile(new URL("../migrations/organization-membership-profiles.sql",import.meta.url),"utf8"));
  const [a,b,teacher,other,manager,printer,foreign,revoked,module,assignment]=Array.from({length:10},()=>randomUUID());
  const q=(sql,...p)=>db.query(sql,p);
  await q("INSERT INTO institutions(id,name,slug) VALUES ($1,'Escola fictícia A','e2e-a'),($2,'Escola fictícia B','e2e-b')",a,b);
@@ -129,6 +130,38 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  assert.equal((await q("SELECT role FROM memberships WHERE institution_id=$1 AND user_id=$2",b,foreign)).rows[0].role,"manager");
  assert.equal((await org(adminA,a)).pending.length,0);
  assert.equal((await q("SELECT count(*)::int AS n FROM organization_user_invite_events WHERE action='accepted'")).rows[0].n,2);
+ // P4: metadados do convite, edição isolada, controle de versão e bloqueio de elevação.
+ const peopleA=(await org(adminA,a)).people,profile=peopleA.find(p=>p.id===newUser);
+ assert.equal(profile.department,"Ensino");assert.equal(profile.job_title,"Professor");assert.equal(profile.revision,1);
+ assert.equal(profile.can_edit,true);assert.equal(profile.role_change_available,true);
+ const edit={action:"edit_membership",user_id:newUser,expected_role:"teacher",revision:1,role:"teacher",department:"Ciências",job_title:"Docente",reason:"Atualização institucional",confirmed:true};
+ await org(adminB,a,edit,403);
+ await org(adminA,b,edit,403);
+ await org(manager,a,edit,403);
+ await org(adminA,a,{...edit,confirmed:false},400);
+ await org(adminA,a,{...edit,role:"institution_admin"},400);
+ await org(adminA,a,{...edit,user_id:adminA},403);
+ await org(adminA,a,{...edit,user_id:adminB},404);
+ assert.equal((await org(adminA,a,edit)).revision,2);
+ await org(adminA,a,edit,409);
+ const changed=await org(adminA,a,{...edit,revision:2,role:"manager",job_title:"Coordenador",reason:"Mudança de função"});
+ assert.equal(changed.role_changed,true);assert.equal(changed.revision,3);
+ assert.equal((await q("SELECT role FROM memberships WHERE institution_id=$1 AND user_id=$2",a,newUser)).rows[0].role,"manager");
+ assert.equal((await q("SELECT count(*)::int AS n FROM user_module_permissions WHERE user_id=$1",newUser)).rows[0].n,0);
+ await org(adminA,a,{...edit,user_id:teacher,revision:0,role:"manager"},409);
+ await org(adminA,a,{...edit,user_id:teacher,revision:0,role:"teacher"});
+ assert.equal((await org(adminA,a)).people.find(p=>p.id===teacher).role_change_available,false);
+ await org(adminA,a,{...edit,user_id:foreign,revision:1,department:"Unidade A"});
+ assert.equal((await org(adminB,b)).people.find(p=>p.id===foreign).department,"");
+ assert.equal((await org(adminB,b)).people.find(p=>p.id===foreign).role,"manager");
+ assert.equal((await q("SELECT display_name FROM app_users WHERE id=$1",newUser)).rows[0].display_name,row.name);
+ assert.equal((await q("SELECT count(*)::int AS n FROM organization_membership_events WHERE institution_id=$1 AND user_id=$2",a,newUser)).rows[0].n,3);
+ const audit=(await q("SELECT before_state,after_state,reason,actor_id FROM organization_membership_events WHERE institution_id=$1 AND user_id=$2 AND action='role_changed'",a,newUser)).rows[0];
+ assert.equal(audit.before_state.role,"teacher");assert.equal(audit.after_state.role,"manager");assert.equal(audit.actor_id,adminA);
+ await q("UPDATE memberships SET active=false WHERE institution_id=$1 AND user_id=$2",a,newUser);
+ await org(adminA,a,{...edit,expected_role:"manager",revision:3,role:"manager"},409);
+ assert.equal((await org(adminA,a)).people.find(p=>p.id===newUser).can_edit,false);
+
  }
 
  const text={classContent:"Experimento fictício",classActivity:"Atividade",homeActivity:"Revisão"};

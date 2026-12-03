@@ -1117,7 +1117,7 @@ const route=async(req,res)=>{
   return reply(res,200,{members,viewer:subject,role});
  }
  if(p==='/api/team/assignments'&&req.method==='GET'){
-  if(role!=='admin')bad('Acompanhamento da equipe exclusivo do administrador.',403);
+  if(!['admin','manager'].includes(role))bad('Acompanhamento da equipe reservado ao administrador ou gestor.',403);
   const projects=await sql`SELECT DISTINCT assignment.auth_subject,p.id AS project_id,p.name AS project_name,
     p.completion_status,p.paused_at,p.card_type
    FROM teamhub.projects p JOIN (
@@ -1134,6 +1134,7 @@ const route=async(req,res)=>{
    ) assignment ON assignment.organization_id=p.organization_id AND assignment.project_id=p.id
    JOIN teamhub.memberships m ON m.organization_id=p.organization_id AND m.auth_subject=assignment.auth_subject
    WHERE p.organization_id=${org} AND p.archived_at IS NULL AND assignment.auth_subject IS NOT NULL
+    AND (${role==='admin'}::boolean OR p.manager_subject=${subject})
    ORDER BY assignment.auth_subject,p.name LIMIT 3000`;
   const tasks=await sql`SELECT DISTINCT people.auth_subject,t.id,t.project_id,p.name AS project_name,t.title,t.status,t.paused_at,t.due_at
    FROM teamhub.tasks t JOIN teamhub.projects p ON p.id=t.project_id AND p.organization_id=t.organization_id
@@ -1144,6 +1145,7 @@ const route=async(req,res)=>{
    JOIN teamhub.memberships m ON m.organization_id=t.organization_id AND m.auth_subject=people.auth_subject
    WHERE t.organization_id=${org} AND t.deleted_at IS NULL AND t.archived_at IS NULL
      AND t.status<>'done' AND p.archived_at IS NULL
+     AND (${role==='admin'}::boolean OR p.manager_subject=${subject})
    ORDER BY people.auth_subject,t.title LIMIT 3000`;
   const subtasks=await sql`SELECT DISTINCT people.auth_subject,s.id,s.project_id,p.name AS project_name,s.title,s.status,s.due_at
    FROM teamhub.subtasks s JOIN teamhub.projects p ON p.id=s.project_id AND p.organization_id=s.organization_id
@@ -1155,6 +1157,7 @@ const route=async(req,res)=>{
    JOIN teamhub.memberships m ON m.organization_id=s.organization_id AND m.auth_subject=people.auth_subject
    WHERE s.organization_id=${org} AND s.status<>'done'
      AND t.deleted_at IS NULL AND t.archived_at IS NULL AND p.archived_at IS NULL
+     AND (${role==='admin'}::boolean OR p.manager_subject=${subject})
    ORDER BY people.auth_subject,s.title LIMIT 3000`;
   return reply(res,200,{projects,tasks,subtasks,generated_at:new Date().toISOString()});
  }

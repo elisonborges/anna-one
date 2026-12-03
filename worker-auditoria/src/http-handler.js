@@ -3,6 +3,7 @@ import { runAgendaNotifications } from "./agenda-notification-job.js";
 import {handleAgendaPeople} from "./agenda-people.js";
 import {handleOrganizationUsers} from "./organization-users.js";
 import {handleOrganizationAudit} from "./organization-audit.js";
+import {handleAnnaStorage} from "./anna-storage.js";
 import {handleOrganizationInvites} from "./organization-invites.js";
 import { neon } from "@neondatabase/serverless";
 import { verifyBearer } from "./auth.js";
@@ -24,7 +25,7 @@ export default {
     const allowed = env.APP_ORIGIN || "https://annaone.com.br";
     const allowedOrigins = new Set([allowed, "https://elisonborges.github.io", "https://agenda.annaone.com.br"]);
     const cors = origin && allowedOrigins.has(origin)
-      ? { "access-control-allow-origin": origin, "access-control-allow-headers": "authorization, content-type",
+      ? { "access-control-allow-origin": origin, "access-control-allow-headers": "authorization, content-type, x-file-name",
           "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS", "vary": "Origin" }
       : {};
     if (request.method === "OPTIONS") {
@@ -102,6 +103,7 @@ export default {
     }
     if (url.pathname === "/v1/agenda/people") return handleAgendaPeople(request,env,cors,url);
     if (url.pathname === "/v1/admin/organization-users") return handleOrganizationUsers(request,env,cors,url);
+    if (url.pathname === "/v1/admin/anna-storage") return handleAnnaStorage(request,env,cors,url);
     if (url.pathname === "/v1/admin/organization-audit") return handleOrganizationAudit(request,env,cors,url);
     if (["/v1/admin/organization-invitations","/v1/organization-invitation"].includes(url.pathname)) return handleOrganizationInvites(request,env,cors,url);
     if (url.pathname.startsWith("/v1/agenda/study-guides")) return handleStudyGuides(request, env, cors, url);

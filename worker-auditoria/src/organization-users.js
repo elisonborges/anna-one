@@ -22,7 +22,7 @@ export async function handleOrganizationUsers(request,env,cors,url,makeSql=neon)
   if(!uuid(institution)||!scope.some(i=>i.id===institution))return send({error:"Organização não autorizada"},403);
   if(request.method==="GET"){
    const people=await sql`SELECT u.id,u.display_name,u.email,m.role,m.active FROM public.memberships m JOIN public.app_users u ON u.id=m.user_id WHERE m.institution_id=${institution}::uuid ORDER BY u.display_name,u.id LIMIT 2000`;
-   const pending=await sql`SELECT id,email,display_name,requested_role,department,job_title,status,created_at FROM public.organization_user_requests WHERE institution_id=${institution}::uuid AND status='pending' ORDER BY created_at DESC,id LIMIT 2000`;
+   const pending=await sql`SELECT r.id,r.email,r.display_name,r.requested_role,r.department,r.job_title,r.status,r.created_at,v.expires_at,CASE WHEN v.request_id IS NULL THEN 'not_issued' WHEN v.revoked_at IS NOT NULL THEN 'revoked' WHEN v.expires_at<=now() THEN 'expired' ELSE 'issued' END AS invitation_status FROM public.organization_user_requests r LEFT JOIN public.organization_user_invites v ON v.request_id=r.id WHERE r.institution_id=${institution}::uuid AND r.status='pending' ORDER BY r.created_at DESC,r.id LIMIT 2000`;
    return send({institution:scope.find(i=>i.id===institution),people,pending,limit:2000});
   }
   if(request.method!=="POST")return send({error:"Método não permitido"},405);

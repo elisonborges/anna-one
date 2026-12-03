@@ -9,7 +9,7 @@ export async function handleAnnaStorage(request,env,cors,url,makeSql=neon){
  const send=(b,s=200)=>new Response(JSON.stringify(b),{status:s,headers:{...headers,"content-type":"application/json; charset=utf-8"}});
  const fail=k=>{const e={forbidden:[403,"Organização não autorizada"],invalid:[400,"Dados inválidos"],quota:[409,"Cota não configurada ou atingida"],disabled:[503,"Arquivamento desativado"],below_usage:[409,"O limite não pode ser inferior ao consumo reservado"]}[k]||[503,"Operação indisponível"];return send({error:e[1]},e[0])};
  let actor;try{actor=(await verifyBearer(request,env)).userId}catch{return send({error:"Autenticação necessária"},401)}
- const inst=url.searchParams.get("institution_id"),id=url.searchParams.get("file_id"),bucket=env.ANNA_STORAGE_BUCKET;
+ const inst=url.searchParams.get("institution_id")?.toLowerCase()||null,id=url.searchParams.get("file_id")?.toLowerCase()||null,bucket=env.ANNA_STORAGE_BUCKET;
  try{
  const sql=makeSql(env.DATABASE_URL);
  const master=(await sql`SELECT EXISTS(SELECT 1 FROM public.platform_admins WHERE user_id=${actor}::uuid) AS ok`)[0]?.ok===true;

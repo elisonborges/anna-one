@@ -4,7 +4,7 @@ const amount=(x,z=false)=>{if(typeof x!=='number'||!Number.isFinite(x)||x<0||(!z
 const day=x=>{if(typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x)||!Number.isFinite(Date.parse(x+'T12:00:00Z'))||new Date(x+'T12:00:00Z').toISOString().slice(0,10)!==x)fail('Data inválida.');return x};
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function handleProduction(c){
- const {req,res,p,org,subject,role,sql,reply,json,canManageProject,notifyDirectCardAssignment,dispatchInvitationEmail,sendEmail,NEXUS_INVITE_URL}=c;
+ const {req,res,p,org,subject,role,sql,reply,json,canManageProject,notifyDirectCardAssignment,dispatchInvitationEmail,sendEmail,inviterInstitution,NEXUS_INVITE_URL}=c;
  const m=/^\/api\/production\/([0-9a-f-]+)(?:\/(.*))?$/.exec(p);
  if(p!=='/api/production'&&!m)return false;
  if(p==='/api/production'){
@@ -217,8 +217,9 @@ export async function handleProduction(c){
   const pending=await sql`SELECT id FROM teamhub.invitations WHERE organization_id=${org} AND email=${email} AND status='pending' AND expires_at>now()`;
   if(pending.length)fail('Já existe convite pendente para este e-mail.',409);
   const token=randomBytes(32).toString('hex'),hash=createHash('sha256').update(token).digest('hex');
-  const invited=await sql`INSERT INTO teamhub.invitations(organization_id,email,role,token_hash,invited_by_subject,expires_at,project_id,production_role,individual_target)
-   VALUES(${org},${email},'member',${hash},${subject},now()+interval '7 days',${id},${productionRole},${individual}) RETURNING id`;
+  const inviterCompany=await inviterInstitution(req,org);
+  const invited=await sql`INSERT INTO teamhub.invitations(organization_id,email,role,token_hash,invited_by_subject,expires_at,project_id,production_role,individual_target,inviter_institution_id,inviter_institution_name)
+   VALUES(${org},${email},'member',${hash},${subject},now()+interval '7 days',${id},${productionRole},${individual},${inviterCompany?.id||null},${inviterCompany?.name||null}) RETURNING id`;
   const orgData=await sql`SELECT name,logo_url FROM teamhub.organizations WHERE id=${org}`;
   const link=NEXUS_INVITE_URL+'#invite='+token;
   const result=await dispatchInvitationEmail({invitationId:invited[0].id,email,role:'member',inviteUrl:link,

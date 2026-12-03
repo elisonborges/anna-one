@@ -1012,7 +1012,8 @@ const route=async(req,res)=>{
     logoUrl:organization?.logo_url||''
    });
    return reply(res,201,{invitation:{...rows[0],email_status:sending.email_status},
-    invite_url:inviteUrl,delivery:sending.delivery,email_status:sending.email_status});
+    invite_url:inviteUrl,delivery:sending.delivery,email_status:sending.email_status,
+    institution_linked:!!inviterCompany,institution_name:inviterCompany?.name||null});
   }catch(e){
    if(e?.code==='23505'||String(e?.message||'').includes('invitations_one_pending'))bad('Este e-mail já possui um convite pendente. Cancele-o antes de enviar outro.',409);
    throw e;

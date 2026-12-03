@@ -1347,3 +1347,21 @@ body[data-nexus-role="manager"] .bottom{grid-template-columns:repeat(5,minmax(0,
  #mytasks>.panel{padding:12px}
  #mytasks .section-head{flex-wrap:wrap}
 }
+
+/* Painel pessoal — quatro métricas 2x2 e gráfico de barras comparativo */
+.member-home-summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:stretch;margin:14px 0}
+.member-home-summary .member-home-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0;min-width:0}
+.member-home-summary .member-home-stats article{min-width:0;padding:12px;gap:6px}
+.member-home-chart{min-width:0;border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--surface);display:flex;flex-direction:column;justify-content:center;gap:10px}
+.member-home .member-home-chart h3{margin:0 0 3px;font-size:15px}
+.member-chart-item{display:grid;gap:5px}
+.member-chart-caption{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:12px;color:var(--muted)}
+.member-chart-caption strong{color:var(--ink);font-size:12px}
+.member-chart-track{height:12px;border-radius:999px;background:var(--tint);overflow:hidden}
+.member-chart-bar{height:100%;border-radius:999px;background:var(--accent);transition:width .2s ease}
+.member-chart-item:nth-of-type(3) .member-chart-bar{background:#239d9a}
+.member-chart-item:nth-of-type(4) .member-chart-bar{background:#d28a2a}
+.member-chart-item:nth-of-type(5) .member-chart-bar{background:#7e67c5}
+.member-home-chart .member-chart-note{margin:3px 0 0;font-size:10px;line-height:1.4}
+@media(max-width:900px){.member-home-summary{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:420px){.member-home-summary .member-home-stats article{padding:10px}.member-home-summary .member-home-stats article span{font-size:11px}}

@@ -154,9 +154,9 @@ export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
     }
     if(url.pathname===base+"/daily-entries"){
       if(request.method==="GET"){
-        const window=readMonth(url.searchParams.get("month")),page=readPage(url.searchParams);if(!window||!page)return reply({error:"Período ou paginação inválidos"},400,cors);
+        const window=readMonth(url.searchParams.get("month")),page=readPage(url.searchParams),entry=url.searchParams.get("entry_id");if(!window||!page||entry&&!uuid(entry))return reply({error:"Período ou paginação inválidos"},400,cors);
         const assignments=await sql`SELECT id,grade,classroom,subject,academic_year FROM public.agenda_teaching_assignments WHERE institution_id=${institution}::uuid AND active=true AND teacher_user_id=${user}::uuid ORDER BY grade,classroom,subject`;
-        const entries=await sql`SELECT e.*,a.grade,a.classroom,a.subject FROM public.agenda_daily_entries e JOIN public.agenda_teaching_assignments a ON a.id=e.assignment_id WHERE a.institution_id=${institution}::uuid AND (e.author_id=${user}::uuid OR (${manager} AND e.status<>'draft')) AND (${window.from}::date IS NULL OR e.agenda_date>=${window.from}::date AND e.agenda_date<${window.to}::date) ORDER BY e.agenda_date DESC,e.id DESC LIMIT ${page.limit+(page.paged?1:0)} OFFSET ${page.offset}`;
+        const entries=await sql`SELECT e.*,a.grade,a.classroom,a.subject FROM public.agenda_daily_entries e JOIN public.agenda_teaching_assignments a ON a.id=e.assignment_id WHERE a.institution_id=${institution}::uuid AND (e.author_id=${user}::uuid OR (${manager} AND e.status<>'draft')) AND (${entry}::uuid IS NULL OR e.id=${entry}::uuid) AND (${window.from}::date IS NULL OR e.agenda_date>=${window.from}::date AND e.agenda_date<${window.to}::date) ORDER BY e.agenda_date DESC,e.id DESC LIMIT ${page.limit+(page.paged?1:0)} OFFSET ${page.offset}`;
         const has_more=page.paged&&entries.length>page.limit;
         return reply({assignments,entries:has_more?entries.slice(0,page.limit):entries,manager,...(page.paged?{pagination:{offset:page.offset,limit:page.limit,has_more}}:{})},200,cors);
       }

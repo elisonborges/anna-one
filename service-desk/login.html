@@ -27,7 +27,7 @@ a{color:#176eb4}.site-footer{text-align:center;font-size:12px;color:#14335c;line
 <div class="brand"><img src="anna-symbol.svg" alt=""><div>AnnA Service Desk<small>AnnA One</small></div></div>
 <section id="login-view">
 <h1>Acessar sua conta</h1><p>Entre com as credenciais cadastradas no Service Desk.</p>
-<form id="login-form">
+<button id="portal-login" type="button">Entrar com AnnA One (Master)</button><p>Ou utilize sua conta local do Service Desk.</p><form id="login-form">
 <label>E-mail<input id="email" type="email" autocomplete="username" maxlength="254" required></label>
 <label>Senha<input id="password" type="password" autocomplete="current-password" required></label>
 <button id="submit" type="submit">Entrar</button>
@@ -45,8 +45,27 @@ a{color:#176eb4}.site-footer{text-align:center;font-size:12px;color:#14335c;line
 <footer class="site-footer"><div>© 2026 AnnA One. Todos os direitos reservados.</div><div>Desenvolvido por Prof. Elison Borges · Projeto e desenvolvimento original.</div><small>Versão demonstrativa · Reprodução ou distribuição não autorizada sujeita à legislação aplicável.</small></footer>
 <script>
 'use strict';
-const api='https://anna-one.onrender.com/api/v1/auth/login';
+const api='https://anna-service-desk-api.elisonborg.workers.dev/api/v1/auth/login';
 try{const saved=JSON.parse(sessionStorage.getItem('anna_sd_session')||'null');if(saved?.token&&saved.expiresAt>Date.now())window.location.replace('./');}catch(_){}
+const portalButton=document.getElementById('portal-login');
+portalButton.addEventListener('click',async()=>{
+ portalButton.disabled=true;
+ const feedback=document.getElementById('feedback');
+ try{
+ const {createAuthClient}=await import('https://esm.sh/@neondatabase/auth@0.5.0-beta?bundle');
+ const base='https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth';
+ const auth=createAuthClient(base);
+ const session=await auth.getSession();
+ let jwt=session?.data?.session?.access_token;
+ if(!jwt){const r=await fetch(base+'/token',{credentials:'include',cache:'no-store'});if(r.ok){const d=await r.json();jwt=typeof d==='string'?d:d?.token||d?.data?.token||d?.access_token;}}
+ if(!jwt){feedback.textContent='Entre primeiro no Portal AnnA One e retorne ao Service Desk.';return;}
+ const r=await fetch('https://anna-service-desk-api.elisonborg.workers.dev/api/v1/auth/portal',{method:'POST',headers:{Authorization:'Bearer '+jwt},cache:'no-store'});
+ if(!r.ok){feedback.textContent=r.status===403?'Conta sem vínculo Master autorizado.':'Não foi possível validar a sessão central.';return;}
+ const d=await r.json();if(!d.access_token)throw Error('missing token');
+ sessionStorage.setItem('anna_sd_session',JSON.stringify({token:d.access_token,email:session?.data?.user?.email||'',expiresAt:Date.now()+Math.min(Number(d.expires_in)||900,900)*1000}));
+ location.replace('./');
+ }catch(_){feedback.textContent='Não foi possível conectar à autenticação central.';}finally{portalButton.disabled=false;}
+});
 const form=document.getElementById('login-form');
 const feedback=document.getElementById('feedback');
 const submit=document.getElementById('submit');

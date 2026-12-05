@@ -1,0 +1,36 @@
+name: Service Desk Worker compatibility
+on:
+  push:
+    branches: [feature/service-desk-cloudflare]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: service-desk/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install
+      - run: npm test
+      - run: npx --yes wrangler@4.171.0 deploy --dry-run --outdir /tmp/sd-worker
+      - name: Local Worker smoke test (no real secrets)
+        run: |
+          npx --yes wrangler@4.171.0 dev --local --port 8799 > /tmp/sd-worker.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8799/health > /tmp/sd-health.json; then break; fi
+            sleep 1
+          done
+          node -e "const a=require('/tmp/sd-health.json'); if(a.database!=='not-configured'||a.auth!=='not-configured')process.exit(1)"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8799/api/v1/tickets)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8799/api/v1/auth/login)" = 503
+      - name: Worker logs on failure
+        if: failure()
+        run: cat /tmp/sd-worker.log 2>/dev/null || true

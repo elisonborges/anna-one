@@ -75,7 +75,7 @@ form.addEventListener('submit',async event=>{
  const password=document.getElementById('password').value;
  try{
   const response=await fetch(api,{method:'POST',mode:'cors',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});
-  if(!response.ok){feedback.textContent=response.status===401?'E-mail ou senha inválidos.':response.status===429?'Muitas tentativas. Aguarde e tente novamente.':'Não foi possível entrar agora. Tente novamente.';return;}
+  if(!response.ok){feedback.textContent=response.status===403?'Para acessar como Master, utilize Entrar com AnnA One (Master).':response.status===401?'E-mail ou senha inválidos.':response.status===429?'Muitas tentativas. Aguarde e tente novamente.':'Não foi possível entrar agora. Tente novamente.';return;}
   const result=await response.json();
   if(!result.access_token && !result.token){feedback.textContent='Resposta de autenticação incompleta.';return;}
   // Sessão temporária da aba; não usar localStorage, cookies nem URL para o JWT.

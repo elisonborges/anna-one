@@ -1,7 +1,7 @@
 'use strict';
 // Only short-lived credentials in this browser tab; no secrets in URLs or persistent storage.
 const SESSION_KEY='anna_sd_session';
-const API='https://anna-one.onrender.com/api/v1/tickets';
+const API='https://anna-service-desk-api.elisonborg.workers.dev/api/v1/tickets';
 function session(){
  try{
   const value=JSON.parse(sessionStorage.getItem(SESSION_KEY)||'null');
@@ -19,7 +19,7 @@ else{
  if(user){
   user.textContent=current.email||'Conta autenticada';
   const auth=session();
-  fetch('https://anna-one.onrender.com/api/v1/auth/profile',{headers:{Authorization:'Bearer '+auth.token},cache:'no-store'})
+  fetch('https://anna-service-desk-api.elisonborg.workers.dev/api/v1/auth/profile',{headers:{Authorization:'Bearer '+auth.token},cache:'no-store'})
    .then(response=>{if(!response.ok)throw Error('profile unavailable');return response.json();})
    .then(data=>{
     const names={master:'Administrador Master',manager:'Administrador institucional',requester:'Solicitante',technician:'Técnico',supervisor:'Supervisor'};
@@ -46,7 +46,7 @@ else{
  const masterStatus=document.getElementById('master-company-status');
  const masterList=document.getElementById('master-company-list');
  const masterCount=document.getElementById('master-company-count');
- const masterApi='https://anna-one.onrender.com/api/v1/master/companies';
+ const masterApi='https://anna-service-desk-api.elisonborg.workers.dev/api/v1/master/companies';
  let masterBusy=false;
  let editingCompany=null;
  let cachedCompanies=[];
@@ -231,7 +231,7 @@ else{
   button.disabled=true;status.textContent='Enviando convite...';
   try{
    const auth=session();if(!auth){logout();return;}
-   const response=await fetch('https://anna-one.onrender.com/api/v1/master/invitations',{method:'POST',headers:{Authorization:'Bearer '+auth.token,'Content-Type':'application/json'},body:JSON.stringify({tenant_id,email,name,position,phone,whatsapp})});
+   const response=await fetch('https://anna-service-desk-api.elisonborg.workers.dev/api/v1/master/invitations',{method:'POST',headers:{Authorization:'Bearer '+auth.token,'Content-Type':'application/json'},body:JSON.stringify({tenant_id,email,name,position,phone,whatsapp})});
    if(response.status===401){logout();return;}
    if(!response.ok)throw Error(response.status===403?'Convite não autorizado pelo servidor. Sua sessão pode não estar reconhecida como Master; entre novamente e, se persistir, informe o erro 403.':'Falha ao enviar convite (HTTP '+response.status+').');
    status.textContent='Convite enviado para '+email+'. Validade: 48 horas.';
@@ -246,7 +246,7 @@ else{
  const brandingTenant=document.getElementById('branding-tenant');
  const brandingForm=document.getElementById('branding-form');
  const brandingStatus=document.getElementById('branding-status');
- const brandingApi='https://anna-one.onrender.com/api/v1/admin/branding';
+ const brandingApi='https://anna-service-desk-api.elisonborg.workers.dev/api/v1/admin/branding';
  const brandingLogo=document.getElementById('branding-logo');
  const brandingPreview=document.getElementById('branding-logo-preview');
  const brandingEmpty=document.getElementById('branding-logo-empty');
@@ -266,7 +266,7 @@ else{
   try{
    const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(Error('Falha ao ler imagem'));reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.readAsDataURL(file);});
    const auth=session();if(!auth){logout();return;}
-   const response=await fetch('https://anna-one.onrender.com/api/v1/branding-logo/'+brandingTenant.value,{method:'POST',headers:{Authorization:'Bearer '+auth.token,'Content-Type':'application/json'},body:JSON.stringify({mime:file.type,base64})});
+   const response=await fetch('https://anna-service-desk-api.elisonborg.workers.dev/api/v1/branding-logo/'+brandingTenant.value,{method:'POST',headers:{Authorization:'Bearer '+auth.token,'Content-Type':'application/json'},body:JSON.stringify({mime:file.type,base64})});
    if(response.status===401){logout();return;}
    if(!response.ok)throw Error(response.status===403?'Sem permissão para enviar o logotipo.':'Falha no envio (HTTP '+response.status+').');
    const result=await response.json();brandingLogo.value=result.logo_url;updateBrandingPreview();
@@ -332,7 +332,7 @@ else{
   const auth=session();if(!auth){logout();return;}
   unitSelect.replaceChildren(new Option('Carregando unidades...',''));
   try{
-   const response=await fetch('https://anna-one.onrender.com/api/v1/units',{headers:{Authorization:'Bearer '+auth.token},cache:'no-store'});
+   const response=await fetch('https://anna-service-desk-api.elisonborg.workers.dev/api/v1/units',{headers:{Authorization:'Bearer '+auth.token},cache:'no-store'});
    if(response.status===401){logout();return;}
    if(!response.ok)throw Error('HTTP '+response.status);
    const data=await response.json();if(!Array.isArray(data.units))throw Error('invalid units');

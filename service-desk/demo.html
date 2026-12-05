@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#101b38" />
+  <title>AnnA Service Desk — Demonstração</title><meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; object-src 'none'; script-src 'self';">
+  <link rel="stylesheet" href="styles.css?v=0.11.1" />
+  <script type="module" src="app.js?v=0.11.3"></script>
+<style>.catalog-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:18px}.catalog-grid .panel{min-width:0}.catalog-grid form{display:grid;gap:14px;margin:18px 0}.catalog-grid label{display:grid;gap:6px}.catalog-grid input,.catalog-grid select{width:100%;max-width:100%}@media(max-width:800px){.catalog-grid{grid-template-columns:1fr}}@media(min-width:900px){.shell{height:100dvh;min-height:0;overflow:hidden}.sidebar{max-height:100dvh;overflow-y:auto}.main{height:100dvh;min-height:0;overflow-y:auto}.view{min-height:0}}@media(max-height:740px){.topbar{padding-top:8px;padding-bottom:8px}.master-company-card{padding:12px}.master-company-card form{gap:8px;margin-top:10px}.master-company-form fieldset{padding:9px}.master-fields{gap:8px}.master-company-card label{gap:4px}.master-company-card h3{margin-bottom:4px}}</style><style>.demo-navigation{margin-top:16px;border-top:1px solid rgba(140,160,200,.28);padding-top:12px}.demo-navigation summary{cursor:pointer;font-size:12px;font-weight:700;letter-spacing:.04em;padding:9px 12px;opacity:.85}.demo-navigation .nav-item{width:100%}</style><style>
+/* Layout-only refinements: preserve navigation and demo/real ticket logic. */
+/* Root cause: .main had margin:auto inside a full-height grid, vertically centering short views. */
+.shell{align-items:start}.main{margin:0 auto;align-self:start}
+.sidebar{gap:26px}.sidebar nav{gap:5px}.nav-heading{font-size:10px;font-weight:800;letter-spacing:.12em;color:#90a8d0;padding:16px 15px 5px}.sidebar .nav-item{padding:11px 14px;font-size:14px;line-height:1.35}
+.topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 18px;margin-bottom:18px}.topbar-heading{flex:1 1 210px}.topbar h1{margin:5px 0 0;line-height:1.15}
+.topbar-heading{min-width:0}.top-actions{display:flex;flex:0 1 auto;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:10px}
+.role-control{display:flex;align-items:center;gap:9px;white-space:nowrap}.role-control select{width:170px;max-width:100%}
+.account-controls{display:flex;align-items:center;gap:10px;min-width:0;border-left:1px solid #d5e0ed;padding-left:12px}
+.session-user{font-size:12px;color:#425573;max-width:165px;overflow-wrap:anywhere;line-height:1.3}
+#session-logout,#new-top{white-space:nowrap;flex-shrink:0}
+@media(max-width:1250px){.topbar{align-items:flex-start}.top-actions{justify-content:flex-start}.session-user{max-width:230px}}
+@media(max-width:650px){.topbar{gap:10px;margin-bottom:14px}.top-actions{align-items:stretch;gap:9px}.role-control{width:100%;justify-content:space-between}.role-control select{flex:1;min-width:0}.account-controls{width:100%;border-left:0;border-top:1px solid #d5e0ed;padding:10px 0 0;justify-content:space-between}.session-user{max-width:70%}.main{padding-top:20px}}
+ .real-create{margin:18px 0;border:1px solid #d8e3f0;border-radius:12px;padding:14px 18px;background:#f8fbff}.real-create summary{font-weight:750;color:#164b83;cursor:pointer}.real-create form{margin-top:17px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.real-create label{display:grid;gap:6px;font-size:13px;font-weight:650}.real-create input,.real-create select,.real-create textarea{width:100%;min-width:0}.real-create label:nth-of-type(3),.real-create label:nth-of-type(4),.real-create .form-actions,#real-create-status{grid-column:1/-1}@media(max-width:650px){.real-create form{grid-template-columns:1fr}}
+.real-success:not([hidden]){display:grid;gap:9px;margin:14px 0 20px;padding:22px;border:2px solid #1d69ba;border-radius:14px;background:#eff7ff;box-shadow:0 3px 14px rgba(17,81,151,.12)}.real-success-label{font-weight:750;color:#16518a;font-size:16px}.real-success strong{font-size:clamp(22px,3.1vw,34px);letter-spacing:.3px;color:#103b70;overflow-wrap:anywhere}.real-success-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.real-success p{margin:0;color:#365a7e}
+.real-ticket-detail:not([hidden]){display:block;margin:16px 0;padding:18px;border:1px solid #b7d1ed;background:#f5faff;border-radius:12px}.real-ticket-detail dl{display:grid;grid-template-columns:140px minmax(0,1fr);gap:10px;margin:0}.real-ticket-detail dt{font-weight:750;color:#244d7a}.real-ticket-detail dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.real-protocol-button{border:0;background:transparent;color:#145b9f;text-decoration:underline;cursor:pointer;font:inherit;font-weight:700;text-align:left}@media(max-width:650px){.real-ticket-detail dl{grid-template-columns:1fr;gap:4px}.real-ticket-detail dd{margin-bottom:10px}}
+.branding-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;width:100%}.branding-form>label{display:grid;gap:7px;min-width:0}.branding-form input,.branding-form select{width:100%;min-width:0}.branding-form>label:first-child,.branding-logo-box,.branding-form>button,.branding-form>p{grid-column:1/-1}.branding-logo-box{display:grid;grid-template-columns:minmax(200px,35%) minmax(0,1fr);gap:20px;align-items:stretch;padding:18px;border:1px solid #d7e3f1;border-radius:12px;background:#f8fbff}.branding-logo-preview{display:flex;justify-content:center;align-items:center;min-height:170px;padding:18px;background:#fff;border:2px dashed #bed0e6;border-radius:10px;color:#6a7e98}.branding-logo-preview img{width:100%;height:160px;object-fit:contain}.branding-logo-controls{display:grid;align-content:center;gap:12px;min-width:0}.branding-logo-controls label{display:grid;gap:7px}.branding-logo-controls small{color:#536b86;line-height:1.5}.branding-form>button{justify-self:start;min-width:180px}@media(max-width:720px){.branding-form,.branding-logo-box{grid-template-columns:1fr}.branding-logo-box{gap:12px}.branding-form>button{width:100%}}
+.master-company-grid{display:grid;grid-template-columns:minmax(280px,0.9fr) minmax(0,1.4fr);gap:20px;margin-top:20px}.master-company-card{min-width:0;padding:20px;border:1px solid #d9e5f1;border-radius:14px;background:#f9fbff}.master-company-card h3{margin:0 0 8px}.master-company-card form{display:grid;gap:14px;margin-top:18px}.master-company-card label{display:grid;gap:7px;font-weight:650}.master-company-card input{width:100%;min-width:0}.master-company-card small{color:#526984}.master-company-card button[type=submit]{justify-self:start}.master-company-card .table-scroll{max-height:470px;overflow:auto}@media(max-width:850px){.master-company-grid{grid-template-columns:1fr}.master-company-card{padding:16px}}
+.master-company-grid{grid-template-columns:minmax(0,1.5fr) minmax(260px,1fr)}.master-company-form fieldset{min-width:0;border:1px solid #d8e3ef;border-radius:10px;padding:14px}.master-company-form legend{font-weight:750;color:#23476f;padding:0 6px}.master-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.master-fields label{min-width:0}.master-fields input{box-sizing:border-box}.master-hint{font-size:13px;color:#536b86}@media(max-width:680px){.master-fields{grid-template-columns:1fr}}
+</style><style>
+.institutional-monitor-extra{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:18px 0}.institutional-monitor-tile{border:1px solid #d6e2f0;border-radius:14px;padding:18px;background:#f5f8fd}.institutional-monitor-tile span{display:block;color:#526984}.institutional-monitor-tile strong{display:block;font-size:clamp(28px,4vw,54px);margin-top:8px}.institutional-monitor-note{font-size:12px;color:#536b86}
+body.institutional-monitor-mode{background:#08142d}body.institutional-monitor-mode .sidebar,body.institutional-monitor-mode .topbar,body.institutional-monitor-mode footer,body.institutional-monitor-mode .notice{display:none!important}body.institutional-monitor-mode .shell{display:block;height:100dvh;overflow:auto}body.institutional-monitor-mode .main{max-width:none;width:100%;height:auto;min-height:100dvh;overflow:visible;margin:0;padding:20px 28px;background:#08142d}body.institutional-monitor-mode .view:not(#painel-institucional){display:none!important}body.institutional-monitor-mode #painel-institucional{display:block!important}body.institutional-monitor-mode #painel-institucional>.panel{background:#101f3f;color:#fff;min-height:calc(100dvh - 40px);border:1px solid #30456b}body.institutional-monitor-mode #painel-institucional h2{font-size:clamp(26px,3vw,48px);color:#fff}body.institutional-monitor-mode #painel-institucional p,body.institutional-monitor-mode #painel-institucional h3{color:#d9e6ff}body.institutional-monitor-mode #painel-institucional .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}body.institutional-monitor-mode #painel-institucional .stat,body.institutional-monitor-mode .institutional-monitor-tile{background:#192f57;color:#fff;border:1px solid #3d5d8e;border-radius:16px}body.institutional-monitor-mode #painel-institucional .stat strong{font-size:clamp(36px,6vw,92px);color:#fff}body.institutional-monitor-mode #painel-institucional .stat span,body.institutional-monitor-mode .institutional-monitor-tile span{color:#c9dbf6}body.institutional-monitor-mode .institutional-monitor-extra{grid-template-columns:repeat(2,minmax(0,1fr))}body.institutional-monitor-mode .institutional-monitor-tile strong{font-size:clamp(36px,5vw,72px)}body.institutional-monitor-mode #institutional-status-breakdown{color:#fff;background:#192f57}body.institutional-monitor-mode #institutional-monitor-toggle{background:#e4edff;color:#11254c}@media(max-width:850px){body.institutional-monitor-mode #painel-institucional .stats{grid-template-columns:repeat(2,minmax(0,1fr))}body.institutional-monitor-mode .main{padding:12px}}
+</style><style>.institutional-status-bars{display:grid;gap:10px;margin:14px 0 22px}.institutional-bar-row{display:grid;grid-template-columns:minmax(110px,170px) minmax(0,1fr) 42px;align-items:center;gap:12px;font-size:14px}.institutional-bar-track{height:16px;background:#dce7f5;border-radius:10px;overflow:hidden}.institutional-bar-fill{height:100%;background:#3778d0;border-radius:10px}.institutional-bar-count{text-align:right;font-variant-numeric:tabular-nums;font-weight:750}.institutional-priority-alert[data-alert="true"]{border:2px solid #cf5c35!important;background:#fff3eb}.institutional-priority-alert[data-alert="true"] strong{color:#a83315}body.institutional-monitor-mode .institutional-priority-alert[data-alert="true"]{background:#6d2c20;color:#fff}body.institutional-monitor-mode .institutional-priority-alert[data-alert="true"] strong{color:#fff}body.institutional-monitor-mode .institutional-bar-track{background:#304a70}body.institutional-monitor-mode .institutional-bar-fill{background:#78b4ff}body.institutional-monitor-mode .institutional-bar-row{font-size:clamp(14px,1.5vw,22px)}body.institutional-monitor-mode .institutional-monitor-tile small{color:#d9e6ff}@media(max-width:620px){.institutional-bar-row{grid-template-columns:100px minmax(0,1fr) 30px;gap:6px;font-size:12px}}</style><style>.institutional-focus-label{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700}.institutional-focus-label select{max-width:210px;min-width:150px;padding:8px;border-radius:8px}body.institutional-monitor-mode .institutional-focus-label{color:#fff}body.institutional-monitor-mode .institutional-focus-label select{background:#e4edff;color:#11254c}body.institutional-monitor-mode #painel-institucional .panel-head{align-items:center;flex-wrap:wrap}</style><style>
+/* Compact viewport layout: dashboard and management display, without clipping controls. */
+@media(min-width:900px){
+ .shell{height:100dvh;min-height:0;overflow:hidden}
+ .sidebar{height:100dvh;min-height:0;overflow-y:auto;padding-top:16px;padding-bottom:14px;gap:14px}
+ .sidebar .nav-item{padding:8px 11px}
+ .sidebar .nav-heading{padding-top:8px}
+ .main{height:100dvh;min-height:0;overflow-y:auto;padding:14px clamp(14px,2vw,30px)}
+ .topbar{margin-bottom:10px}
+ .topbar h1{font-size:clamp(20px,2vw,27px)}
+ .notice{padding:8px 12px;margin-bottom:10px}
+ #painel-institucional>.panel{padding:clamp(12px,1.4vh,20px)}
+ #painel-institucional .panel-head{margin-bottom:10px}
+ #painel-institucional .stats{gap:10px;margin-bottom:10px}
+ #painel-institucional .stat{padding:12px}
+ #painel-institucional .stat strong{font-size:clamp(24px,3.2vh,38px);margin:5px 0}
+ #painel-institucional .institutional-monitor-extra{gap:10px;margin:10px 0}
+ #painel-institucional .institutional-monitor-tile{padding:11px}
+ #painel-institucional .institutional-monitor-tile strong{font-size:clamp(24px,3.6vh,44px);margin-top:4px}
+ #painel-institucional .institutional-status-bars{gap:6px;margin:8px 0 10px}
+ #painel-institucional .institutional-bar-track{height:12px}
+ #painel-institucional h3{margin:8px 0;font-size:15px}
+}
+@media(min-width:900px) and (max-height:760px){
+ .sidebar{gap:8px}.sidebar .nav-item{padding:6px 10px;font-size:12px}
+ .topbar{margin-bottom:6px}.topbar h1{font-size:20px}
+ #painel-institucional>.panel{padding:10px}
+ #painel-institucional .panel-head{margin-bottom:6px}
+ #painel-institucional .stats{gap:7px;margin-bottom:7px}
+ #painel-institucional .stat{padding:8px}
+ #painel-institucional .institutional-monitor-extra{gap:7px;margin:7px 0}
+ #painel-institucional .institutional-monitor-tile{padding:8px}
+ #painel-institucional .institutional-status-bars{gap:4px;margin:6px 0}
+ #painel-institucional .institutional-bar-row{font-size:12px}
+}
+@media(min-width:900px){
+ body.institutional-monitor-mode .shell{height:100dvh;overflow:hidden}
+ body.institutional-monitor-mode .main{height:100dvh;min-height:0;overflow:auto;padding:10px 16px}
+ body.institutional-monitor-mode #painel-institucional>.panel{min-height:calc(100dvh - 20px);padding:clamp(10px,1.4vh,20px)}
+ body.institutional-monitor-mode #painel-institucional h2{font-size:clamp(22px,3vh,40px)}
+ body.institutional-monitor-mode #painel-institucional .stat strong{font-size:clamp(28px,5vh,66px)}
+ body.institutional-monitor-mode #painel-institucional .institutional-monitor-tile strong{font-size:clamp(28px,5vh,60px)}
+ body.institutional-monitor-mode #painel-institucional .stats{gap:10px}
+ body.institutional-monitor-mode #painel-institucional .stat{padding:clamp(8px,1.2vh,16px)}
+ body.institutional-monitor-mode .institutional-monitor-extra{gap:10px;margin:9px 0}
+ body.institutional-monitor-mode #painel-institucional .institutional-status-bars{gap:6px;margin:8px 0}
+}
+</style><style>
+.monitor-brand{display:none}
+body.institutional-monitor-mode .monitor-brand{display:flex;align-items:center;gap:12px;color:#fff;margin:0 0 10px;padding:0 4px}
+body.institutional-monitor-mode .monitor-brand img{width:48px;height:48px;object-fit:contain}
+body.institutional-monitor-mode .monitor-brand strong{display:block;font-size:clamp(19px,2.3vw,30px);letter-spacing:.01em}
+body.institutional-monitor-mode .monitor-brand strong span{font-weight:500;color:#d9e6ff}
+body.institutional-monitor-mode .monitor-brand small{display:block;color:#a9c5ee;font-size:12px;letter-spacing:.05em}
+body.institutional-monitor-mode #painel-institucional>.panel{min-height:calc(100dvh - 95px)}
+@media(max-height:760px){body.institutional-monitor-mode .monitor-brand{margin-bottom:5px}body.institutional-monitor-mode .monitor-brand img{width:36px;height:36px}body.institutional-monitor-mode #painel-institucional>.panel{min-height:0}}
+</style><style>
+.institutional-v5-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:12px 0}
+.institutional-v5-chart{min-width:0;border:1px solid #d6e2f0;border-radius:12px;padding:12px}
+.institutional-v5-chart h3{margin:0 0 9px!important}
+.institutional-v5-chart .institutional-status-bars{margin:0!important;gap:7px}
+.institutional-v5-chart .institutional-bar-row{grid-template-columns:minmax(75px,130px) minmax(0,1fr) 28px;gap:7px;font-size:12px}
+.institutional-v5-chart .institutional-bar-row span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.institutional-monitor-mode .institutional-v5-chart{border-color:#30456b;background:#192f57}
+@media(max-width:950px){.institutional-v5-grid{grid-template-columns:1fr}}
+</style><style>
+.institutional-v6-chart{border:1px solid #d6e2f0;border-radius:12px;padding:12px;margin:12px 0;min-width:0}
+.institutional-v6-chart h3{margin:0 0 9px!important}
+.institutional-v6-chart small{font-size:11px;color:#657b98}
+.institutional-weekly-bars{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));align-items:end;gap:8px;min-height:90px}
+.institutional-weekly-day{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;min-width:0;font-size:11px}
+.institutional-weekly-day strong{font-size:12px}
+.institutional-weekly-track{height:48px;width:min(100%,58px);background:#dce7f5;border-radius:7px;display:flex;align-items:end;overflow:hidden}
+.institutional-weekly-fill{background:#3778d0;width:100%;min-height:0;border-radius:7px 7px 0 0}
+body.institutional-monitor-mode .institutional-v6-chart{border-color:#30456b;background:#192f57}
+body.institutional-monitor-mode .institutional-v6-chart small{color:#d9e6ff}
+body.institutional-monitor-mode .institutional-weekly-track{background:#304a70}
+body.institutional-monitor-mode .institutional-weekly-fill{background:#78b4ff}
+</style><link rel="icon" href="https://annaone.com.br/assets/anna-symbol.svg" type="image/svg+xml">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" aria-label="Navegação">
+      <a class="brand" href="#inicio" aria-label="AnnA Service Desk"><img src="anna-symbol.svg" alt="" /><span>AnnA <b>Service Desk</b><small>AnnA One</small></span></a>
+      <nav aria-label="Menu principal">
+        <details class="demo-navigation" id="demo-navigation" open>
+          <summary>Ambiente demonstrativo</summary>
+          <button class="nav-item active" data-view="inicio">Visão geral · demonstração</button>
+          <button class="nav-item" data-view="chamados">Chamados fictícios</button>
+          <button class="nav-item" data-view="novo">Abrir chamado fictício</button>
+          <button class="nav-item" data-view="dashboards">Dashboards · demonstração</button>
+          <button class="nav-item" data-view="catalogo">Contratos e prestadores · demonstração</button>
+          <button class="nav-item" data-view="classificacao">Catálogo · demonstração</button>
+        </details>
+      </nav>     <div class="side-foot">Homologação visual · v0.11.2<br />Dados fictícios em memória</div>
+    </aside>
+    <main class="main">
+      <header class="topbar"><div class="topbar-heading"><div class="eyebrow">CENTRAL DE ATENDIMENTO · <span class="portal-version">VERSÃO 0.11.2</span></div><h1 id="page-title">Visão geral</h1></div><div class="top-actions"><div class="role-control"><label for="role">Visualizar como</label><select id="role"><option value="solicitante">Solicitante</option><option value="tecnico">Técnico (simulação)</option></select></div><button id="new-top" class="primary">+ Novo chamado</button><div class="account-controls"><a href="login.html" class="secondary">Voltar ao login</a></div></div></header>
+      <div class="notice" role="status"><strong>Ambiente demonstrativo.</strong> Nenhuma informação é enviada ao Neon. Chamados continuam temporários; apenas as configurações demonstrativas do catálogo podem ficar salvas neste navegador.</div>
+      <section id="inicio" class="view">
+        <div class="stats"><article class="stat"><span>Total de chamados</span><strong id="total">0</strong><small>Registros fictícios</small></article><article class="stat"><span>Em andamento</span><strong id="andamento">0</strong><small>Acompanhamento</small></article><article class="stat"><span>Pendentes</span><strong id="pendentes">0</strong><small>Aguardando ação</small></article><article class="stat"><span>Resolvidos</span><strong id="resolvidos">0</strong><small>Histórico</small></article></div>
+        <div class="overview-grid">
+          <div class="panel"><div class="panel-head"><div><h2>Chamados por categoria</h2><p>Distribuição dos registros desta simulação.</p></div></div><div id="overview-categories" class="category-bars"></div></div>
+          <div class="panel"><div class="panel-head"><div><h2>Chamados recentes</h2><p>Selecione um chamado para visualizar os detalhes.</p></div><button data-view="chamados" class="secondary">Ver todos</button></div><div class="table-scroll"><table class="overview-table"><thead><tr><th>Nº</th><th>Assunto</th><th>Categoria</th><th>Prioridade</th><th>Situação</th></tr></thead><tbody id="recent-list"></tbody></table></div></div>
+        </div>
+      </section>
+      
+
+
+      <section id="chamados" class="view" hidden><div class="panel"><div class="panel-head"><div><h2>Gestão de chamados</h2><p>Pesquise, filtre e consulte os registros de atendimento.</p></div></div>
+      <div class="ticket-filters">
+        <label>Pesquisar<input id="ticket-search" type="search" placeholder="Ex.: #0005 ou assunto" aria-label="Pesquisar chamado"></label>
+        <label>Categoria<select id="category-filter"><option value="todos">Todas</option></select></label>
+        <label>Prioridade<select id="priority-filter"><option value="todos">Todas</option><option>Alta</option><option>Normal</option><option>Baixa</option></select></label>
+        <label>Prazo simulado<select id="sla-filter"><option value="todos">Todos</option><option value="atencao">Atenção</option><option value="dentro">Dentro do prazo</option><option value="concluido">Concluído</option></select></label>
+        <label>Responsável<select id="assignee-filter"><option value="todos">Todos</option></select></label>
+        <label>Situação<select id="status-filter"><option value="todos">Todas</option><option>Aberto</option><option>Em andamento</option><option>Pendente</option><option>Resolvido</option></select></label>
+      </div>
+      <div class="queue-toolbar"><p id="ticket-result-count" class="ticket-result-count" role="status"></p><button id="clear-ticket-filters" type="button" class="secondary">Limpar filtros</button></div>
+      <div class="table-scroll"><table class="overview-table management-table"><thead><tr><th>Nº</th><th>Assunto</th><th>Categoria</th><th>Subcategoria</th><th>Prioridade</th><th>Situação</th><th>Responsável</th><th>Prazo (simulação)</th><th>Ação</th></tr></thead><tbody id="ticket-list"></tbody></table></div>
+      </div></section>
+      <section id="classificacao" class="view" hidden><div class="panel form-panel"><h2>Catálogo de classificação <span class="pill open">Simulação</span></h2><p>Configure as opções exibidas na abertura de chamados. As alterações ficam apenas neste navegador (armazenamento local), sem sincronização ou acesso a dados reais.</p><div class="catalog-admin-grid"><label>Instituição demonstrativa<select id="catalog-institution"><option value="escola">Escola Modelo</option><option value="centro">Centro de Tecnologia (fictício)</option></select></label><label>Categoria<select id="catalog-category"></select></label><label>Subcategoria<select id="catalog-subcategory"></select></label></div><div class="catalog-admin-actions"><button id="catalog-toggle" class="secondary" type="button">Desativar categoria</button><button id="catalog-reset" class="secondary" type="button">Restaurar catálogo desta instituição</button></div><details class="catalog-creation-panel"><summary>Adicionar itens pelos formulários tradicionais</summary><div class="catalog-creation-forms"><form id="catalog-add-category" class="catalog-admin-form"><label>Nova categoria<input name="name" maxlength="80" required placeholder="Nome da categoria"></label><button type="submit" class="primary">Adicionar categoria</button></form><form id="catalog-add-subcategory" class="catalog-admin-form"><label>Nova subcategoria<input name="name" maxlength="80" required placeholder="Nome da subcategoria"></label><button type="submit" class="primary">Adicionar subcategoria</button></form><form id="catalog-add-issue" class="catalog-admin-form"><label>Novo tipo de problema<input name="name" maxlength="100" required placeholder="Ex.: Erro de autenticação"></label><button type="submit" class="primary">Adicionar tipo de problema</button></form></div></details><div class="catalog-tree-panel"><div class="catalog-tree-head"><div><h3>Estrutura completa do catálogo</h3><p>Expanda uma categoria para ver subcategorias e tipos de problema.</p></div><button type="button" id="catalog-tree-add-category" class="primary">+ Nova categoria</button><span id="catalog-tree-count" class="catalog-tree-count"></span></div><label class="catalog-tree-search-label" for="catalog-tree-search">Pesquisar na estrutura<input type="search" id="catalog-tree-search" placeholder="Categoria, subcategoria ou tipo de problema" autocomplete="off"></label><p id="catalog-tree-filter-count" class="catalog-tree-filter-count" role="status"></p><div id="catalog-tree" class="catalog-tree" aria-label="Hierarquia de classificação"></div></div><details class="catalog-admin-tools catalog-advanced"><summary>Gerenciamento avançado (controles tradicionais)</summary><h3>Gerenciar itens existentes</h3><p>Selecione categoria e subcategoria acima. Para tipos de problema, selecione também o tipo abaixo.</p><label>Tipo de problema<select id="catalog-issue"></select></label><div class="catalog-admin-actions"><button type="button" id="catalog-rename" class="secondary">Renomear selecionado</button><button type="button" id="catalog-up" class="secondary">Mover para cima</button><button type="button" id="catalog-down" class="secondary">Mover para baixo</button><button type="button" id="catalog-delete" class="secondary">Excluir selecionado</button></div><label>Nível da alteração<select id="catalog-level"><option value="category">Categoria</option><option value="subcategory">Subcategoria</option><option value="issue">Tipo de problema</option></select></label><p class="form-note">A exclusão é bloqueada quando há chamados demonstrativos vinculados. Alterações nos nomes não reclassificam chamados anteriores.</p></details><div class="catalog-admin-tools"><h3>Backup e continuidade</h3><p>Configurações locais deste navegador. Não há sincronização com servidor.</p><div class="catalog-admin-actions"><button type="button" id="catalog-export" class="secondary">Exportar catálogo JSON</button><label class="catalog-import">Importar catálogo JSON<input type="file" id="catalog-import" accept=".json,application/json"></label><button type="button" id="catalog-clear-local" class="secondary">Limpar configurações locais</button></div></div><div id="catalog-admin-summary" class="asset-summary" aria-live="polite"></div><p id="catalog-feedback" class="technical-feedback" role="status"></p></div></section><section id="novo" class="view" hidden><div class="panel form-panel"><h2>Abrir novo chamado</h2><p>Informe o problema e vincule um equipamento do inventário demonstrativo. Nenhum dado real é consultado.</p>
+<div class="ticket-number-pending" role="status"><strong>Número do chamado:</strong> Gerado automaticamente após registrar (demonstração). Não é necessário preencher.</div>
+<form id="new-form" class="ticket-form-grid">
+<div class="field-full profile-heading"><h3 class="form-section-heading">1. Meus dados <span class="pill open">Perfil fictício</span></h3><button type="button" id="edit-profile" class="secondary" aria-pressed="false">Editar dados</button></div><p class="field-full form-note">Informações pré-preenchidas a partir de um perfil demonstrativo. Edite apenas se necessário.</p>
+<label>Nome do solicitante <input name="requester" value="Usuário de demonstração" readonly required maxlength="100" placeholder="Nome completo"></label>
+<label>E-mail <input name="contact" type="email" value="usuario@exemplo.com" readonly maxlength="120"></label><label>Telefone para contato <input name="phone" type="tel" value="(86) 99999-0000" readonly required maxlength="25" placeholder="(00) 00000-0000"></label>
+<label>Unidade / Escola <input name="unit" value="Escola Modelo" readonly required maxlength="100" placeholder="Ex.: Escola Modelo"></label>
+<label>Setor <select name="department" disabled required><option value="">Selecione</option><option selected>Laboratório de Informática</option><option>Secretaria</option><option>Coordenação</option><option>Sala dos professores</option><option>Outro</option></select></label>
+<h3 class="field-full form-section-heading">2. Qual equipamento apresenta problema?</h3>
+<fieldset class="field-full asset-mode"><legend>Selecione uma opção</legend><label><input type="radio" name="assetMode" value="inventory" checked> Equipamento da minha unidade</label><label><input type="radio" name="assetMode" value="manual"> Outro equipamento (não cadastrado)</label><label><input type="radio" name="assetMode" value="none"> Não envolve equipamento</label></fieldset>
+<div id="asset-inventory" class="field-full asset-area"><label>Pesquisar equipamento <input id="asset-search" type="search" placeholder="Nome, patrimônio, série ou localização"></label><label>Equipamento cadastrado <select id="asset-select" name="assetId" required><option value="">Selecione um equipamento</option></select></label><div id="asset-summary" class="asset-summary" aria-live="polite">Selecione um equipamento para consultar os dados fictícios.</div></div>
+<div id="asset-manual" class="field-full asset-area" hidden><div class="manual-grid"><label>Tipo de equipamento <select name="manualType" id="manual-type"><option value="">Selecione</option><option>Desktop</option><option>Notebook</option><option>Impressora</option><option>Monitor</option><option>Projetor</option><option>Rede</option><option>Outro</option></select></label><label>Identificação / patrimônio <input name="manualTag" maxlength="60" placeholder="Ex.: PAT-001"></label><label>Fabricante <input name="manualBrand" maxlength="60"></label><label>Modelo <input name="manualModel" maxlength="60"></label><label>Número de série <input name="manualSerial" maxlength="80"></label><label>Endereço IP (se conhecido) <input name="manualIp" maxlength="45" placeholder="Ex.: 192.0.2.10"></label><label>Localização física <input name="manualLocation" maxlength="120" placeholder="Bloco, sala, bancada"></label></div></div>
+<h3 class="field-full form-section-heading">3. O que está acontecendo?</h3>
+<label class="field-full">Título <input name="title" required minlength="5" maxlength="100" placeholder="Ex.: Computador não inicia"></label>
+<div class="field-full required-details"><h3 class="form-section-heading">Classificação e detalhes do chamado</h3><div class="extra-grid"><label>Categoria <select name="category" id="ticket-category" required><option value="">Selecione a categoria</option><option>Computadores e hardware</option><option>Rede e Internet</option><option>Wi-Fi</option><option>Impressão e digitalização</option><option>Software e aplicativos</option><option>Sistemas institucionais</option><option>Contas e acessos</option><option>E-mail e comunicação</option><option>Telefonia</option><option>Segurança da informação</option><option>Servidores e infraestrutura</option><option>Armazenamento e arquivos</option><option>Equipamentos audiovisuais</option><option>Dispositivos móveis</option><option>Robótica e tecnologia educacional</option><option>Instalação e configuração</option><option>Manutenção preventiva</option><option>Solicitação de serviço</option><option>Outros</option></select></label>
+<label>Subcategoria <select name="subcategory" id="ticket-subcategory" required disabled><option value="">Selecione primeiro a categoria</option></select></label><label>Tipo de problema <select name="issueType" id="ticket-issue-type" required disabled><option value="">Selecione primeiro a subcategoria</option></select><small>Escolha o problema mais próximo. Se não encontrar, selecione “Outro problema” e descreva abaixo.</small></label>
+<label>Impacto <select name="impact"><option>Individual</option><option>Setor</option><option>Unidade inteira</option></select></label>
+<label>Urgência <select name="urgency"><option>Média</option><option>Baixa</option><option>Alta</option></select></label>
+<label class="field-full">Descrição do problema <textarea name="description" required minlength="10" maxlength="2000" rows="4" placeholder="O que aconteceu? Quando começou? Há alguma mensagem de erro?"></textarea></label>
+<label class="field-full">Verificações já realizadas <textarea name="attempts" required minlength="5" maxlength="1000" rows="2" placeholder="Ex.: Reiniciei o equipamento e conferi os cabos."></textarea></label>
+<h3 class="field-full form-section-heading">4. Atendimento</h3>
+<label>Disponibilidade <select name="availability"><option>Horário comercial</option><option>Manhã</option><option>Tarde</option><option>A combinar</option></select></label>
+</div></div><div class="field-full attachment-panel"><label for="ticket-attachments"><strong>Anexar arquivos ou prints</strong></label><input id="ticket-attachments" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.doc,.docx,.xls,.xlsx" aria-describedby="attachment-help"><p id="attachment-help" class="form-note">Imagens, PDF e documentos · até 5 arquivos de 5 MB cada. Prévia local: nada será enviado ao servidor.</p><div id="attachment-list" aria-live="polite"></div></div><div class="field-full form-note">Anexos são demonstrativos; integração com inventário real será avaliada em etapa futura. Os equipamentos exibidos são exclusivamente fictícios.</div>
+<div class="form-actions field-full"><button type="button" class="secondary" data-view="chamados">Cancelar</button><button type="submit" class="primary">Registrar chamado de teste</button></div>
+</form></div></section>
+      <section id="dashboards" class="view" hidden><div class="panel"><div class="panel-head"><div><h2>Indicadores por perfil</h2><p>Prévia visual com dados fictícios, sem acesso ao banco.</p></div><label class="filter">Perfil <select id="dashboard-profile"><option value="contratos">Gestor de contratos</option><option value="escolas">Gestor de escola</option><option value="parceiros">Parceiro técnico</option><option value="plataforma">AnnA One — plataforma</option></select></label></div><div id="dashboard-description" class="dashboard-description"></div><div id="dashboard-stats" class="stats"></div><div id="dashboard-breakdown" class="dashboard-breakdown"></div></div></section>
+      <section id="catalogo" class="view" hidden>
+        <div class="panel"><div class="panel-head"><div><h2>Contratos e prestadores</h2><p>Gestão administrativa dos vínculos de atendimento.</p></div><span class="pill pending">Homologação visual</span></div>
+        <div class="notice"><strong>Prévia segura.</strong> Cadastros reais exigem autenticação e API de homologação. Nenhum dado é enviado ou armazenado nesta página pública.</div></div>
+        <div class="catalog-grid">
+          <div class="panel"><h2>Prestadores</h2><p>Empresas e equipes responsáveis pelo atendimento.</p><form><label>Nome do prestador<input placeholder="Nome do prestador" disabled></label><div class="form-actions"><button class="primary" type="button" disabled>Cadastrar prestador</button></div></form><h3>Prestadores cadastrados</h3><p>Nenhum dado carregado na prévia visual.</p></div>
+          <div class="panel"><h2>Contratos</h2><p>Vigência e vínculo com o prestador.</p><form><label>Nome do contrato<input placeholder="Nome do contrato" disabled></label><label>Prestador<select disabled><option>Selecione um prestador</option></select></label><label>Início da vigência<input type="datetime-local" disabled></label><label>Fim da vigência<input type="datetime-local" disabled></label><div class="form-actions"><button class="primary" type="button" disabled>Cadastrar contrato</button></div></form><h3>Contratos cadastrados</h3><p>Nenhum dado carregado na prévia visual.</p></div>
+        </div>
+      </section>
+      <section id="detalhe" class="view" hidden><button id="back" class="text-button">← Voltar aos chamados</button><div class="panel detail-panel"><div id="detail-content"></div></div></section>
+
+
+      <footer>© 2026 AnnA One. Todos os direitos reservados. · Desenvolvido por Prof. Elison Borges · Projeto e desenvolvimento original.<br>AnnA Service Desk · v0.11.2 · Ambiente demonstrativo separado dos chamados reais</footer>
+    </main>
+  </div>
+
+
+
+</body>
+</html>

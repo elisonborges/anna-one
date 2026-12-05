@@ -62,7 +62,7 @@ portalButton.addEventListener('click',async()=>{
  const r=await fetch('https://anna-service-desk-api.elisonborg.workers.dev/api/v1/auth/portal',{method:'POST',headers:{Authorization:'Bearer '+jwt},cache:'no-store'});
  if(!r.ok){feedback.textContent=r.status===403?'Conta sem vínculo Master autorizado.':'Não foi possível validar a sessão central.';return;}
  const d=await r.json();if(!d.access_token)throw Error('missing token');
- sessionStorage.setItem('anna_sd_session',JSON.stringify({token:d.access_token,email:session?.data?.user?.email||'',expiresAt:Date.now()+Math.min(Number(d.expires_in)||900,900)*1000}));
+ sessionStorage.setItem('anna_sd_session',JSON.stringify({token:d.access_token,portalToken:jwt,email:session?.data?.user?.email||'',expiresAt:Date.now()+Math.min(Number(d.expires_in)||900,900)*1000}));
  location.replace('./');
  }catch(_){feedback.textContent='Não foi possível conectar à autenticação central.';}finally{portalButton.disabled=false;}
 });

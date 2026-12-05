@@ -1,3 +1,4 @@
+import {readMonth} from "./agenda-read-window.js";
 // P0: aproveita a agenda existente, sem inferir aulas realizadas.
 const reply=(body,status=200,cors={})=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...cors}});
 const uuid=x=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
@@ -30,7 +31,7 @@ export async function handleClassDiary(request,url,sql,{institution,user,manager
  if(request.method==="GET"){
   const raw=url.searchParams.get("year"),assignment=url.searchParams.get("assignment_id");
   if(!validDiaryYear(raw)||assignment&&!uuid(assignment))return reply({error:"Informe ano letivo a partir de 2027 e atribuição válida"},400,cors);
-  const year=Number(raw);
+  const year=Number(raw),window=readMonth(url.searchParams.get("month"),year);if(!window)return reply({error:"Mês inválido para o ano letivo"},400,cors);
   const assignments=await sql`SELECT a.id,a.grade,a.classroom,a.subject,a.academic_year,a.active,a.teacher_user_id,(a.active AND a.teacher_user_id=${user}::uuid) AS can_import,COALESCE(NULLIF(u.display_name,''),'Docente') AS teacher_name
     FROM public.agenda_teaching_assignments a JOIN public.app_users u ON u.id=a.teacher_user_id
     WHERE a.institution_id=${institution}::uuid AND a.academic_year=${year} AND (${manager} OR a.teacher_user_id=${user}::uuid)
@@ -49,7 +50,7 @@ export async function handleClassDiary(request,url,sql,{institution,user,manager
     FROM public.agenda_daily_entries e JOIN public.agenda_teaching_assignments a ON a.id=e.assignment_id
     LEFT JOIN public.agenda_class_diary d ON d.entry_id=e.id
     WHERE a.id=${assignment}::uuid AND a.institution_id=${institution}::uuid AND a.academic_year=${year}
-      AND e.agenda_date>=make_date(${year},1,1) AND e.agenda_date<make_date(${year}+1,1,1)
+      AND e.agenda_date>=COALESCE(${window.from}::date,make_date(${year},1,1)) AND e.agenda_date<COALESCE(${window.to}::date,make_date(${year}+1,1,1))
       AND (${manager} OR (a.teacher_user_id=${user}::uuid AND e.author_id=${user}::uuid))
     ORDER BY e.agenda_date,e.id`;
   return reply({institution:{id:institution,name},year,assignments,selected,entries},200,cors);

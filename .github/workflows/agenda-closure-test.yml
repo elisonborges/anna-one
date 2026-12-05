@@ -1,7 +1,7 @@
 name: AnnA Agenda - Validar Diário P5 e P6
 on:
   push:
-    branches: [feature/agenda-diario-fechamento-p5, feature/agenda-diario-curriculo-p6, feature/agenda-diario-interoperabilidade-p8]
+    branches: [feature/agenda-diario-fechamento-p5, feature/agenda-diario-curriculo-p6, feature/agenda-diario-interoperabilidade-p8, feature/gestao-usuarios-p0-p2, feature/gestao-usuarios-p3, feature/gestao-usuarios-p4, feature/gestao-usuarios-p5, feature/gestao-usuarios-p6, feature/gestao-usuarios-p7, feature/gestao-usuarios-p8, feature/gestao-usuarios-p9, feature/anna-storage-p10, feature/anna-storage-p10-6, feature/agenda-performance-p10-2]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       agenda-test:
-        image: postgres:16
+        image: postgres:18
         env:
           POSTGRES_USER: agenda_test
           POSTGRES_PASSWORD: agenda_test
@@ -34,3 +34,9 @@ jobs:
         run: |
           npm run check
           npm test
+          if [ "$GITHUB_REF_NAME" = 'feature/anna-storage-p10-6' ]; then
+            python3 -m pip install cryptography
+            pg_dump --version
+            python3 ../tools/anna-storage/test-backup.py
+            python3 ../tools/anna-storage/test-objects-archive.py
+          fi

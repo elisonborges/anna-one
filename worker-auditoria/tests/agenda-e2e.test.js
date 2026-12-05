@@ -1,3 +1,7 @@
+import {handleAnnaStorage} from "../src/anna-storage.js";
+import {handleOrganizationAudit,auditFilters} from "../src/organization-audit.js";
+import {handleOrganizationInvites,newInviteToken,inviteHash} from "../src/organization-invites.js";
+import {handleOrganizationUsers,normalizeIntake} from "../src/organization-users.js";
 import {validateExportTemplate,validateCodes,createExport} from "../src/agenda-diary-interoperability.js";
 import {validateCurriculumItem,curriculumCoverage,handleDiaryCurriculum} from "../src/agenda-diary-curriculum.js";
 import {handleDiaryClosure,closureBounds} from "../src/agenda-diary-closure.js";
@@ -21,6 +25,16 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await db.query(await readFile(new URL("../migrations/agenda-diary-closures.sql",import.meta.url),"utf8"));
  await db.query(await readFile(new URL("../migrations/agenda-diary-curriculum.sql",import.meta.url),"utf8"));
  await db.query(await readFile(new URL("../migrations/agenda-diary-interoperability.sql",import.meta.url),"utf8"));
+ await db.query(await readFile(new URL("../migrations/organization-user-intake.sql",import.meta.url),"utf8"));
+ await db.query('CREATE SCHEMA neon_auth; CREATE TABLE neon_auth."user"(id uuid PRIMARY KEY,email text NOT NULL,"emailVerified" boolean NOT NULL DEFAULT false)');
+ await db.query(await readFile(new URL("../migrations/organization-user-invites.sql",import.meta.url),"utf8"));
+ await db.query(await readFile(new URL("../migrations/organization-membership-profiles.sql",import.meta.url),"utf8"));
+ await db.query("CREATE SCHEMA business; CREATE TABLE business.test_commercial_rights(institution_id uuid,module_id uuid,enabled boolean,PRIMARY KEY(institution_id,module_id)); CREATE VIEW business.master_effective_institution_modules AS SELECT institution_id,module_id,bool_or(enabled) AS enabled FROM (SELECT institution_id,module_id,enabled FROM public.institution_modules UNION ALL SELECT institution_id,module_id,enabled FROM business.test_commercial_rights) rights GROUP BY institution_id,module_id");
+ await db.query(await readFile(new URL("../migrations/organization-permission-batches.sql",import.meta.url),"utf8"));
+ await db.query(await readFile(new URL("../migrations/organization-membership-lifecycle.sql",import.meta.url),"utf8"));
+ await db.query(await readFile(new URL("../migrations/agenda-assignment-import.sql",import.meta.url),"utf8"));
+ await db.query(await readFile(new URL("../migrations/organization-audit.sql",import.meta.url),"utf8"));
+ await db.query(await readFile(new URL("../migrations/anna-storage.sql",import.meta.url),"utf8"));
  const [a,b,teacher,other,manager,printer,foreign,revoked,module,assignment]=Array.from({length:10},()=>randomUUID());
  const q=(sql,...p)=>db.query(sql,p);
  await q("INSERT INTO institutions(id,name,slug) VALUES ($1,'Escola fictícia A','e2e-a'),($2,'Escola fictícia B','e2e-b')",a,b);
@@ -45,6 +59,367 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
    const r=await handleStudyGuides(new Request(u,{method,headers:{Authorization:"Bearer "+jwt(actor),"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})}),env,{},u,adapter);
    const result=await r.json();assert.equal(r.status,expected,method+" "+path+" "+JSON.stringify(result));return result;
  };
+ // Central de gestão: escopo organizacional exato, sem consulta de identidade externa.
+ const [adminA,adminB,masterUser,unit]=Array.from({length:4},()=>randomUUID());
+ for(const [id,inst] of [[adminA,a],[adminB,b]]){
+  await q("INSERT INTO app_users(id,display_name,email) VALUES($1,'Admin fictício',$2)",id,id+"@example.invalid");
+  await q("INSERT INTO memberships(institution_id,user_id,role) VALUES($1,$2,'institution_admin')",inst,id);
+ }
+ await q("INSERT INTO app_users(id,display_name,email) VALUES($1,'Master fictício',$2)",masterUser,masterUser+"@example.invalid");
+ await q("INSERT INTO platform_admins(user_id) VALUES($1)",masterUser);
+ await q("INSERT INTO institutions(id,name,slug,parent_institution_id,organization_kind) VALUES($1,'Unidade fictícia','e2e-unit',$2,'branch')",unit,a);
+ const org=async(id,inst,body,expected=200)=>{
+  const u=new URL("https://worker.invalid/v1/admin/organization-users");if(inst)u.searchParams.set("institution_id",inst);
+  const r=await handleOrganizationUsers(new Request(u,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+jwt(id),"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})}),env,{},u,adapter);
+  const d=await r.json();assert.equal(r.status,expected,JSON.stringify(d));return d
+ };
+ assert.deepEqual((await org(adminA,null)).institutions.map(x=>x.id),[a]);
+ assert.equal((await org(masterUser,null)).institutions.length,3);
+ assert.equal((await org(teacher,null)).institutions.length,0);
+ await org(adminA,b,null,403);await org(adminA,unit,null,403);await org(manager,a,null,403);
+ const row={name:"Pessoa fictícia",email:"novo@example.invalid",role:"teacher",department:"Ensino",job_title:"Professor"};
+ const existing={...row,email:teacher+"@example.invalid"};
+ const external={...row,email:foreign+"@example.invalid"};
+ const conflict={...existing,role:"manager"};
+ assert.equal((await org(adminA,a,{action:"preview",rows:[existing]})).rows[0].result,"linked");
+ assert.equal((await org(adminA,a,{action:"preview",rows:[external]})).rows[0].result,"new_request");
+ assert.equal((await org(adminA,a,{action:"preview",rows:[conflict]})).rows[0].result,"conflict");
+ await org(adminA,a,{action:"import",confirmed:true,rows:[row,conflict]},409);
+ assert.equal((await org(adminA,a)).pending.length,0);
+ await org(adminA,a,{action:"import",rows:[row]},400);
+ await org(adminA,a,{action:"import",confirmed:true,rows:[row,{...row,email:"NOVO@example.invalid"}]},400);
+ await org(adminA,a,{action:"import",confirmed:true,rows:[{...row,role:"institution_admin"}]},400);
+ const queued=await org(adminA,a,{action:"import",confirmed:true,rows:[row,existing,external]},201);
+ assert.equal(queued.created,2);assert.equal(queued.skipped,1);
+ const repeatIntake=await org(adminA,a,{action:"import",confirmed:true,rows:[row]},201);assert.equal(repeatIntake.created,0);
+ await org(adminA,a,{action:"import",confirmed:true,rows:[{...row,role:"manager"}]},409);
+ assert.equal((await org(adminB,b)).pending.length,0);
+ assert.equal((await q("SELECT count(*)::int AS n FROM app_users WHERE email=$1",row.email)).rows[0].n,0);
+ assert.equal((await q("SELECT count(*)::int AS n FROM memberships WHERE institution_id=$1 AND user_id=$2",a,foreign)).rows[0].n,0);
+ assert.equal((await q("SELECT actor_id FROM organization_user_import_batches WHERE id=$1",queued.batch_id)).rows[0].actor_id,adminA);
+ assert.equal((await org(adminA,a)).pending.length,2);
+ {
+ const requests=(await org(adminA,a)).pending;
+ const newRequest=requests.find(x=>x.email===row.email),foreignRequest=requests.find(x=>x.email===external.email);
+ const inviteCall=async(actor,inst,body,expected=200,adminRoute=true)=>{
+  const u=new URL("https://worker.invalid/v1/"+(adminRoute?"admin/organization-invitations":"organization-invitation"));if(inst)u.searchParams.set("institution_id",inst);
+  const req=new Request(u,{method:"POST",headers:{"Content-Type":"application/json",...(actor?{Authorization:"Bearer "+jwt(actor)}:{})},body:JSON.stringify(body)});
+  const r=await handleOrganizationInvites(req,env,{},u,adapter);const d=await r.json();assert.equal(r.status,expected,JSON.stringify(d));return d;
+ };
+ const issueBody={action:"issue",request_id:newRequest.id,confirmed:true};
+ await inviteCall(adminB,a,issueBody,403);
+ await inviteCall(adminA,b,issueBody,403);
+ await inviteCall(adminA,a,{...issueBody,confirmed:false},400);
+ const first=await inviteCall(adminA,a,issueBody),oldToken=new URL(first.link).hash.slice(1);
+ assert.equal((await inviteCall(null,null,{action:"inspect",token:oldToken},200,false)).invitation.email,row.email);
+ const renewed=await inviteCall(adminA,a,issueBody),newToken=new URL(renewed.link).hash.slice(1);
+ assert.notEqual(oldToken,newToken);
+ await inviteCall(null,null,{action:"inspect",token:oldToken},409,false);
+ const newUser=randomUUID();await q('INSERT INTO neon_auth."user"(id,email,"emailVerified") VALUES($1,$2,false)',newUser,row.email);
+ await inviteCall(null,null,{action:"accept",token:newToken},401,false);
+ await inviteCall(newUser,null,{action:"accept",token:newToken},403,false);
+ await q('UPDATE neon_auth."user" SET "emailVerified"=true WHERE id=$1',newUser);
+ await inviteCall(other,null,{action:"accept",token:newToken},403,false);
+ await inviteCall(adminA,a,{action:"revoke",request_id:newRequest.id,confirmed:true});
+ await inviteCall(newUser,null,{action:"accept",token:newToken},409,false);
+ const expired=await inviteCall(adminA,a,issueBody),expiredToken=new URL(expired.link).hash.slice(1);
+ await q("UPDATE organization_user_invites SET expires_at=now()-interval '1 minute' WHERE request_id=$1",newRequest.id);
+ await inviteCall(newUser,null,{action:"accept",token:expiredToken},409,false);
+ const finalInvite=await inviteCall(adminA,a,issueBody),finalToken=new URL(finalInvite.link).hash.slice(1);
+ assert.equal((await q("SELECT token_hash FROM organization_user_invites WHERE request_id=$1",newRequest.id)).rows[0].token_hash,await inviteHash(finalToken));
+ await inviteCall(newUser,null,{action:"accept",token:finalToken},200,false);
+ await inviteCall(newUser,null,{action:"accept",token:finalToken},409,false);
+ assert.equal((await q("SELECT role FROM memberships WHERE institution_id=$1 AND user_id=$2",a,newUser)).rows[0].role,"teacher");
+ assert.equal((await q("SELECT count(*)::int AS n FROM user_module_permissions WHERE user_id=$1",newUser)).rows[0].n,0);
+ const existingInvite=await inviteCall(adminA,a,{action:"issue",request_id:foreignRequest.id,confirmed:true});
+ await q('INSERT INTO neon_auth."user"(id,email,"emailVerified") VALUES($1,$2,true)',foreign,external.email);
+ await inviteCall(foreign,null,{action:"accept",token:new URL(existingInvite.link).hash.slice(1)},200,false);
+ assert.equal((await q("SELECT count(*)::int AS n FROM memberships WHERE user_id=$1",foreign)).rows[0].n,2);
+ assert.equal((await q("SELECT role FROM memberships WHERE institution_id=$1 AND user_id=$2",b,foreign)).rows[0].role,"manager");
+ assert.equal((await org(adminA,a)).pending.length,0);
+ assert.equal((await q("SELECT count(*)::int AS n FROM organization_user_invite_events WHERE action='accepted'")).rows[0].n,2);
+ // P4: metadados do convite, edição isolada, controle de versão e bloqueio de elevação.
+ const peopleA=(await org(adminA,a)).people,profile=peopleA.find(p=>p.id===newUser);
+ assert.equal(profile.department,"Ensino");assert.equal(profile.job_title,"Professor");assert.equal(profile.revision,1);
+ assert.equal(profile.can_edit,true);assert.equal(profile.role_change_available,true);
+ const edit={action:"edit_membership",user_id:newUser,expected_role:"teacher",revision:1,role:"teacher",department:"Ciências",job_title:"Docente",reason:"Atualização institucional",confirmed:true};
+ await org(adminB,a,edit,403);
+ await org(adminA,b,edit,403);
+ await org(manager,a,edit,403);
+ await org(adminA,a,{...edit,confirmed:false},400);
+ await org(adminA,a,{...edit,role:"institution_admin"},400);
+ await org(adminA,a,{...edit,user_id:adminA},403);
+ await org(adminA,a,{...edit,user_id:adminB},404);
+ assert.equal((await org(adminA,a,edit)).revision,2);
+ await org(adminA,a,edit,409);
+ const changed=await org(adminA,a,{...edit,revision:2,role:"manager",job_title:"Coordenador",reason:"Mudança de função"});
+ assert.equal(changed.role_changed,true);assert.equal(changed.revision,3);
+ assert.equal((await q("SELECT role FROM memberships WHERE institution_id=$1 AND user_id=$2",a,newUser)).rows[0].role,"manager");
+ assert.equal((await q("SELECT count(*)::int AS n FROM user_module_permissions WHERE user_id=$1",newUser)).rows[0].n,0);
+ await org(adminA,a,{...edit,user_id:teacher,revision:0,role:"manager"},409);
+ await org(adminA,a,{...edit,user_id:teacher,revision:0,role:"teacher"});
+ assert.equal((await org(adminA,a)).people.find(p=>p.id===teacher).role_change_available,false);
+ await org(adminA,a,{...edit,user_id:foreign,revision:1,department:"Unidade A"});
+ assert.equal((await org(adminB,b)).people.find(p=>p.id===foreign).department,"");
+ assert.equal((await org(adminB,b)).people.find(p=>p.id===foreign).role,"manager");
+ assert.equal((await q("SELECT display_name FROM app_users WHERE id=$1",newUser)).rows[0].display_name,row.name);
+ assert.equal((await q("SELECT count(*)::int AS n FROM organization_membership_events WHERE institution_id=$1 AND user_id=$2",a,newUser)).rows[0].n,3);
+ const audit=(await q("SELECT before_state,after_state,reason,actor_id FROM organization_membership_events WHERE institution_id=$1 AND user_id=$2 AND action='role_changed'",a,newUser)).rows[0];
+ assert.equal(audit.before_state.role,"teacher");assert.equal(audit.after_state.role,"manager");assert.equal(audit.actor_id,adminA);
+ await q("UPDATE memberships SET active=false WHERE institution_id=$1 AND user_id=$2",a,newUser);
+ await org(adminA,a,{...edit,expected_role:"manager",revision:3,role:"manager"},409);
+ assert.equal((await org(adminA,a)).people.find(p=>p.id===newUser).can_edit,false);
+
+ }
+
+
+ {
+ // P5: isolated branch, manual and commercial entitlements, atomic changes.
+ const [personA,personB,unitAdmin,otherModule,blockedModule,plannedModule,deskModule]=Array.from({length:7},()=>randomUUID());
+ for(const [id,role] of [[personA,"teacher"],[personB,"manager"],[unitAdmin,"institution_admin"]]){
+  await q("INSERT INTO app_users(id,email,display_name) VALUES($1,$2,$3)",id,id+"@example.invalid",role);
+  await q("INSERT INTO memberships(institution_id,user_id,role) VALUES($1,$2,$3)",unit,id,role);
+ }
+ for(const [id,code,status] of [[otherModule,"test-labpc","available"],[blockedModule,"test-blocked","available"],[plannedModule,"test-planned","planned"],[deskModule,"service-desk","available"]])
+  await q("INSERT INTO modules(id,code,name,status) VALUES($1,$2,$2,$3)",id,code,status);
+ await q("INSERT INTO institution_modules(institution_id,module_id) VALUES($1,$2),($1,$3),($1,$4),($1,$5),($6,$4),($6,$5)",unit,module,blockedModule,plannedModule,deskModule,a);
+ await q("INSERT INTO business.test_commercial_rights VALUES($1,$2,true),($3,$2,true)",unit,otherModule,a);
+ const catalog=(await org(unitAdmin,unit)).modules;
+ assert.equal(catalog.find(m=>m.module_id===module).can_grant,true);
+ assert.equal(catalog.find(m=>m.module_id===otherModule).can_grant,true);
+ assert.equal(catalog.find(m=>m.module_id===blockedModule).can_grant,false);
+ assert.equal(catalog.find(m=>m.module_id===plannedModule).can_grant,false);
+ assert.equal(catalog.find(m=>m.module_id===deskModule).supported,false);
+ const p={action:"permissions_preview",user_ids:[personA,personB],module_ids:[module,otherModule],enabled:true};
+ await org(adminA,unit,p,403);await org(personA,unit,p,403);
+ await org(unitAdmin,unit,{...p,user_ids:[personA,foreign]},403);
+ await org(unitAdmin,unit,{...p,user_ids:[unitAdmin]},403);
+ await org(unitAdmin,unit,{...p,user_ids:[personA,personA]},400);
+ await org(unitAdmin,unit,{...p,module_ids:[module,blockedModule]},403);
+ await org(unitAdmin,unit,{...p,module_ids:[plannedModule]},403);
+ await org(unitAdmin,unit,{...p,module_ids:[deskModule],enabled:false},403);
+ const preview=await org(unitAdmin,unit,p);
+ assert.equal(preview.changed,4);assert.equal(preview.requested,4);
+ assert.equal((await q("SELECT count(*)::int AS n FROM user_module_permissions WHERE institution_id=$1",unit)).rows[0].n,0);
+ const apply={...p,action:"permissions_apply",snapshot:preview.snapshot,reason:"Implantação autorizada",confirmed:true};
+ await org(unitAdmin,unit,{...apply,confirmed:false},400);
+ await q("UPDATE memberships SET active=false WHERE institution_id=$1 AND user_id=$2",unit,personB);
+ await org(unitAdmin,unit,apply,403);
+ await q("UPDATE memberships SET active=true WHERE institution_id=$1 AND user_id=$2",unit,personB);
+ const saved=await org(unitAdmin,unit,apply);assert.equal(saved.changed,4);
+ assert.equal((await q("SELECT count(*)::int AS n FROM user_module_permissions WHERE institution_id=$1 AND enabled",unit)).rows[0].n,4);
+ assert.equal((await call(personA,"","GET",null,200,unit)).guides.length,0);
+ await org(unitAdmin,unit,apply,409);
+ const noop=await org(unitAdmin,unit,p);assert.equal(noop.changed,0);
+ assert.equal((await org(unitAdmin,unit,{...apply,snapshot:noop.snapshot})).changed,0);
+ const auditBatch=(await q("SELECT * FROM organization_permission_batches WHERE id=$1",saved.batch_id)).rows[0];
+ assert.equal(auditBatch.actor_id,unitAdmin);assert.equal(auditBatch.institution_id,unit);assert.equal(auditBatch.changes.length,4);assert.equal(auditBatch.changes[0].enabled,false);
+ // Commercial rights removed: grants denied, revocations remain available.
+ await q("UPDATE business.test_commercial_rights SET enabled=false WHERE institution_id=$1 AND module_id=$2",a,otherModule);
+ await org(unitAdmin,unit,p,403);
+ const revoke={...p,enabled:false},rev=await org(unitAdmin,unit,revoke);
+ assert.equal(rev.changed,4);
+ const revokedBatch=await org(unitAdmin,unit,{...revoke,action:"permissions_apply",snapshot:rev.snapshot,confirmed:true,reason:"Revogação autorizada"});
+ assert.equal(revokedBatch.changed,4);
+ await call(personA,"","GET",null,403,unit);
+ assert.equal((await q("SELECT count(*)::int AS n FROM organization_permission_batches WHERE institution_id=$1",unit)).rows[0].n,2);
+ assert.equal((await q("SELECT enabled FROM user_module_permissions WHERE institution_id=$1 AND user_id=$2 AND module_id=$3",a,teacher,module)).rows[0].enabled,true);
+ }
+
+ {
+ // P6: independent lifecycle fixture, with a second institution and active teaching assignment.
+ const [la,lb,ladmin,lteacher,lmanager,lassignment]=Array.from({length:6},()=>randomUUID());
+ await q("INSERT INTO institutions(id,name,slug) VALUES($1,'Escola P6 A','p6-a'),($2,'Escola P6 B','p6-b')",la,lb);
+ for(const inst of [la,lb])await q("INSERT INTO institution_modules(institution_id,module_id) VALUES($1,$2)",inst,module);
+ for(const [id,role,inst] of [[ladmin,"institution_admin",la],[lteacher,"teacher",la],[lteacher,"teacher",lb],[lmanager,"manager",la]]){
+  await q("INSERT INTO app_users(id,email,display_name) VALUES($1,$2,$3) ON CONFLICT(id) DO NOTHING",id,id+"@example.invalid",role);
+  await q("INSERT INTO memberships(institution_id,user_id,role) VALUES($1,$2,$3)",inst,id,role);
+  if(role!=="institution_admin")await q("INSERT INTO user_module_permissions(institution_id,user_id,module_id,enabled) VALUES($1,$2,$3,true)",inst,id,module);
+ }
+ await q("INSERT INTO agenda_teaching_assignments(id,institution_id,teacher_user_id,academic_year,grade,classroom,subject) VALUES($1,$2,$3,2027,'5º','A','Ciências')",lassignment,la,lteacher);
+ const p={action:"lifecycle_preview",user_ids:[lteacher,lmanager],operation:"suspend"};
+ await org(adminA,la,p,403);await org(lteacher,la,p,403);
+ await org(ladmin,la,{...p,user_ids:[lteacher,foreign]},403);
+ await org(ladmin,la,{...p,user_ids:[ladmin]},403);
+ await org(ladmin,la,{...p,user_ids:[lteacher,lteacher]},400);
+ const preview=await org(ladmin,la,p);
+ assert.equal(preview.requested,2);assert.equal(preview.revoked_permissions,2);assert.equal(preview.snapshot.find(x=>x.user_id===lteacher).assignments,1);
+ const apply={...p,action:"lifecycle_apply",snapshot:preview.snapshot,confirmed:true,reason:"Suspensão autorizada"};
+ await org(ladmin,la,{...apply,confirmed:false},400);
+ await q("UPDATE user_module_permissions SET updated_at=now()+interval '1 second' WHERE institution_id=$1 AND user_id=$2",la,lteacher);
+ await org(ladmin,la,apply,409);
+ assert.equal((await q("SELECT count(*)::int AS n FROM memberships WHERE institution_id=$1 AND active",la)).rows[0].n,3);
+ const fresh=await org(ladmin,la,p);
+ const saved=await org(ladmin,la,{...apply,snapshot:fresh.snapshot});assert.equal(saved.changed,2);assert.equal(saved.revoked_permissions,2);
+ await call(lteacher,"","GET",null,403,la);await call(lteacher,"","GET",null,200,lb);
+ assert.equal((await q("SELECT count(*)::int AS n FROM app_users WHERE id=$1",lteacher)).rows[0].n,1);
+ assert.equal((await q("SELECT active FROM agenda_teaching_assignments WHERE id=$1",lassignment)).rows[0].active,true);
+ assert.equal((await org(ladmin,la)).people.find(x=>x.id===lteacher).lifecycle_state,"suspended");
+ await assert.rejects(q("UPDATE memberships SET active=true WHERE institution_id=$1 AND user_id=$2",la,lteacher),{code:"P7511"});
+ await assert.rejects(q("UPDATE user_module_permissions SET enabled=true WHERE institution_id=$1 AND user_id=$2",la,lteacher),{code:"P7511"});
+ const change=async(operation,users,expected=200)=>{const body={action:"lifecycle_preview",user_ids:users,operation},d=await org(ladmin,la,body,expected);if(expected!==200)return d;return org(ladmin,la,{...body,action:"lifecycle_apply",snapshot:d.snapshot,confirmed:true,reason:"Operação autorizada"})};
+ await change("reactivate",[lteacher]);
+ assert.equal((await org(ladmin,la)).people.find(x=>x.id===lteacher).lifecycle_state,"active");
+ await call(lteacher,"","GET",null,403,la);
+ await call(lteacher,"","GET",null,200,lb);
+ await change("terminate",[lteacher,lmanager]);
+ assert.equal((await org(ladmin,la)).people.find(x=>x.id===lteacher).lifecycle_state,"terminated");
+ await change("reactivate",[lteacher],409);
+ await change("reintegrate",[lteacher]);
+ await call(lteacher,"","GET",null,403,la);
+ const pp={action:"permissions_preview",user_ids:[lteacher],module_ids:[module],enabled:true},pv=await org(ladmin,la,pp);
+ await org(ladmin,la,{...pp,action:"permissions_apply",snapshot:pv.snapshot,confirmed:true,reason:"Nova concessão"});
+ await call(lteacher,"","GET",null,200,la);
+ assert.equal((await q("SELECT count(*)::int AS n FROM organization_lifecycle_batches WHERE institution_id=$1",la)).rows[0].n,4);
+ const audit=(await q("SELECT * FROM organization_lifecycle_batches WHERE id=$1",saved.batch_id)).rows[0];assert.equal(audit.actor_id,ladmin);assert.equal(audit.changes.length,2);
+ }
+
+ {
+ const row={email:teacher+"@example.invalid",academic_year:2027,grade:"5º ano",classroom:"B",subject:"Ciências"};
+ const preview={action:"preview",rows:[row]};
+ await call(teacher,"/assignment-import","POST",preview,403);
+ await call(foreign,"/assignment-import","POST",preview,403);
+ await call(manager,"/assignment-import","POST",{...preview,rows:[row,{...row,subject:"ciências"}]},400);
+ await call(manager,"/assignment-import","POST",{...preview,rows:[{...row,academic_year:2026}]},400);
+ const bad=await call(manager,"/assignment-import","POST",{...preview,rows:[row,{...row,email:revoked+"@example.invalid"},{...row,email:foreign+"@example.invalid"}]});
+ assert.equal(bad.new_count,1);assert.equal(bad.blocked_count,2);
+ await call(manager,"/assignment-import","POST",{action:"import",rows:[row,{...row,email:revoked+"@example.invalid"},{...row,email:foreign+"@example.invalid"}],snapshot:bad.rows,confirmed:true},409);
+ assert.equal((await q("SELECT count(*)::int AS n FROM agenda_teaching_assignments WHERE institution_id=$1 AND academic_year=2027",a)).rows[0].n,0);
+ const pv=await call(manager,"/assignment-import","POST",preview);
+ assert.equal(pv.new_count,1);
+ const apply={action:"import",rows:[row],snapshot:pv.rows,confirmed:true};
+ await call(manager,"/assignment-import","POST",{...apply,confirmed:false},400);
+ await q("UPDATE user_module_permissions SET enabled=false WHERE institution_id=$1 AND user_id=$2 AND module_id=$3",a,teacher,module);
+ await call(manager,"/assignment-import","POST",apply,409);
+ await q("UPDATE user_module_permissions SET enabled=true WHERE institution_id=$1 AND user_id=$2 AND module_id=$3",a,teacher,module);
+ const saved=await call(manager,"/assignment-import","POST",apply,201);
+ assert.equal(saved.created,1);assert.equal(saved.skipped,0);
+ const inserted=(await q("SELECT id,active FROM agenda_teaching_assignments WHERE institution_id=$1 AND academic_year=2027 AND classroom='B'",a)).rows[0];
+ assert.equal(inserted.active,true);
+ const existing=await call(manager,"/assignment-import","POST",{action:"preview",rows:[{...row,subject:"ciências"}]});
+ assert.equal(existing.existing_count,1);
+ const idem=await call(manager,"/assignment-import","POST",{action:"import",rows:[{...row,subject:"ciências"}],snapshot:existing.rows,confirmed:true},201);
+ assert.equal(idem.created,0);
+ await q("UPDATE agenda_teaching_assignments SET active=false WHERE id=$1",inserted.id);
+ const inactive=await call(manager,"/assignment-import","POST",preview);
+ assert.equal(inactive.rows[0].result,"inactive");
+ await call(manager,"/assignment-import","POST",{...apply,snapshot:inactive.rows},409);
+ assert.equal((await q("SELECT active FROM agenda_teaching_assignments WHERE id=$1",inserted.id)).rows[0].active,false);
+ const audit=(await q("SELECT * FROM agenda_assignment_import_batches WHERE id=$1",saved.batch_id)).rows[0];assert.equal(audit.actor_id,manager);assert.deepEqual(audit.assignment_ids,[inserted.id]);
+ }
+
+ {
+ const today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Fortaleza",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+ const auditCall=async(id,inst,params={},expected=200)=>{
+  const u=new URL("https://worker.invalid/v1/admin/organization-audit");u.searchParams.set("institution_id",inst);u.searchParams.set("from",today);u.searchParams.set("to",today);for(const [k,v] of Object.entries(params))u.searchParams.set(k,v);
+  const req=new Request(u,{headers:id?{Authorization:"Bearer "+jwt(id)}:{}});const r=await handleOrganizationAudit(req,env,{},u,adapter);const d=await r.json();assert.equal(r.status,expected,JSON.stringify(d));return d;
+ };
+ await auditCall(null,a,{},401);await auditCall(teacher,a,{},403);await auditCall(adminA,b,{},403);await auditCall(manager,a,{},403);
+ await auditCall(adminA,a,{from:"2027-02-30"},400);await auditCall(adminA,a,{category:"unknown"},400);await auditCall(adminA,a,{size:"1000",page:"2"},400);
+ const d=await auditCall(adminA,a);
+ assert.equal(d.scope,"P0-P7");assert.equal(d.institution.id,a);assert.ok(d.total>0);
+ for(const cat of ["intake","invitations","memberships","assignments"])assert.ok(d.events.some(e=>e.category===cat),cat);
+ assert.equal(d.current_summary.total,(await q("SELECT count(*)::int AS n FROM memberships WHERE institution_id=$1",a)).rows[0].n);
+ const e=d.events.find(e=>e.category==="invitations");
+ const detail=await auditCall(adminA,a,{event_id:e.id,category:e.category});
+ assert.equal(detail.event.id,e.id);assert.ok(detail.event.detail.email);assert.ok(!JSON.stringify(detail).includes("token_hash"));
+ await auditCall(adminB,b,{event_id:e.id,category:e.category},404);
+ const filtered=await auditCall(adminA,a,{category:"invitations",actor_id:adminA});
+ assert.ok(filtered.events.length>0);assert.ok(filtered.events.every(x=>x.category==="invitations"&&x.actor_id===adminA));
+ const empty=await auditCall(adminA,a,{page:"9999"});assert.equal(empty.events.length,0);assert.equal(empty.total,d.total);
+ const full=await auditCall(adminA,a,{size:"1000"});assert.equal(full.events.length,full.total);
+ const emptyFilter=await auditCall(adminA,a,{from:"2000-01-01",to:"2000-01-01"});assert.equal(emptyFilter.total,0);assert.equal(emptyFilter.current_summary.total,d.current_summary.total);
+ const auditMaster=await auditCall(masterUser,a);assert.equal(auditMaster.total,d.total);
+ }
+
+ {
+ // P9: one professional travels through all stages, retaining a second institution.
+ const [person,school,unitAdmin]=Array.from({length:3},()=>randomUUID()),login=person+"@example.invalid";
+ await q("INSERT INTO institutions(id,name,slug) VALUES($1,'Escola integrada','p9-integrada')",school);
+ await q("INSERT INTO institution_modules(institution_id,module_id) VALUES($1,$2)",school,module);
+ await q("INSERT INTO app_users(id,email,display_name) VALUES($1,$2,'Administrador P9')",unitAdmin,unitAdmin+"@example.invalid");
+ await q("INSERT INTO memberships(institution_id,user_id,role) VALUES($1,$2,'institution_admin')",school,unitAdmin);
+ const row={email:login,name:"Docente integrado",role:"teacher",department:"Ensino",job_title:"Professor"};
+ const pv=await org(unitAdmin,school,{action:"preview",rows:[row]});assert.equal(pv.rows[0].result,"new_request");
+ const intake=await org(unitAdmin,school,{action:"import",rows:[row],confirmed:true},201);assert.equal(intake.created,1);
+ const pending=(await org(unitAdmin,school)).pending[0];
+ const invite=async(actor,body,adminRoute,expected=200)=>{
+  const u=new URL("https://worker.invalid/v1/"+(adminRoute?"admin/organization-invitations":"organization-invitation"));if(adminRoute)u.searchParams.set("institution_id",school);
+  const r=await handleOrganizationInvites(new Request(u,{method:"POST",headers:{"Content-Type":"application/json",...(actor?{Authorization:"Bearer "+jwt(actor)}:{})},body:JSON.stringify(body)}),env,{},u,adapter);
+  const d=await r.json();assert.equal(r.status,expected,JSON.stringify(d));return d;
+ };
+ const issued=await invite(unitAdmin,{action:"issue",request_id:pending.id,confirmed:true},true),secret=new URL(issued.link).hash.slice(1);
+ await q('INSERT INTO neon_auth."user"(id,email,"emailVerified") VALUES($1,$2,true)',person,login);
+ await invite(person,{action:"accept",token:secret},false);
+ await call(person,"","GET",null,403,school);
+ const profile=(await org(unitAdmin,school)).people.find(x=>x.id===person);
+ assert.equal(profile.department,"Ensino");assert.equal(profile.role,"teacher");
+ await org(unitAdmin,school,{action:"edit_membership",user_id:person,expected_role:"teacher",revision:profile.revision,role:"teacher",department:"Pedagógico",job_title:"Docente",reason:"Revisão de cadastro",confirmed:true});
+ const grant=async()=>{const body={action:"permissions_preview",user_ids:[person],module_ids:[module],enabled:true},d=await org(unitAdmin,school,body);return org(unitAdmin,school,{...body,action:"permissions_apply",snapshot:d.snapshot,confirmed:true,reason:"Concessão autorizada"})};
+ await grant();await call(person,"","GET",null,200,school);
+ // Existing account is independently linked in another school.
+ await q("INSERT INTO memberships(institution_id,user_id,role) VALUES($1,$2,'teacher')",b,person);
+ await q("INSERT INTO user_module_permissions(institution_id,user_id,module_id,enabled) VALUES($1,$2,$3,true)",b,person,module);
+ const ar=[{email:login,academic_year:2027,grade:"5º ano",classroom:"P9",subject:"Ciências"}];
+ const ap=await call(unitAdmin,"/assignment-import","POST",{action:"preview",rows:ar},200,school);
+ const imported=await call(unitAdmin,"/assignment-import","POST",{action:"import",rows:ar,snapshot:ap.rows,confirmed:true},201,school);
+ assert.equal(imported.created,1);
+ const assignment=(await q("SELECT id FROM agenda_teaching_assignments WHERE institution_id=$1 AND teacher_user_id=$2",school,person)).rows[0].id;
+ const lifecycle=async(operation)=>{const body={action:"lifecycle_preview",user_ids:[person],operation},d=await org(unitAdmin,school,body);return org(unitAdmin,school,{...body,action:"lifecycle_apply",snapshot:d.snapshot,confirmed:true,reason:"Operação integrada"})};
+ await lifecycle("suspend");await call(person,"","GET",null,403,school);await call(person,"","GET",null,200,b);
+ await lifecycle("reactivate");await call(person,"","GET",null,403,school);await grant();await call(person,"","GET",null,200,school);
+ await lifecycle("terminate");await call(person,"","GET",null,403,school);await call(person,"","GET",null,200,b);
+ assert.equal((await q("SELECT active FROM agenda_teaching_assignments WHERE id=$1",assignment)).rows[0].active,true);
+ const today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Fortaleza",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+ const u=new URL("https://worker.invalid/v1/admin/organization-audit?"+new URLSearchParams({institution_id:school,from:today,to:today}));
+ const res=await handleOrganizationAudit(new Request(u,{headers:{Authorization:"Bearer "+jwt(unitAdmin)}}),env,{},u,adapter);assert.equal(res.status,200);
+ const audit=await res.json();assert.deepEqual(new Set(audit.events.map(e=>e.category)),new Set(["intake","invitations","memberships","permissions","lifecycle","assignments"]));
+ assert.equal(audit.current_summary.terminated,1);assert.equal(audit.current_summary.active_assignments,1);
+ assert.equal((await q("SELECT count(*)::int AS n FROM app_users WHERE id=$1",person)).rows[0].n,1);
+ console.log("P9: percurso integrado de cadastro, convite, perfil, acesso, atribuição, suspensão, reativação, desligamento e auditoria.");
+ }
+
+ {
+ // Storage test: private in-memory R2 contract adapter, real quota functions in Postgres.
+ const objects=new Map();let failWrite=false;
+ const bucket={head:async k=>objects.get(k)||null,get:async k=>objects.get(k)||null,put:async(k,bytes,opts)=>{if(failWrite)throw Error("provider unavailable");assert.equal(opts.onlyIf.etagDoesNotMatch,"*");if(objects.has(k))return null;const o={size:bytes.length,body:bytes.slice(),customMetadata:opts.customMetadata};objects.set(k,o);return o}};
+ const pdf=n=>new TextEncoder().encode("%PDF-1.4\n"+n+"\n%%EOF");
+ const storage=async(actor,inst,action,body,expected=200,binding=bucket,id=null)=>{
+  const u=new URL("https://worker.invalid/v1/admin/anna-storage");if(inst)u.searchParams.set("institution_id",inst);if(action)u.searchParams.set("action",action);if(id)u.searchParams.set("file_id",id);
+  const raw=body instanceof Uint8Array;
+  const r=await handleAnnaStorage(new Request(u,{method:body?"POST":"GET",headers:{...(actor?{Authorization:"Bearer "+jwt(actor)}:{}),"Content-Type":raw?"application/pdf":"application/json",...(raw?{"x-file-name":"arquivo.pdf"}:{})},...(body?{body:raw?body:JSON.stringify(body)}:{})}),{...env,ANNA_STORAGE_BUCKET:binding},{},u,adapter);
+  assert.equal(r.status,expected,r.status===200&&id?"download":await r.clone().text());
+  return id&&r.ok?new Uint8Array(await r.arrayBuffer()):r.json()
+ };
+ await storage(null,a,null,null,401);
+ await storage(teacher,a,null,null,403);
+ await storage(adminA,b,null,null,403);
+ await storage(adminA,a,"config",{max_bytes:100,confirmed:true},403);
+ await storage(masterUser,null,"config",{max_bytes:100,enabled:true,confirmed:true},503,null);
+ await storage(masterUser,null,"config",{max_bytes:100,enabled:true,confirmed:true});
+ await storage(adminA,a,"upload",pdf("A"),409);
+ await storage(masterUser,a,"config",{max_bytes:40,confirmed:true});
+ const first=await storage(adminA,a,"upload",pdf("A"),201);
+ assert.equal(objects.size,1);
+ const same=await storage(adminA,a,"upload",pdf("A"));assert.equal(same.id,first.id);assert.equal(same.duplicate,true);
+ assert.equal(objects.size,1);
+ assert.deepEqual(await storage(adminA,a,null,null,200,bucket,first.id),pdf("A"));
+ await storage(adminB,b,null,null,404,bucket,first.id);
+ await storage(adminA,a,"upload",new TextEncoder().encode("not PDF"),400);
+ failWrite=true;await storage(adminA,a,"upload",pdf("B"),503);failWrite=false;
+ const pending=await storage(adminA,a,null,null);assert.equal(pending.files.filter(x=>x.status==="pending").length,1);
+ const second=await storage(adminA,a,"upload",pdf("B"),201);assert.ok(second.id);
+ assert.equal(objects.size,2);
+ await storage(adminA,a,"upload",pdf("C"),409);
+ await storage(masterUser,a,"config",{max_bytes:1,confirmed:true},409);
+ const global=await storage(masterUser,null,null,null);assert.equal(Number(global.usage.reserved_bytes),pdf("A").length+pdf("B").length);
+ await storage(masterUser,null,"config",{max_bytes:100,enabled:false,confirmed:true});
+ await storage(adminA,a,"upload",pdf("A"),503);
+ assert.deepEqual(await storage(adminA,a,null,null,200,bucket,first.id),pdf("A"));
+ await q("UPDATE anna_storage_operation_months SET reads=1000000 WHERE month=date_trunc('month',now() AT TIME ZONE 'UTC')::date");
+ await storage(adminA,a,null,null,429,bucket,first.id);
+ console.log("AnnA Storage: cotas, orçamento de operações, bloqueios, duplicidade, recuperação de reserva, download e isolamento validados.");
+ }
  const text={classContent:"Experimento fictício",classActivity:"Atividade",homeActivity:"Revisão"};
  await call(revoked,"/daily-entries","GET",null,403);
  await call(foreign,"/daily-entries","GET",null,403);
@@ -286,3 +661,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  test("Currículo: validação e cobertura sem contagem duplicada de habilidades",()=>{const b={period_start:"2027-01-01",period_end:"2027-02-28",object:"Objeto",expected_lessons:2,skills:[{framework:"bncc",code:"EFXX",description:"Exemplo fictício"}]};const c=validateCurriculumItem(b,2027);assert.ok(c);assert.equal(validateCurriculumItem({...b,period_end:"2027-02-30"},2027),null);assert.equal(validateCurriculumItem({...b,skills:[...b.skills,...b.skills]},2027),null);const p={id:"p",content:c},q={id:"q",content:c};const r=curriculumCoverage([p,q],[{confirmed_at:"yes",lesson_count:2,items:[p,q]}]);assert.equal(r.worked_skills,1);assert.equal(r.worked_items,2);assert.equal(r.linked_dates,1);});
 
  test("Interoperabilidade: campos, cabeçalhos, CSV seguro e JSON fiel",()=>{const b={name:"Teste",destination:"Sistema",format:"csv",delimiter:";",date_format:"iso",bom:true,columns:[{field:"date",header:"Data"},{field:"lessons",header:"Aulas"},{field:"content",header:"Texto"}]};const t=validateExportTemplate(b);assert.ok(t);assert.equal(validateExportTemplate({...b,columns:[...b.columns,{field:"teacher",header:"=X"}]}),null);assert.equal(validateExportTemplate({...b,columns:[...b.columns,{field:"teacher",header:"texto"}]}),null);assert.equal(validateCodes({},t).constructor,Object);const v={id:"v",status:"closed",revision:1,snapshot:{metadata:{start:"2027-01-01",end:"2027-01-31"},entries:[{date:"2027-01-02",lessons:2,content:'=1+1; "teste"'}]}};assert.ok(createExport(v,t,{}).file.includes("'=1+1"));assert.equal(JSON.parse(createExport(v,{...t,format:"json"},{}).file).records[0].Texto,v.snapshot.entries[0].content);assert.throws(()=>createExport({...v,status:"reopened"},t,{}));});
+
+test("Normalização de profissionais não aceita elevação de perfil ou e-mails repetidos",()=>{const r={name:"Nome Teste",email:"  TESTE@example.invalid ",role:"manager"};assert.equal(normalizeIntake([r])[0].email,"teste@example.invalid");assert.equal(normalizeIntake([r,{...r,email:"teste@example.invalid"}]),null);assert.equal(normalizeIntake([{...r,role:"institution_admin"}]),null);assert.equal(normalizeIntake([{...r,department:"a".repeat(121)}]),null);assert.equal(normalizeIntake(Array(501).fill(r)),null)});
+
+test("Convite usa segredo aleatório de 256 bits e hash",async()=>{const a=newInviteToken(),b=newInviteToken();assert.match(a,/^[a-f0-9]{64}$/);assert.notEqual(a,b);assert.notEqual(await inviteHash(a),a);assert.equal(await inviteHash(a),await inviteHash(a))});

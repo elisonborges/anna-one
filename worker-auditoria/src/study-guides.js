@@ -3,11 +3,13 @@ import { verifyBearer } from "./auth.js";
 import {institutionalReport,validReportPeriod} from "./agenda-institutional-report.js";
 import {agendaPendingTasks} from "./agenda-pending-tasks.js";
 import {handleClassDiary} from "./agenda-class-diary.js";
+import {readMonth,readPage} from "./agenda-read-window.js";
 import {handleDiaryCalendar} from "./agenda-diary-calendar.js";
 import {handleDiaryReplication} from "./agenda-diary-replication.js";
 import {handleDiaryClosure} from "./agenda-diary-closure.js";
 import {handleDiaryCurriculum} from "./agenda-diary-curriculum.js";
 import {handleDiaryInteroperability} from "./agenda-diary-interoperability.js";
+import {handleAssignmentImport} from "./agenda-assignment-import.js";
 
 const reply=(body,status=200,cors={})=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...cors}});
 const uuid=x=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
@@ -47,7 +49,8 @@ export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
       if(request.method!=="GET")return reply({error:"Método não permitido"},405,cors);
       const teacher=grant.role==="teacher";
       if(!manager&&!teacher&&!printOperator)return reply({error:"Perfil não autorizado"},403,cors);
-      const tasks=await agendaPendingTasks(sql,institution,user,manager,teacher,printOperator);
+      const page=readPage(url.searchParams);if(!page)return reply({error:"Paginação inválida"},400,cors);
+      const tasks=await agendaPendingTasks(sql,institution,user,manager,teacher,printOperator,page);
       return reply({institution:{id:institution,name:grant.name},role:grant.role,...tasks},200,cors);
     }
     if(printOperator&&!printOperation)return reply({error:"Perfil Reprografia: acesso exclusivo à fila e confirmação de cópias"},403,cors);
@@ -151,9 +154,11 @@ export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
     }
     if(url.pathname===base+"/daily-entries"){
       if(request.method==="GET"){
+        const window=readMonth(url.searchParams.get("month")),page=readPage(url.searchParams),entry=url.searchParams.get("entry_id");if(!window||!page||entry&&!uuid(entry))return reply({error:"Período ou paginação inválidos"},400,cors);
         const assignments=await sql`SELECT id,grade,classroom,subject,academic_year FROM public.agenda_teaching_assignments WHERE institution_id=${institution}::uuid AND active=true AND teacher_user_id=${user}::uuid ORDER BY grade,classroom,subject`;
-        const entries=await sql`SELECT e.*,a.grade,a.classroom,a.subject FROM public.agenda_daily_entries e JOIN public.agenda_teaching_assignments a ON a.id=e.assignment_id WHERE a.institution_id=${institution}::uuid AND (e.author_id=${user}::uuid OR (${manager} AND e.status<>'draft')) ORDER BY e.agenda_date DESC LIMIT 200`;
-        return reply({assignments,entries,manager},200,cors);
+        const entries=await sql`SELECT e.*,a.grade,a.classroom,a.subject FROM public.agenda_daily_entries e JOIN public.agenda_teaching_assignments a ON a.id=e.assignment_id WHERE a.institution_id=${institution}::uuid AND (e.author_id=${user}::uuid OR (${manager} AND e.status<>'draft')) AND (${entry}::uuid IS NULL OR e.id=${entry}::uuid) AND (${window.from}::date IS NULL OR e.agenda_date>=${window.from}::date AND e.agenda_date<${window.to}::date) ORDER BY e.agenda_date DESC,e.id DESC LIMIT ${page.limit+(page.paged?1:0)} OFFSET ${page.offset}`;
+        const has_more=page.paged&&entries.length>page.limit;
+        return reply({assignments,entries:has_more?entries.slice(0,page.limit):entries,manager,...(page.paged?{pagination:{offset:page.offset,limit:page.limit,has_more}}:{})},200,cors);
       }
       const b=await request.json().catch(()=>null);
       const fields=v=>({classContent:clean(v?.classContent,12000),classActivity:clean(v?.classActivity,12000),homeActivity:clean(v?.homeActivity,12000)});
@@ -304,6 +309,7 @@ export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
         return reply({saved:true},200,cors);
       }
     }
+    if(url.pathname===base+"/assignment-import")return handleAssignmentImport(request,sql,{institution,user,manager},cors);
     if(url.pathname===base+"/assignments"){
       if(!manager)return reply({error:"Acesso restrito à coordenação"},403,cors);
       if(request.method==="GET"){

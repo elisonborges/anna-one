@@ -16,7 +16,7 @@ function createTechnicalHandler(poolFactory,config=process.env){
     let size=0;const chunks=[];
     for await(const chunk of req){size+=chunk.length;if(size>24000)return send(413,{error:'payload_too_large'});chunks.push(chunk);}
     body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if(!body||!['claim','status','priority','note'].includes(body.action)|| (body.value!=null&&typeof body.value!=='string')||(body.note!=null&&typeof body.note!=='string')||(body.note||'').length>5000||(body.value||'').length>80)return send(400,{error:'invalid_input'});
+    if(!body||!['claim','status','priority','note','assign'].includes(body.action)|| (body.value!=null&&typeof body.value!=='string')||(body.note!=null&&typeof body.note!=='string')||(body.note||'').length>5000||(body.action==='assign'&&!UUID.test(body.value||''))||(body.value||'').length>80)return send(400,{error:'invalid_input'});
    }catch(_){return send(400,{error:'invalid_input'});}
   }
   const pool=poolFactory();if(!pool)return send(503,{error:'service_unavailable'});

@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
 const nav=document.getElementById('technical-nav'),panel=document.getElementById('technical-real'),status=document.getElementById('tech-status'),list=document.getElementById('tech-list'),detail=document.getElementById('tech-detail'),members=document.getElementById('tech-members');
-const base='https://anna-one.onrender.com/api/v1/';
+const base='https://anna-service-desk-api.elisonborg.workers.dev/api/v1/';
 let profile='',tickets=[],people=[],selected=null,busy=false;
 const labels={open:'Aberto',in_progress:'Em atendimento',pending:'Pendente',resolved:'Resolvido',closed:'Fechado',low:'Baixa',normal:'Normal',high:'Alta'};
 function el(tag,text){const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;}

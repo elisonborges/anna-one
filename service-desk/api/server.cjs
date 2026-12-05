@@ -13,6 +13,7 @@ const {createLogoHandler} = require('./branding-logo.cjs');
 const {createMasterCompaniesHandler} = require('./master-companies.cjs');
 const {createInvitesHandler} = require('./master-invites.cjs');
 const {createTechnicalHandler} = require('./technical.cjs');
+const {createPortalExchange}=require('./portal-exchange.cjs');
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8787);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid PORT');
@@ -51,6 +52,7 @@ const writeTicket = createTicketWriter(getPool);
 const readUnits = createUnitsReader(getPool);
 const readProfile = createProfileReader(getPool);
 const login = createLoginHandler(getPool);
+const portalExchange=createPortalExchange(getPool);
 const branding = createBrandingHandler(getPool);
 const brandingLogo = createLogoHandler(getPool);
 const masterCompanies = createMasterCompaniesHandler(getPool);
@@ -73,7 +75,7 @@ const server = http.createServer(async (req,res) => {
     res.setHeader('Access-Control-Allow-Headers','Content-Type, Authorization, X-Tenant-Id');
     res.setHeader('Access-Control-Max-Age','600');
   }
-  if(req.method==='OPTIONS' && (path==='/api/v1/auth/login'||path==='/api/v1/tickets'||path==='/api/v1/units'||path==='/api/v1/auth/profile'||path==='/api/v1/admin/branding'||path==='/api/v1/master/companies'||path==='/api/v1/master/invitations'||path==='/api/v1/auth/accept-invitation'||path.startsWith('/api/v1/branding-logo/')||path.startsWith('/api/v1/technical/'))){
+  if(req.method==='OPTIONS' && (path==='/api/v1/auth/portal'||path==='/api/v1/auth/login'||path==='/api/v1/tickets'||path==='/api/v1/units'||path==='/api/v1/auth/profile'||path==='/api/v1/admin/branding'||path==='/api/v1/master/companies'||path==='/api/v1/master/invitations'||path==='/api/v1/auth/accept-invitation'||path.startsWith('/api/v1/branding-logo/')||path.startsWith('/api/v1/technical/'))){
     if(!allowedOrigins.has(origin)){
       // Origin is a public website address, not a credential. Never log request bodies or headers.
       console.warn('[service-desk/cors] preflight rejected', {
@@ -99,6 +101,7 @@ const server = http.createServer(async (req,res) => {
   if ((req.method === 'GET'||req.method === 'POST'||req.method === 'PUT'||req.method === 'PATCH') && path === '/api/v1/master/companies') return masterCompanies(req,res);
   if ((req.method === 'GET'||req.method === 'POST') && path.startsWith('/api/v1/branding-logo/')) return brandingLogo(req,res,path.slice('/api/v1/branding-logo/'.length));
   if ((req.method === 'GET'||req.method === 'PUT') && path === '/api/v1/admin/branding') return branding(req,res);
+  if (req.method === 'POST' && path === '/api/v1/auth/portal') return portalExchange(req,res);
   if (req.method === 'POST' && path === '/api/v1/auth/login') return login(req,res);
   if (req.method === 'GET' && path === '/api/v1/auth/profile') return readProfile(req,res);
   if (req.method === 'GET' && path === '/api/v1/units') return readUnits(req,res);

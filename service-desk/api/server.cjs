@@ -66,7 +66,7 @@ const server = http.createServer(async (req,res) => {
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
   // Only the approved GitHub Pages origin may call this API from a browser.
-  const allowedOrigins=new Set(['https://elisonborges.github.io','https://annaone.com.br']);
+  const allowedOrigins=new Set(['https://elisonborges.github.io','https://annaone.com.br','https://anna-one.elisonborg.workers.dev']);
   const origin=req.headers.origin;
   if(allowedOrigins.has(origin)){
     res.setHeader('Access-Control-Allow-Origin',origin);

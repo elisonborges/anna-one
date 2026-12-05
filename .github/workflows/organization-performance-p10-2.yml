@@ -1,0 +1,48 @@
+name: AnnA One - Otimização P10.2
+on:
+  push:
+    branches: [feature/agenda-performance-p10-2]
+    paths: ['worker-auditoria/tests/organization-performance-p10-2.mjs','.github/workflows/organization-performance-p10-2.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      agenda-test:
+        image: postgres:16
+        env:
+          POSTGRES_USER: agenda_test
+          POSTGRES_PASSWORD: agenda_test
+          POSTGRES_DB: agenda_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U agenda_test -d agenda_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Recursos do executor
+        run: |
+          nproc
+          free -m
+      - working-directory: worker-auditoria
+        run: npm install --no-save --no-package-lock @neondatabase/serverless pg
+      - name: Executar carga controlada
+        working-directory: worker-auditoria
+        env:
+          AGENDA_TEST_DATABASE_URL: postgresql://agenda_test:agenda_test@127.0.0.1:5432/agenda_test
+        run: node tests/organization-performance-p10-2.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: organization-performance-p10-2-results
+          path: worker-auditoria/load-results.json
+          if-no-files-found: ignore

@@ -73,10 +73,12 @@ jobs:
           curl --fail --silent --show-error --retry 3 "$BASE/health" >/dev/null
           status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$BASE/v1/admin/institutions/00000000-0000-4000-8000-000000000000/commercial-sources")
           test "$status" = 401 || { echo "Master commercial-sources: HTTP $status (esperado 401)"; exit 1; }
-          for route in organization-users organization-audit anna-storage organization-invitations; do
+          for route in organization-users organization-audit anna-storage; do
             status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$BASE/v1/admin/$route")
             test "$status" = 401 || { echo "Rota $route: HTTP $status (esperado 401)"; exit 1; }
           done
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$BASE/v1/admin/organization-invitations")
+          test "$status" = 401 || { echo "Convites: HTTP $status (esperado 401)"; exit 1; }
           for route in access study-guides/assignment-import study-guides/pending-tasks study-guides/institutional-report study-guides/print-jobs study-guides/class-diary study-guides/class-diary/calendar study-guides/class-diary/replicate study-guides/class-diary/closure study-guides/class-diary/curriculum study-guides/class-diary/interoperability; do
             status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -H 'Origin: https://agenda.annaone.com.br' "$BASE/v1/agenda/$route")
             test "$status" = 401 || { echo "Rota $route: HTTP $status (esperado 401)"; exit 1; }

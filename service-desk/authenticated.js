@@ -22,7 +22,7 @@ else{
   fetch('https://anna-one.onrender.com/api/v1/auth/profile',{headers:{Authorization:'Bearer '+auth.token},cache:'no-store'})
    .then(response=>{if(!response.ok)throw Error('profile unavailable');return response.json();})
    .then(data=>{
-    const names={master:'Administrador Master',manager:'Administrador institucional',requester:'Solicitante'};
+    const names={master:'Administrador Master',manager:'Administrador institucional',requester:'Solicitante',technician:'Técnico',supervisor:'Supervisor'};
     if(!session()||!names[data.profile])return;
     user.replaceChildren();
     const email=document.createElement('span');email.textContent=current.email||'Conta autenticada';
@@ -30,7 +30,7 @@ else{
     user.append(email,profile);
     const demo=document.getElementById('demo-navigation');
     if(demo)demo.open=false;
-    if(data.profile==='manager'){
+    if(['manager','technician','supervisor'].includes(data.profile)){
      const roleControl=document.querySelector('.role-control');
      if(roleControl)roleControl.hidden=true;
      const demoNew=document.getElementById('new-top');

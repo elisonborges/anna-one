@@ -12,6 +12,7 @@ const {createBrandingHandler} = require('./branding.cjs');
 const {createLogoHandler} = require('./branding-logo.cjs');
 const {createMasterCompaniesHandler} = require('./master-companies.cjs');
 const {createInvitesHandler} = require('./master-invites.cjs');
+const {createTechnicalHandler} = require('./technical.cjs');
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8787);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid PORT');
@@ -54,6 +55,7 @@ const branding = createBrandingHandler(getPool);
 const brandingLogo = createLogoHandler(getPool);
 const masterCompanies = createMasterCompaniesHandler(getPool);
 const invites = createInvitesHandler(getPool);
+const technical = createTechnicalHandler(getPool);
 const authConfigured = () => Boolean((process.env.SD_JWT_SECRET && Buffer.byteLength(process.env.SD_JWT_SECRET) >= 32 && process.env.SD_JWT_ISSUER && process.env.SD_JWT_AUDIENCE));
 const server = http.createServer(async (req,res) => {
   let path;
@@ -71,7 +73,7 @@ const server = http.createServer(async (req,res) => {
     res.setHeader('Access-Control-Allow-Headers','Content-Type, Authorization, X-Tenant-Id');
     res.setHeader('Access-Control-Max-Age','600');
   }
-  if(req.method==='OPTIONS' && (path==='/api/v1/auth/login'||path==='/api/v1/tickets'||path==='/api/v1/units'||path==='/api/v1/auth/profile'||path==='/api/v1/admin/branding'||path==='/api/v1/master/companies'||path==='/api/v1/master/invitations'||path==='/api/v1/auth/accept-invitation'||path.startsWith('/api/v1/branding-logo/'))){
+  if(req.method==='OPTIONS' && (path==='/api/v1/auth/login'||path==='/api/v1/tickets'||path==='/api/v1/units'||path==='/api/v1/auth/profile'||path==='/api/v1/admin/branding'||path==='/api/v1/master/companies'||path==='/api/v1/master/invitations'||path==='/api/v1/auth/accept-invitation'||path.startsWith('/api/v1/branding-logo/')||path.startsWith('/api/v1/technical/'))){
     if(!allowedOrigins.has(origin)){
       // Origin is a public website address, not a credential. Never log request bodies or headers.
       console.warn('[service-desk/cors] preflight rejected', {
@@ -102,6 +104,7 @@ const server = http.createServer(async (req,res) => {
   if (req.method === 'GET' && path === '/api/v1/units') return readUnits(req,res);
   if (req.method === 'GET' && path === '/api/v1/tickets') return readTickets(req,res);
   if (req.method === 'POST' && path === '/api/v1/tickets') return writeTicket(req,res);
+  if (path.startsWith('/api/v1/technical/')) return technical(req,res,path);
   res.writeHead(404, {'Content-Type':'application/json; charset=utf-8'});
   res.end(JSON.stringify({error:'not_found'}));
 });

@@ -6,17 +6,19 @@ function createTechnicalHandler(poolFactory,config=process.env){
   const send=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));};
   const actor=verifyToken(req.headers.authorization,config);
   if(!actor)return send(401,{error:'unauthorized'});
+  const members=path==='/api/v1/technical/members'&&['GET','POST'].includes(req.method);
   const queue=path==='/api/v1/technical/queue'&&req.method==='GET';
   const match=/^\/api\/v1\/technical\/tickets\/([^/]+)\/(history|update)$/.exec(path);
-  if(!queue&&(!match||!UUID.test(match[1])||!((match[2]==='history'&&req.method==='GET')||(match[2]==='update'&&req.method==='POST'))))return send(404,{error:'not_found'});
-  const write=!queue&&match[2]==='update';
+  if(!members&&!queue&&(!match||!UUID.test(match[1])||!((match[2]==='history'&&req.method==='GET')||(match[2]==='update'&&req.method==='POST'))))return send(404,{error:'not_found'});
+  const write=members?req.method==='POST':!queue&&match[2]==='update';
   let body={};
   if(write){
    try{
     let size=0;const chunks=[];
     for await(const chunk of req){size+=chunk.length;if(size>24000)return send(413,{error:'payload_too_large'});chunks.push(chunk);}
     body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if(!body||!['claim','status','priority','note','assign'].includes(body.action)|| (body.value!=null&&typeof body.value!=='string')||(body.note!=null&&typeof body.note!=='string')||(body.note||'').length>5000||(body.action==='assign'&&!UUID.test(body.value||''))||(body.value||'').length>80)return send(400,{error:'invalid_input'});
+    if(members){if(!body||!UUID.test(body.membership_id||'')||!['enable','revoke'].includes(body.action))return send(400,{error:'invalid_input'});}
+    else if(!body||!['claim','status','priority','note','assign'].includes(body.action)|| (body.value!=null&&typeof body.value!=='string')||(body.note!=null&&typeof body.note!=='string')||(body.note||'').length>5000||(body.action==='assign'&&!UUID.test(body.value||''))||(body.value||'').length>80)return send(400,{error:'invalid_input'});
    }catch(_){return send(400,{error:'invalid_input'});}
   }
   const pool=poolFactory();if(!pool)return send(503,{error:'service_unavailable'});
@@ -29,9 +31,9 @@ function createTechnicalHandler(poolFactory,config=process.env){
    await client.query(write?'BEGIN':'BEGIN READ ONLY');
    await client.query('SET LOCAL ROLE anna_sd_api_runtime');
    await client.query("SELECT set_config('anna_sd.actor_id',$1,true)",[actor.id]);
-   const result=queue?await client.query('SELECT * FROM anna_sd.technical_queue_v1()'):write?await client.query('SELECT anna_sd.technical_update_v1($1::uuid,$2,$3,$4)',[match[1],body.action,body.value??null,body.note??null]):await client.query('SELECT * FROM anna_sd.technical_history_v1($1::uuid)',[match[1]]);
+   const result=members?(write?await client.query('SELECT anna_sd.technical_member_update_v1($1::uuid,$2)',[body.membership_id,body.action]):await client.query('SELECT * FROM anna_sd.technical_members_v1()')):queue?await client.query('SELECT * FROM anna_sd.technical_queue_v1()'):write?await client.query('SELECT anna_sd.technical_update_v1($1::uuid,$2,$3,$4)',[match[1],body.action,body.value??null,body.note??null]):await client.query('SELECT * FROM anna_sd.technical_history_v1($1::uuid)',[match[1]]);
    await client.query('COMMIT');
-   return send(200,queue?{tickets:result.rows}:write?{ok:true}:{history:result.rows});
+   return send(200,write?{ok:true}:members?{members:result.rows}:queue?{tickets:result.rows}:{history:result.rows});
   }catch(error){
    if(client)try{await client.query('ROLLBACK');}catch(_){destroy=true;}
    return send(error.code==='42501'?403:error.code==='22023'?409:503,{error:error.code==='42501'?'forbidden':error.code==='22023'?'invalid_transition':'service_unavailable'});

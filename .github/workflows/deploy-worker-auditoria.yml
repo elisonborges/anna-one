@@ -1,5 +1,5 @@
 name: Publicar Worker AnnA One
-# Publicação autorizada 119–120; PR 258 integrada na branch de implantação.
+# Publicação autorizada Gestão Central + Agenda P0–P10.2, PR 280.
 on:
   workflow_dispatch:
   push:
@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       agenda-test:
-        image: postgres:16
+        image: postgres:18
         env:
           POSTGRES_USER: agenda_test
           POSTGRES_PASSWORD: agenda_test
@@ -28,7 +28,7 @@ jobs:
       - name: Obter código corrigido do Worker
         uses: actions/checkout@v4
         with:
-          ref: bda265537b526e8c4786364b6abe1e8cbdf6c8c9
+          ref: 2368cca36cdced2b97ff82fe94fcbd0fa869d90b
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
@@ -73,7 +73,11 @@ jobs:
           curl --fail --silent --show-error --retry 3 "$BASE/health" >/dev/null
           status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$BASE/v1/admin/institutions/00000000-0000-4000-8000-000000000000/commercial-sources")
           test "$status" = 401 || { echo "Master commercial-sources: HTTP $status (esperado 401)"; exit 1; }
-          for route in access study-guides/pending-tasks study-guides/institutional-report study-guides/print-jobs study-guides/class-diary study-guides/class-diary/calendar study-guides/class-diary/replicate study-guides/class-diary/closure study-guides/class-diary/curriculum study-guides/class-diary/interoperability; do
+          for route in organization-users organization-audit anna-storage organization-invitations; do
+            status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$BASE/v1/admin/$route")
+            test "$status" = 401 || { echo "Rota $route: HTTP $status (esperado 401)"; exit 1; }
+          done
+          for route in access study-guides/assignment-import study-guides/pending-tasks study-guides/institutional-report study-guides/print-jobs study-guides/class-diary study-guides/class-diary/calendar study-guides/class-diary/replicate study-guides/class-diary/closure study-guides/class-diary/curriculum study-guides/class-diary/interoperability; do
             status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -H 'Origin: https://agenda.annaone.com.br' "$BASE/v1/agenda/$route")
             test "$status" = 401 || { echo "Rota $route: HTTP $status (esperado 401)"; exit 1; }
           done

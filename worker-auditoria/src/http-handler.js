@@ -92,6 +92,33 @@ export default {
         return json({ authorized: rows.length > 0, institutions: rows, modules }, 200, cors);
       } catch { return json({ authorized: false, error: "Consulta institucional indisponivel" }, 503, cors); }
     }
+    // Inventory: explicit entitlement for the selected institution; no global Master bypass.
+    if(url.pathname==="/v1/inventory/authorize"&&request.method==="POST"){
+      let identity;
+      try{identity=await verifyBearer(request,env)}catch{return json({authorized:false},401,cors)}
+      if(!env.DATABASE_URL)return json({authorized:false},503,cors);
+      let body;try{body=await request.json()}catch{return json({authorized:false},400,cors)}
+      const organizationId=body?.organizationId,permission=body?.permission;
+      if(typeof organizationId!=="string"||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(organizationId)||!["inventory.read","inventory.write"].includes(permission))return json({authorized:false},400,cors);
+      try{
+        const sql=neon(env.DATABASE_URL);
+        const rows=await sql`SELECT EXISTS(
+          SELECT 1 FROM public.memberships mb
+          JOIN public.institutions i ON i.id=mb.institution_id
+          JOIN business.master_effective_institution_modules im ON im.institution_id=i.id
+          JOIN public.modules mo ON mo.id=im.module_id
+          JOIN public.user_module_permissions up ON up.institution_id=i.id AND up.user_id=mb.user_id AND up.module_id=mo.id
+          WHERE mb.user_id=${identity.userId}::uuid AND i.id=${organizationId}::uuid
+          AND mb.active=true AND i.status='active' AND mb.role='institution_admin'
+          AND mo.code='inventario' AND mo.status='available' AND im.enabled=true AND up.enabled=true
+          AND (i.parent_institution_id IS NULL OR EXISTS(
+            SELECT 1 FROM public.institutions parent JOIN business.master_effective_institution_modules pim ON pim.institution_id=parent.id AND pim.module_id=mo.id
+            WHERE parent.id=i.parent_institution_id AND parent.status='active' AND pim.enabled=true
+          ))) AS allowed`;
+        if(rows[0]?.allowed!==true)return json({authorized:false},403,cors);
+        return json({authorized:true,organizationId:organizationId.toLowerCase(),userId:identity.userId,permission,scope:"organization"},200,cors);
+      }catch{return json({authorized:false},503,cors)}
+    }
     // AnnA Display: entitlement scoped to each institution, never inferred from aggregated modules or Master status.
     if(url.pathname==="/v1/display/context"&&request.method==="GET"){
       let identity;

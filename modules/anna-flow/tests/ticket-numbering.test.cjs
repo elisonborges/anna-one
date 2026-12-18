@@ -5,7 +5,8 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'..','tenant-api.js'),'utf8');
-const sandbox={module:{exports:{}},exports:{},require,Date,Intl,Number,Object,Array,Error,String,JSON};
+const localRequire=require('node:module').createRequire(path.join(__dirname,'..','tenant-api.js'));
+const sandbox={module:{exports:{}},exports:{},require:localRequire,Date,Intl,Number,Object,Array,Error,String,JSON};
 vm.runInNewContext(source+'\nmodule.exports._nextTicketNumber=nextTicketNumber;',sandbox,{filename:'tenant-api.js'});
 const next=sandbox.module.exports._nextTicketNumber;
 const at=(day,hour=13)=>new Date(day+'T'+hour+':00:00Z');
@@ -32,4 +33,8 @@ test('sequência preferencial é independente',()=>{
 test('horário malformado não aparece no comprovante',()=>{
  const s=state();s.ticketSettings.openingTime='99:99';
  assert.equal(next(s,'2:normal',at('2026-11-06')).openingTime,'');
+});
+test('numeração não reutiliza código reservado por jornada em outra unidade',()=>{
+ const s=state();next(s,'2:normal',at('2026-11-06'));
+ assert.equal(next(s,'2:normal',at('2026-11-07'),[{code:'A-2-120'}]).number,121)
 });

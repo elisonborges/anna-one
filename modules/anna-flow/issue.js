@@ -1,6 +1,6 @@
 (()=>{'use strict';
 const $=id=>document.getElementById(id);
-let token='',deviceMode=false,deviceCredential='';
+let token='',deviceMode=false,deviceCredential='',deviceCatalog=null;
 let coverage={enabled:false,allowPrivate:true,providers:[]},paymentType='';
 const note=(id,text)=>$(id).textContent=text;
 function linked(){try{const x=JSON.parse(localStorage.getItem('annaFlowDevice')||'null');return x?.status==='active'&&typeof x.credential==='string'?x:null}catch{return null}}
@@ -83,11 +83,13 @@ async function loadCoverage(){
 function fill(id,items){
  const sel=$(id);sel.replaceChildren(...items.map(item=>{const option=document.createElement('option');option.value=String(item.id);option.textContent=item.name;return option}));
 }
+async function catalogForDevice(){await catalog()}
 async function catalog(){
  const unit=$('unit').value;
  if(!unit)return;
- const data=await api('/api/catalog?unit='+encodeURIComponent(unit));
- fill('service',data.services);
+ if(deviceMode&&deviceCatalog){
+  const c=deviceCatalog;fill('service',String(c.unitId)===String(unit)?c.services:c.sharedServices.filter(s=>String(s.unit_id)===String(unit)));
+ }else{const data=await api('/api/catalog?unit='+encodeURIComponent(unit));fill('service',data.services);}
  await loadCoverage();
 }
 function authorized(){
@@ -100,8 +102,10 @@ async function resume(){
    deviceCredential=device.credential;deviceMode=true;
    const catalog=await api('/api/device/catalog');
    if(['totem','recepcao'].includes(catalog.kind)){
-    fill('unit',[{id:catalog.unitId,name:'Unidade vinculada'}]);
-    $('unit').disabled=true;fill('service',catalog.services);await loadCoverage();authorized();
+    deviceCatalog={...catalog,sharedServices:catalog.sharedServices||[]};
+    const units=new Map([[String(catalog.unitId),{id:catalog.unitId,name:'Unidade vinculada'}]]);
+    for(const s of deviceCatalog.sharedServices)if(!units.has(String(s.unit_id)))units.set(String(s.unit_id),{id:s.unit_id,name:s.client_name+' · '+s.unit_name});
+    fill('unit',[...units.values()]);$('unit').disabled=units.size===1;await catalogForDevice();authorized();
     note('message','Equipamento autorizado para emissão de senhas.');return;
    }
   }catch(e){note('authStatus','O vínculo do dispositivo não está disponível. Verificando a sessão da Produção...')}

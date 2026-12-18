@@ -3,6 +3,7 @@ const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),
 const {Pool}=require('pg');
 const adminApi=require('./admin-api');
 const tenantApi=require('./tenant-api');
+const centersApi=require('./centers-api');
 const panelApi=require('./panel-api');
 const userAuth=require('./auth-api');
 const institutionUnits=require('./institution-units-api');
@@ -65,6 +66,7 @@ if(url.pathname==='/api/admin-page-access'&&req.method==='GET'){
 }
 if(url.pathname==='/api/license')return licenseApi.handle(req,res,{pool,send,auth,userAuth});
 if(url.pathname==='/api/institution-staff')return userAuth.institutionStaff(req,res,{pool,send});
+if(url.pathname==='/api/centers')return centersApi.handle(req,res,{pool,send});
 if(url.pathname==='/api/institution-units')return institutionUnits.handle(req,res,{pool,send});
 if(url.pathname==='/api/institution-panels')return institutionPanels.handle(req,res,{pool,send});
 if(url.pathname==='/api/institution-communication')return institutionCommunication.handle(req,res,{pool,send});
@@ -81,7 +83,7 @@ if(url.pathname==='/api/client-panels'&&req.method==='GET'){try{const u=await us
 if(url.pathname==='/api/panel')return panelApi(req,res,{pool,send,deviceApi});
 if(url.pathname==='/api/tenant')return tenantApi(req,res,{pool,auth,send,deviceApi});
 if(url.pathname==='/api/admin')return adminApi(req,res,{pool,auth,send});
-if(url.pathname==='/health')return send(res,200,{ok:true,service:'anna-flow'});
+if(url.pathname==='/health')return send(res,200,{ok:true,service:'anna-flow',version:'1.5.19'});
 if(url.pathname==='/api/state'&&req.method==='GET'){try{const q=await pool.query('SELECT revision,state FROM flow_runtime WHERE id=1');return send(res,200,q.rows[0]||{revision:0,state:defaults})}catch{return send(res,503,{error:'Banco indisponível'})}}
 if(url.pathname==='/api/action'&&req.method==='POST'){
 if(!(await auth(req)))return send(res,401,{error:'Não autorizado'});
@@ -93,6 +95,6 @@ if(url.pathname.startsWith('/api/'))return send(res,404,{error:'Rota inexistente
 if(req.method!=='GET')return send(res,405,{error:'Método inválido'});
 const name=url.pathname==='/'?'index.html':url.pathname.slice(1);
 if(name==='admin.html'){const institutional=await userAuth.adminPageSession(req,pool).catch(()=>null);if(!(await auth(req))&&institutional?.role!=='admin'){res.writeHead(302,{'Location':'/flow-login.html','Cache-Control':'no-store'});return res.end()}}
-if(!['index.html','app.js','anna-symbol.svg','admin.html','admin.js','tenant-console.js','panel.html','panel.js','panel-demo.html','panel-demo.js','panel-config.js','operator.html','operator.js','users-admin.js','manage-users.js','admin-layout.js','issue.html','issue.js','communication-admin.js','communication-layout.js','local-media.html','local-media.js','local-player.js','access.html','flow-login.html','flow-login.js','admin-gate.js','device.html','device.js','device-admin.js','institution-staff.js','institution-units.js','institution-panels.js','institution-overview.js','clients-central.js','institution-communication.js','institution-attendance.js','coverage-admin.js'].includes(name))return send(res,404,{error:'Arquivo não encontrado'});
+if(!['index.html','app.js','anna-symbol.svg','admin.html','admin.js','tenant-console.js','panel.html','panel.js','panel-demo.html','panel-demo.js','panel-config.js','operator.html','operator.js','users-admin.js','manage-users.js','admin-layout.js','issue.html','issue.js','communication-admin.js','communication-layout.js','local-media.html','local-media.js','local-player.js','access.html','flow-login.html','flow-login.js','admin-gate.js','device.html','device.js','device-admin.js','institution-staff.js','institution-units.js','institution-panels.js','institution-overview.js','clients-central.js','institution-communication.js','institution-attendance.js','coverage-admin.js','centers-admin.js'].includes(name))return send(res,404,{error:'Arquivo não encontrado'});
 try{const data=fs.readFileSync(path.join(__dirname,name));res.writeHead(200,{'Content-Type':name.endsWith('.js')?'text/javascript; charset=utf-8':name.endsWith('.svg')?'image/svg+xml':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; script-src 'self' https://esm.sh; style-src 'self' 'unsafe-inline'; connect-src 'self' https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech; img-src 'self' data: blob:; media-src 'self' https: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"});res.end(data)}catch{return send(res,404,{error:'Arquivo inexistente'})}});
 server.listen(port,'0.0.0.0',()=>console.log('AnnA Flow online escutando na porta '+port));

@@ -34,5 +34,6 @@ jobs:
           node tests/organization-permissions-ui.mjs
           node tests/organization-lifecycle-ui.mjs
           node tests/organization-audit-ui.mjs
+          node tests/portal-catalog-audit.mjs
           node tests/organization-portal-p9.mjs
           node tests/anna-storage-ui.mjs

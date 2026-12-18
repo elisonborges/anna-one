@@ -1,4 +1,5 @@
 'use strict';
+const journey=require('./journey-events');
 const id=v=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<1)throw Error('Identificador inválido');return n};
 const safe=(v,n=100)=>typeof v==='string'?v.trim().slice(0,n):'';
 const read=async req=>{let body='';for await(const c of req){body+=c;if(body.length>10000)throw Error('Corpo muito grande')}return JSON.parse(body)};
@@ -77,7 +78,7 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
   if(!d.rowCount)throw Error('Guichê não autorizado');
  }
 
- let result;
+ let result,eventTicket;
  switch(a.type){
  case 'issue':{
  const serviceId=id(a.serviceId);if(!serviceIds.has(serviceId))throw Error('Serviço não pertence à unidade');
@@ -94,7 +95,7 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  }
  const issuedAt=new Date(),numbering=nextTicketNumber(state,key,issuedAt);
  const code=(priority==='preferencial'?'P':'A')+'-'+serviceId+'-'+String(numbering.number).padStart(3,'0');
- state.queue.push({code,serviceId,priority,issuedAt:issuedAt.toISOString(),...(paymentType?{paymentType,providerName}: {})});result={code,paymentType,providerName,issuedAt:issuedAt.toISOString(),serviceName:serviceResult.rows.find(s=>Number(s.id)===serviceId)?.name||'',unitName:unitResult.rows[0].name,institutionName:unitResult.rows[0].institution_name,serviceStartLocal:numbering.openingTime?numbering.day+'T'+numbering.openingTime:null,timeZone:numbering.zone,paperWidth:['58','80','a4'].includes(state.ticketSettings?.paperWidth)?state.ticketSettings.paperWidth:'58'};break}
+ eventTicket={code,serviceId,priority,issuedAt:issuedAt.toISOString(),...(paymentType?{paymentType,providerName}: {})};journey.ensure(eventTicket);state.queue.push(eventTicket);result={code,paymentType,providerName,issuedAt:issuedAt.toISOString(),serviceName:serviceResult.rows.find(s=>Number(s.id)===serviceId)?.name||'',unitName:unitResult.rows[0].name,institutionName:unitResult.rows[0].institution_name,serviceStartLocal:numbering.openingTime?numbering.day+'T'+numbering.openingTime:null,timeZone:numbering.zone,paperWidth:['58','80','a4'].includes(state.ticketSettings?.paperWidth)?state.ticketSettings.paperWidth:'58'};break}
  case 'call':{
  if(active(state,id(a.destinationId)))throw Error('Conclua o atendimento deste guichê antes de chamar outra senha');
  const serviceId=id(a.serviceId);if(!serviceIds.has(serviceId))throw Error('Serviço não pertence à unidade');
@@ -105,11 +106,11 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  if(idx<0)idx=state.queue.findIndex(q=>q.serviceId===serviceId);
  if(idx<0)throw Error('Fila vazia');
  const called={...state.queue.splice(idx,1)[0],destinationId:dest,destination:destination.rows[0].name,calledAt:new Date().toISOString()};
- setActive(state,dest,called);state.lastCall={...called};
+ journey.ensure(called);eventTicket=called;setActive(state,dest,called);state.lastCall={...called};
  state.history.unshift({...called,status:'chamado'});state.history=state.history.slice(0,30);state.calls++;result={code:called.code,destinationId:dest};break}
  case 'recall':{
   const ticket=active(state,destId);if(!ticket)throw Error('Não existe senha em atendimento neste guichê');
-  const when=new Date().toISOString();ticket.recalledAt=when;ticket.recallCount=(Number(ticket.recallCount)||0)+1;
+  journey.ensure(ticket);eventTicket=ticket;const when=new Date().toISOString();ticket.recalledAt=when;ticket.recallCount=(Number(ticket.recallCount)||0)+1;
   const h=state.history.find(x=>x.code===ticket.code&&x.status==='chamado'&&Number(x.destinationId)===destId);
   if(h){h.recalledAt=when;h.recallCount=ticket.recallCount}
   state.lastCall={...ticket};state.calls++;
@@ -118,7 +119,7 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  }
  case 'no_show':{
   const ticket=active(state,destId);if(!ticket)throw Error('Não existe senha em atendimento neste guichê');
-  const when=new Date().toISOString();
+  journey.ensure(ticket);eventTicket=ticket;const when=new Date().toISOString();
   if(state.noShows.some(x=>x.code===ticket.code))throw Error('Senha já registrada como não compareceu');
   const h=state.history.find(x=>x.code===ticket.code&&x.status==='chamado'&&Number(x.destinationId)===destId);
   if(h){h.status='nao_compareceu';h.noShowAt=when}
@@ -129,7 +130,7 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
   const code=safe(a.code,60);
   const index=state.noShows.findIndex(x=>x.code===code);
   if(index<0)throw Error('Senha não encontrada na lista de não comparecimento');
-  const c=state.noShows[index];
+  const c=state.noShows[index];journey.ensure(c);eventTicket=c;
   if(linked?.kind==='terminal'&&Number(c.destinationId)!==Number(linked.destination_id))throw Error('Senha de outro guichê');
   if(!serviceIds.has(Number(c.serviceId)))throw Error('Serviço original não está ativo');
   if(Object.values(state.currents).some(x=>x.code===code)||state.queue.some(x=>x.code===code))throw Error('Senha já está em atendimento ou na fila');
@@ -146,7 +147,7 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  case 'transfer':{
  if(!user||!['admin','atendente'].includes(user.role))throw Error('Funcionário autorizado necessário para encaminhar');
  const original=active(state,destId);if(!original)throw Error('Não há senha em atendimento neste guichê');
- const target=id(a.targetServiceId);
+ journey.ensure(original);eventTicket=original;const target=id(a.targetServiceId);
  if(!serviceIds.has(target))throw Error('O serviço de destino não pertence à unidade');
  if(Number(original.serviceId)===target)throw Error('Selecione um serviço diferente do atual');
  if(state.queue.some(q=>q.code===original.code))throw Error('Esta senha já está na fila');
@@ -154,7 +155,7 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  const h=state.history.find(x=>x.code===original.code&&x.status==='chamado'&&Number(x.destinationId)===destId);
  if(h){h.status='encaminhado';h.transferredToServiceId=target;h.transferredAt=transferAt;}
  const trace=Array.isArray(original.transfers)?original.transfers:[];
- const moved={code:original.code,serviceId:target,priority:original.priority,paymentType:original.paymentType||null,providerName:original.providerName||null,issuedAt:original.issuedAt||transferAt,transfers:[...trace,{fromServiceId:original.serviceId,toServiceId:target,at:transferAt}]};
+ const moved={journeyId:original.journeyId,code:original.code,serviceId:target,priority:original.priority,paymentType:original.paymentType||null,providerName:original.providerName||null,issuedAt:original.issuedAt||transferAt,transfers:[...trace,{fromServiceId:original.serviceId,toServiceId:target,at:transferAt}]};
  // A política pertence à unidade e é definida pelo administrador institucional.
  // A prioridade continua respeitada pelo algoritmo de chamada do serviço.
  const policy=['start','end','original'].includes(state.transferPolicy)?state.transferPolicy:'end';
@@ -174,10 +175,11 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  }
  case 'finish':{
  const ticket=active(state,destId);if(!ticket)throw Error('Sem atendimento ativo neste guichê');
- const h=state.history.find(x=>x.code===ticket.code&&x.status==='chamado'&&Number(x.destinationId)===destId);if(h)h.status='concluido';
+ journey.ensure(ticket);eventTicket=ticket;const h=state.history.find(x=>x.code===ticket.code&&x.status==='chamado'&&Number(x.destinationId)===destId);if(h)h.status='concluido';
  result={code:ticket.code,destinationId:destId};setActive(state,destId,null);state.completed++;break}
  default:throw Error('Operação inválida');
  }
+ if(eventTicket)await journey.record(client,unitResult.rows[0],a.type,eventTicket,result,user);
  const revision=Number(current.rows[0].revision)+1;
  await client.query('UPDATE flow_client_runtime SET state=$2::jsonb,revision=$3,updated_at=now() WHERE unit_id=$1',[unit,JSON.stringify(state),revision]);
  await client.query('INSERT INTO flow_admin_audit(action,client_id,unit_id,details) VALUES($1,$2,$3,$4::jsonb)',[a.type,unitResult.rows[0].client_id,unit,JSON.stringify(result)]);

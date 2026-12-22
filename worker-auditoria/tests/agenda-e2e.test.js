@@ -1,3 +1,4 @@
+import {handleAgendaPeople} from "../src/agenda-people.js";
 import {handleAnnaStorage} from "../src/anna-storage.js";
 import {handleOrganizationAudit,auditFilters} from "../src/organization-audit.js";
 import {handleOrganizationInvites,newInviteToken,inviteHash} from "../src/organization-invites.js";
@@ -68,6 +69,25 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await q("INSERT INTO app_users(id,display_name,email) VALUES($1,'Master fictício',$2)",masterUser,masterUser+"@example.invalid");
  await q("INSERT INTO platform_admins(user_id) VALUES($1)",masterUser);
  await q("INSERT INTO institutions(id,name,slug,parent_institution_id,organization_kind) VALUES($1,'Unidade fictícia','e2e-unit',$2,'branch')",unit,a);
+ // Administração Agenda: o mesmo escopo efetivo do portal, sem permissão por função apenas.
+ const people=async(actor,inst,expected,body)=>{
+  const u=new URL("https://worker.invalid/v1/agenda/people");u.searchParams.set("institution_id",inst);
+  const r=await handleAgendaPeople(new Request(u,{method:body?"PUT":"GET",headers:{Authorization:"Bearer "+jwt(actor),"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})}),env,{},u,adapter);
+  const d=await r.json();assert.equal(r.status,expected,JSON.stringify(d));return d;
+ };
+ assert.ok((await people(adminA,a,200)).people.some(x=>x.id===teacher));
+ await people(adminA,b,403);await people(manager,a,403);await people(teacher,a,403);
+ await q("INSERT INTO user_module_permissions(institution_id,user_id,module_id,enabled) VALUES($1,$2,$3,false)",a,adminA,module);
+ await people(adminA,a,403);await people(adminA,a,403,{email:teacher+"@example.invalid",role:"teacher",enabled:false});
+ await call(adminA,"","GET",undefined,403);
+ await q("DELETE FROM user_module_permissions WHERE institution_id=$1 AND user_id=$2 AND module_id=$3",a,adminA,module);
+ await people(masterUser,a,200);await people(masterUser,a,403,{email:masterUser+"@example.invalid",role:"teacher",enabled:true});
+ assert.deepEqual((await call(teacher,"/my-assignments")).assignments.map(x=>x.id),[assignment]);
+ assert.deepEqual((await call(other,"/my-assignments")).assignments,[]);
+ await call(teacher,"/my-assignments","GET",undefined,403,b);
+ await call(manager,"/my-assignments","GET",undefined,403);
+ await call(printer,"/my-assignments","GET",undefined,403);
+ await call(revoked,"/my-assignments","GET",undefined,403);
  const org=async(id,inst,body,expected=200)=>{
   const u=new URL("https://worker.invalid/v1/admin/organization-users");if(inst)u.searchParams.set("institution_id",inst);
   const r=await handleOrganizationUsers(new Request(u,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+jwt(id),"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})}),env,{},u,adapter);
@@ -184,6 +204,14 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
   await q("INSERT INTO modules(id,code,name,status) VALUES($1,$2,$2,$3)",id,code,status);
  await q("INSERT INTO institution_modules(institution_id,module_id) VALUES($1,$2),($1,$3),($1,$4),($1,$5),($6,$4),($6,$5)",unit,module,blockedModule,plannedModule,deskModule,a);
  await q("INSERT INTO business.test_commercial_rights VALUES($1,$2,true),($3,$2,true)",unit,otherModule,a);
+ // A autorização do pai pode vir do Business, sem duplicar concessões manuais.
+ await q("UPDATE institution_modules SET enabled=false WHERE institution_id=$1 AND module_id=$2",a,module);
+ await q("INSERT INTO business.test_commercial_rights VALUES($1,$2,true)",a,module);
+ await people(unitAdmin,unit,200);
+ await call(unitAdmin,"","GET",null,200,unit);
+ await q("DELETE FROM business.test_commercial_rights WHERE institution_id=$1 AND module_id=$2",a,module);
+ await people(unitAdmin,unit,403);await call(unitAdmin,"","GET",null,403,unit);
+ await q("UPDATE institution_modules SET enabled=true WHERE institution_id=$1 AND module_id=$2",a,module);
  const catalog=(await org(unitAdmin,unit)).modules;
  assert.equal(catalog.find(m=>m.module_id===module).can_grant,true);
  assert.equal(catalog.find(m=>m.module_id===otherModule).can_grant,true);

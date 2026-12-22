@@ -28,7 +28,7 @@ export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
       JOIN public.institution_modules im ON im.institution_id=i.id AND im.enabled=true
       JOIN public.modules mo ON mo.id=im.module_id AND mo.code='agenda' AND mo.status='available'
       LEFT JOIN public.institutions parent ON parent.id=i.parent_institution_id
-      LEFT JOIN public.institution_modules pim ON pim.institution_id=parent.id AND pim.module_id=mo.id
+      LEFT JOIN business.master_effective_institution_modules pim ON pim.institution_id=parent.id AND pim.module_id=mo.id
       LEFT JOIN public.user_module_permissions up ON up.institution_id=i.id AND up.module_id=mo.id AND up.user_id=m.user_id
       WHERE m.user_id=${user}::uuid AND m.active=true AND i.status='active'
         AND (parent.id IS NULL OR (parent.status='active' AND pim.enabled=true))
@@ -54,6 +54,13 @@ export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
       return reply({institution:{id:institution,name:grant.name},role:grant.role,...tasks},200,cors);
     }
     if(printOperator&&!printOperation)return reply({error:"Perfil Reprografia: acesso exclusivo à fila e confirmação de cópias"},403,cors);
+    // Lista mínima de vínculos do docente, sem conteúdo de aulas e sem dados de colegas.
+    if(url.pathname===base+"/my-assignments"){
+      if(request.method!=="GET")return reply({error:"Método não permitido"},405,cors);
+      if(grant.role!=="teacher")return reply({error:"Acesso exclusivo ao docente"},403,cors);
+      const assignments=await sql`SELECT id,academic_year,grade,classroom,subject FROM public.agenda_teaching_assignments WHERE institution_id=${institution}::uuid AND teacher_user_id=${user}::uuid AND active=true ORDER BY academic_year DESC,grade,classroom,subject,id`;
+      return reply({institution:{id:institution,name:grant.name},assignments},200,cors);
+    }
     if(url.pathname===base+"/class-diary/calendar"){
       return await handleDiaryCalendar(request,url,sql,{institution,user,manager,teacher:grant.role==="teacher",name:grant.name},cors);
     }

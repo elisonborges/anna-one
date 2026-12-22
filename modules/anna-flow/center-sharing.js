@@ -91,7 +91,7 @@ function moveTicket(source,target,desk,route,reason,now=new Date().toISOString()
  // No cross-institution payment/provider data or previous operational history.
  const cross=!same(route.source_client_id,route.target_client_id);
  if(cross&&target.coverageOptions?.enabled===true)fail(409,'Destino exige classificação de cobertura; encaminhamento indisponível');
- const moved={journeyId:jid,centerJourney:true,code:ticket.code,serviceId:Number(route.target_service_id),priority:ticket.priority,issuedAt:ticket.issuedAt||now,transferredAt:now,...(!cross&&ticket.paymentType?{paymentType:ticket.paymentType,providerName:ticket.providerName||null}:{})};
+ const moved={journeyId:jid,centerJourney:true,centerHandoff:{sourceUnitId:Number(route.source_unit_id)||null,sourceServiceId:Number(route.source_service_id),routeId:Number(route.id)||null,accepted:false},code:ticket.code,serviceId:Number(route.target_service_id),priority:ticket.priority,issuedAt:ticket.issuedAt||now,transferredAt:now,...(!cross&&ticket.paymentType?{paymentType:ticket.paymentType,providerName:ticket.providerName||null}:{})};
  const peers=target.queue.map((q,i)=>({q,i})).filter(x=>same(x.q.serviceId,moved.serviceId)&&x.q.priority===moved.priority);
  const policy=['start','end','original'].includes(target.transferPolicy)?target.transferPolicy:'end';
  if(policy==='end'||!peers.length)target.queue.push(moved);

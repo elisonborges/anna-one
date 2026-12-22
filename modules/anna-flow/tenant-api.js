@@ -110,7 +110,10 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  if(idx<0)idx=state.queue.findIndex(q=>q.serviceId===serviceId);
  if(idx<0)throw Error('Fila vazia');
  const called={...state.queue.splice(idx,1)[0],destinationId:dest,destination:destination.rows[0].name,calledAt:new Date().toISOString()};
- journey.ensure(called);eventTicket=called;setActive(state,dest,called);state.lastCall={...called};
+ journey.ensure(called);if(called.centerHandoff&&!called.centerHandoff.accepted){
+  called.centerHandoff.accepted=true;
+  await client.query('INSERT INTO flow_admin_audit(action,client_id,unit_id,details) VALUES($1,$2,$3,$4::jsonb)',['center_handoff_accepted',unitResult.rows[0].client_id,unit,JSON.stringify({journeyId:called.journeyId,routeId:called.centerHandoff.routeId,actorId:user?.id||null})]);
+ }eventTicket=called;setActive(state,dest,called);state.lastCall={...called};
  state.history.unshift({...called,status:'chamado'});state.history=state.history.slice(0,30);state.calls++;result={code:called.code,destinationId:dest};break}
  case 'recall':{
   const ticket=active(state,destId);if(!ticket)throw Error('Não existe senha em atendimento neste guichê');

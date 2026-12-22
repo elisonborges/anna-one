@@ -17,3 +17,8 @@
 - Esta entrega não implementa ainda atribuição de guichê físico compartilhado entre instituições, agenda de guichês ou postos temporários, aceite/devolução formal por órgão, ordenação de todos os cadastros nem ciclo completo de inativação segura de todos os recursos. Não liberar a v1.5.20 como concluída operacionalmente antes de completar e homologar esses critérios.
 - O encaminhamento entre unidades de instituições diferentes com cobertura obrigatória no destino é bloqueado até existir classificação autorizada no destino.
 - Não houve alteração do banco publicado nem do Render neste trabalho.
+
+## Complemento de 21/12
+- Bloqueio de desvinculação de unidade com rotas ou concessões ativas.
+- Aceite operacional registrado em auditoria na primeira chamada após encaminhamento; retorno entre órgãos usa rota reversa explicitamente configurada.
+- Migração executada em branch Neon de validação; 33 testes locais aprovados. A homologação operacional completa ainda é necessária.

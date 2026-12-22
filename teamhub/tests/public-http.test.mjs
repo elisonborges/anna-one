@@ -10,7 +10,7 @@ test('real Node HTTP entry point rejects unauthenticated access and limits CORS'
  try{
   let ready=false;
   for(let i=0;i<50;i++){try{const r=await fetch(base+'/health');if(r.ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,100))}
-  assert.ok(ready,'server ready');const health=await fetch(base+'/health');assert.deepEqual(await health.json(),{ok:true,service:'anna-nexus',version:'0.1.93',check:'liveness'});
+  assert.ok(ready,'server ready');const health=await fetch(base+'/health');assert.deepEqual(await health.json(),{ok:true,service:'anna-nexus',version:'0.2.0',check:'liveness'});
   for(const path of ['/api/me','/api/master/organizations','/api/projects?org=00000000-0000-4000-8000-000000000000','/api/projects/40000000-0000-4000-8000-000000000001/schedule?org=00000000-0000-4000-8000-000000000000','/api/production/40000000-0000-4000-8000-000000000001/quality-summary?org=00000000-0000-4000-8000-000000000000']){
    assert.equal((await fetch(base+path)).status,401);
    assert.equal((await fetch(base+path,{headers:{Authorization:'Bearer invalid'}})).status,401);
@@ -24,5 +24,6 @@ test('real Node HTTP entry point rejects unauthenticated access and limits CORS'
   assert.equal(evil.status,405);assert.equal(evil.headers.get('access-control-allow-origin'),null);
   assert.equal((await fetch(base+'/api/master/organizations',{headers:{Origin:'https://evil.example'}})).status,403);
   assert.equal((await fetch(base+'/api/invitations/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:'invalid'})})).status,400);
+  for(const body of ['null','[]','"invalid"'])assert.equal((await fetch(base+'/api/invitations/preview',{method:'POST',headers:{'Content-Type':'application/json'},body})).status,400);
  }finally{child.kill();await once(child,'exit')}
 });

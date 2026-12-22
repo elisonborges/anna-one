@@ -16,6 +16,6 @@ test("teste externo explícito, sintético e somente para o próprio Master",asy
  assert.equal((await handleAgendaOperations(request("POST",{action:"resend-test",confirm:true,to:"other@example.invalid"}),sql,who,{},env)).status,400);
  assert.equal((await handleAgendaOperations(request("POST",{action:"ai-test",confirm:true}),sql,who,{},{})).status,503);
  assert.equal(arr.length,0);const ai=await handleAgendaOperations(request("POST",{action:"ai-test",confirm:true}),sql,who,{},env);assert.equal(ai.status,200);assert.equal((await ai.json()).synthetic,true);
- const mail=await handleAgendaOperations(request("POST",{action:"resend-test",confirm:true}),sql,who,{},env);assert.equal(mail.status,200);const result=await mail.json();assert.equal(result.accepted,true);assert.equal(result.delivery_confirmed,false);assert.deepEqual(arr[1][1].to,["master@example.invalid"]);assert.match(arr[1][2]["Idempotency-Key"],/^agenda-diagnostic-/);
+ const mail=await handleAgendaOperations(request("POST",{action:"resend-test",confirm:true}),sql,who,{},{...env,AGENDA_NOTIFICATION_EMAIL_ENABLED:"false",AGENDA_DISTRIBUTION_ENABLED:"false"});assert.equal(mail.status,200);const result=await mail.json();assert.equal(result.accepted,true);assert.equal(result.delivery_confirmed,false);assert.deepEqual(arr[1][1].to,["master@example.invalid"]);assert.match(arr[1][2]["Idempotency-Key"],/^agenda-diagnostic-/);
  }finally{globalThis.fetch=f}
 });

@@ -17,8 +17,8 @@ export async function handleAgendaOperations(request,sql,{institution,user,maste
   const r=await suggestEditorialText(env,{texto:"Os aluno realizam a atividade da página 12."},{texto:20000});
   return send(r.status===200?{ok:true,provider:state.ai.provider,synthetic:true,suggestion:r.suggestion.texto,requires_human_review:true}:{error:r.error},r.status,cors);
  }
- // Only the Master authenticated account, never a manually entered email or a student's address.
- if(!state.email.configured||!(state.email.notifications_enabled||state.email.distribution_enabled))return send({error:"Envio Agenda desativado ou não configurado; nenhum e-mail enviado"},503,cors);
+ // Isolated diagnostic does not enable scheduled jobs. Only the Master authenticated account, never an arbitrary recipient.
+ if(!state.email.configured)return send({error:"Credenciais de e-mail não configuradas; nenhum e-mail enviado"},503,cors);
  const row=(await sql`SELECT email FROM public.app_users WHERE id=${user}::uuid AND email IS NOT NULL`)[0];
  if(!row?.email||!/^\S+@\S+\.\S+$/.test(row.email))return send({error:"E-mail da própria conta Master indisponível"},409,cors);
  const day=new Date().toISOString().slice(0,10);

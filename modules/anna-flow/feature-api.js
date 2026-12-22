@@ -118,7 +118,7 @@ function projectSnapshot(state){
  const curr=Object.values(state?.currents||{}),safe=x=>typeof x?.code==='string'&&/^[AP]-?\d+-\d+$/.test(x.code),coord=x=>id(x)?String(x):null,instant=x=>typeof x==='string'&&Number.isFinite(Date.parse(x))?new Date(x).toISOString():null;
  return {waiting:Array.isArray(state?.queue)?state.queue.length:0,active:curr.length,calls:curr.filter(safe).map(t=>({code:t.code,serviceId:coord(t.serviceId),destinationId:coord(t.destinationId),priority:t.priority==='preferencial'?'preferencial':'normal',calledAt:instant(t.calledAt)}))}
 }
-const eventSQL="SELECT id::text AS id,kind,occurred_at,service_id::text AS service_id,destination_id::text AS destination_id FROM flow_journey_events WHERE unit_id=$1 AND id>$2::bigint AND kind IN ('issue','call','recall','finish','transfer','no_show','return_queue','cancel') ORDER BY id LIMIT $3";
+const eventSQL="SELECT e.id::text AS id,e.kind,e.occurred_at,e.service_id::text AS service_id,e.destination_id::text AS destination_id FROM flow_journey_events e WHERE e.unit_id=$1 AND e.id>$2::bigint AND e.kind IN ('issue','call','recall','finish','transfer','no_show','return_queue','cancel') ORDER BY e.id LIMIT $3";
 async function integration(req,res,{pool,send}){
  try{
  if(req.method!=='GET')fail(405,'Integração somente leitura.');

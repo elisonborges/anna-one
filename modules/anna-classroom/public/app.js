@@ -15,6 +15,8 @@ const app=document.querySelector("#classroom-app");
 const AUTH_BASE="https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth";
 const API_BASE="https://anna-classroom-api.onrender.com";
 let activeInstitution=null;
+let authorizedInstitutions=[];
+const institutionSelect=document.querySelector("#classroom-institution");
 let activeRole=null;
 let accessToken=null;
 let pendingEduplayQuiz=null;
@@ -32,13 +34,21 @@ if(shareNonce&&/^[a-f0-9]{48}$/.test(shareNonce)){
  });
 }
 
-function blocked(text){gate.hidden=false;app.hidden=true;message.textContent=text;link.hidden=false;}
+function blocked(text){
+ ++renderVersion;accessToken=null;activeInstitution=null;activeRole=null;authorizedInstitutions=[];
+ document.querySelector("#module-cards").replaceChildren();
+ gate.hidden=false;app.hidden=true;message.textContent=text;link.hidden=false;
+}
 function show(institution){
  activeInstitution=institution;
+ institutionSelect.replaceChildren(...authorizedInstitutions.map(item=>{
+  const option=element("option",item.name);option.value=item.id;return option;
+ }));
+ institutionSelect.value=institution.id;
  activeRole=institution.administrator===true?'institution_admin':'teacher';
  document.querySelector(".top small").textContent=(activeRole==='teacher'?'Professor · ':'Instituição: ')+institution.name;
  document.querySelectorAll('[data-view="turmas"],[data-view="correcoes"]').forEach(button=>{button.hidden=activeRole==='teacher';});
- gate.hidden=true;app.hidden=false;
+ portalBridge.hidden=true;gate.hidden=true;app.hidden=false;
  if(shareNonce&&pendingEduplayQuiz)navigate("atividades");
  else display(location.hash.slice(1)||"inicio");
 }
@@ -101,11 +111,13 @@ function makeForm(pane,fields,buttonText,endpoint,toPayload,refreshView){
  feedback.setAttribute("role","status");form.append(feedback);
  form.addEventListener("submit",async event=>{
   event.preventDefault();
+  const submittedInstitution=activeInstitution?.id;
   const data=Object.fromEntries(new FormData(form).entries());
   button.disabled=true;
   feedback.textContent="Salvando...";
   try{
    await apiRequest(endpoint,{method:"POST",body:JSON.stringify(toPayload(data))});
+   if(activeInstitution?.id!==submittedInstitution)return;
    if(endpoint==="/v1/eduplay/share"){
     pendingEduplayQuiz=null;
     if(shareNonce)history.replaceState(null,"","#atividades");
@@ -119,7 +131,8 @@ function makeForm(pane,fields,buttonText,endpoint,toPayload,refreshView){
  pane.append(form);
 }
 async function apiRequest(path,init={}){
- if(!activeInstitution||!accessToken)throw Error("Sessão institucional não disponível.");
+ if(switching||!activeInstitution||!accessToken)throw Error("Sessão institucional não disponível.");
+ const requestInstitution=activeInstitution.id,requestToken=accessToken;
  let response;
  try{
   response=await fetch(API_BASE+path,{
@@ -132,7 +145,7 @@ async function apiRequest(path,init={}){
   });
  }catch{throw Error("Não foi possível conectar à API do Classroom.");}
  if(!response.ok){
-  if(response.status===401)throw Error("Sessão expirada. Entre novamente para continuar.");
+  if(response.status===401){if(activeInstitution?.id===requestInstitution&&accessToken===requestToken)showLogin("Sessão expirada. Entre novamente pelo Portal.");throw Error("Sessão expirada.");}
   if(response.status===403)throw Error("Acesso não autorizado pelo Master.");
   const payload=await response.json().catch(()=>({}));
   throw Error(payload.error||"Operação não concluída (HTTP "+response.status+").");
@@ -434,51 +447,61 @@ function display(key){
 document.querySelectorAll("[data-view]").forEach(button=>button.addEventListener("click",()=>navigate(button.dataset.view)));
 window.addEventListener("hashchange",()=>{if(!app.hidden)display(location.hash.slice(1)||"inicio");});
 
-const loginForm=document.querySelector("#classroom-login-form");
-const emailInput=document.querySelector("#classroom-email");
-const passwordInput=document.querySelector("#classroom-password");
-const submitLogin=document.querySelector("#classroom-login-submit");
 let authClient=null;
+let switching=false;
+const legacyWorker=location.origin==="https://anna-classroom.elisonborg.workers.dev";
+const portalBridge=document.querySelector("#classroom-connect");
+let bridgeWindow=null,bridgeNonce=null;
+function connectPortal(){
+ if(!legacyWorker||!shareNonce)return;
+ bridgeNonce=Array.from(crypto.getRandomValues(new Uint8Array(24)),v=>v.toString(16).padStart(2,"0")).join("");
+ bridgeWindow=window.open("https://annaone.com.br/app/classroom-sessao.html?nonce="+bridgeNonce,"annaClassroomPortal","popup,width=520,height=660");
+ if(!bridgeWindow)message.textContent="Permita a janela do Portal para validar a sessão.";
+}
+portalBridge.addEventListener("click",connectPortal);
+window.addEventListener("message",async event=>{
+ if(event.origin!=="https://annaone.com.br"||!bridgeWindow||event.source!==bridgeWindow||event.data?.type!=="anna-classroom-session"||event.data?.nonce!==bridgeNonce)return;
+ const jwt=event.data.token;bridgeNonce=null;bridgeWindow=null;
+ try{await verifyInstitution(jwt);}
+ catch(error){showLogin(error.message||"Sessão não autorizada.");}
+});
 function showLogin(text){
  blocked(text);
- loginForm.hidden=false;
- link.textContent="Voltar ao portal AnnA One ↗";
- link.href="https://annaone.com.br/app/";
- link.hidden=false;
+ link.textContent="Entrar pelo Portal AnnA One";
+ link.href="https://annaone.com.br/app/login-neon.html?next=classroom";
+ if(legacyWorker&&shareNonce){link.target="_blank";link.rel="noopener";portalBridge.hidden=false;message.textContent+=" Entre no Portal, volte a esta aba e conecte a sessão para preservar a atividade.";}
 }
-async function verifyInstitution(jwt){
+async function verifyInstitution(jwt,preferredId){
  if(typeof jwt!=="string"||jwt.split(".").length!==3)throw Error("Sessão sem token de acesso válido.");
  let response;
  try{
   response=await fetch(API_BASE+"/v1/access",{headers:{Authorization:"Bearer "+jwt},cache:"no-store"});
- }catch{
-  throw Error("Sem comunicação com a API do Classroom. Verifique a conexão e tente novamente.");
- }
- if(response.status===401)throw Error("Sessão não validada pela API do Classroom.");
+ }catch{throw Error("API do Classroom indisponível. Tente novamente.");}
+ if(response.status===401)throw Error("Sessão não validada. Entre pelo Portal.");
  if(response.status===403)throw Error("O Master ainda não liberou o Classroom para esta conta.");
  if(!response.ok)throw Error("Não foi possível confirmar a autorização (HTTP "+response.status+").");
  const result=await response.json();
- const institution=Array.isArray(result?.institutions)?result.institutions.find(item=>item?.id&&item?.name):null;
- if(result?.authorized!==true||!institution)throw Error("Esta conta não tem vínculo institucional ativo. Solicite autorização ao Master.");
- // O vínculo institucional isolado não libera o módulo: a API confirma
- // a identidade e a atribuição do Classroom pelo Master antes de exibir sua interface.
- let permissionResponse;
- try{
-  permissionResponse=await fetch(API_BASE+"/v1/classes",{
-   headers:{"Authorization":"Bearer "+jwt,"X-Institution-Id":institution.id},
-   cache:"no-store"
-  });
- }catch{
-  throw Error("A API do Classroom está indisponível. Tente novamente mais tarde.");
- }
- if(permissionResponse.status===401)throw Error("Sua sessão foi aceita no portal, mas a API do Classroom não validou o token.");
- if(permissionResponse.status===403)throw Error("O Classroom não está liberado para esta conta ou instituição. Consulte o Master.");
- if(!permissionResponse.ok)throw Error("Não foi possível confirmar o acesso ao Classroom (HTTP "+permissionResponse.status+").");
- accessToken=jwt;
- loginForm.hidden=true;
- passwordInput.value="";
+ const scopes=Array.isArray(result?.institutions)?result.institutions.filter(item=>typeof item?.id==="string"&&typeof item?.name==="string"):[];
+ if(result?.authorized!==true||!scopes.length)throw Error("Esta conta não possui instituição autorizada.");
+ const institution=preferredId?scopes.find(item=>item.id===preferredId):scopes[0];
+ if(!institution)throw Error("A instituição selecionada não está mais autorizada.");
+ const permissionResponse=await fetch(API_BASE+"/v1/classes",{
+  headers:{"Authorization":"Bearer "+jwt,"X-Institution-Id":institution.id},cache:"no-store"
+ });
+ if(!permissionResponse.ok)throw Error("Não foi possível confirmar o acesso à instituição (HTTP "+permissionResponse.status+").");
+ authorizedInstitutions=scopes;accessToken=jwt;switching=false;
  show(institution);
 }
+institutionSelect.addEventListener("change",async()=>{
+ if(switching||!accessToken)return;
+ const chosen=institutionSelect.value,token=accessToken;
+ switching=true;institutionSelect.disabled=true;
+ ++renderVersion;document.querySelector("#module-cards").replaceChildren();
+ try{await verifyInstitution(token,chosen);}
+ catch(error){showLogin(error.message||"Não foi possível mudar a instituição.");}
+ finally{switching=false;institutionSelect.disabled=false;}
+});
+document.querySelector("#classroom-retry").addEventListener("click",()=>authenticate());
 async function obtainAccessToken(session){
  let jwt=session?.data?.session?.access_token;
  if(typeof jwt!=="string"||jwt.split(".").length!==3){
@@ -495,57 +518,25 @@ async function authenticate(){
   const {createAuthClient}=await import("https://esm.sh/@neondatabase/auth@0.5.0-beta?bundle");
   authClient=createAuthClient(AUTH_BASE);
   const session=await authClient.getSession();
-  if(!session?.data?.user&&!session?.data?.session?.user)throw Error("Entre com sua conta AnnA One.");
+  if(!session?.data?.user&&!session?.data?.session?.user)throw Error("Entre com sua conta no Portal AnnA One.");
   await verifyInstitution(await obtainAccessToken(session));
- }catch(error){
-  showLogin(error?.message==="Entre com sua conta AnnA One."?error.message:"Entre com sua conta AnnA One para acessar o módulo.");
- }
+ }catch(error){showLogin(error?.message||"Entre pelo Portal AnnA One.");}
 }
-loginForm.addEventListener("submit",async event=>{
- event.preventDefault();
- if(!authClient){showLogin("Autenticação indisponível. Atualize a página e tente novamente.");return;}
- submitLogin.disabled=true;
- message.textContent="Autenticando sua conta...";
- let phase="login";
- try{
-  const result=await authClient.signIn.email({email:emailInput.value.trim(),password:passwordInput.value});
-  if(result?.error){
-   if(/fetch|network|cors/i.test(String(result.error.message||"")))throw Error("Falha de comunicação com Neon Auth durante o login.");
-   throw Error("E-mail ou senha inválidos.");
-  }
-  phase="sessão";
-  const session=await authClient.getSession();
-  if(!session?.data?.user&&!session?.data?.session?.user)throw Error("A sessão não foi confirmada.");
-  phase="permissão";
-  await verifyInstitution(await obtainAccessToken(session));
- }catch(error){
-  const raw=String(error?.message||"");
-  const networkError=/failed to fetch|networkerror|load failed|fetch failed/i.test(raw)||error instanceof TypeError;
-  showLogin(networkError?("Falha de rede na etapa "+phase+". Não foi possível comunicar com "+(phase==="permissão"?"a API do Classroom.":"o Neon Auth.")+" Verifique se o navegador bloqueou a conexão."):(raw||"Não foi possível entrar."));
- }finally{submitLogin.disabled=false;}
-});
 const signoutButton=document.querySelector("#classroom-signout");
-signoutButton?.addEventListener("click",async()=>{
- if(!authClient||signoutButton.disabled)return;
+signoutButton.addEventListener("click",async()=>{
+ if(signoutButton.disabled)return;
+ if(legacyWorker&&shareNonce){pendingEduplayQuiz=null;blocked("Sessão local encerrada. Finalize também a sessão no Portal.");location.replace("https://annaone.com.br/app/classroom-sessao.html?mode=logout");return;}
+ if(!authClient)return;
  signoutButton.disabled=true;
  try{
   const result=await authClient.signOut();
   if(result?.error)throw Error("Erro ao sair");
-  accessToken=null;
-  activeInstitution=null;
-  activeRole=null;
-  document.querySelectorAll('[data-view="turmas"],[data-view="correcoes"]').forEach(button=>{button.hidden=false;});
   pendingEduplayQuiz=null;
-  ++renderVersion;
-  document.querySelector("#module-cards").replaceChildren();
-  blocked("Sessão encerrada. Entre novamente quando desejar.");
-  loginForm.hidden=false;
-  passwordInput.value="";
-  signoutButton.disabled=false;
- }catch{
-  signoutButton.disabled=false;
-  window.alert("Não foi possível encerrar a sessão. Tente novamente.");
- }
+  blocked("Sessão encerrada.");
+  location.replace("https://annaone.com.br/app/login-neon.html?next=classroom&signed_out=1");
+ }catch{window.alert("Não foi possível encerrar a sessão. Tente novamente.");}
+ finally{signoutButton.disabled=false;}
 });
 blocked("Verificando acesso institucional...");
-authenticate();
+if(legacyWorker&&!shareNonce)location.replace("https://annaone.com.br/modules/anna-classroom/public/"+location.hash);
+else authenticate();

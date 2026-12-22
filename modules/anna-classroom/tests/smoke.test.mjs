@@ -23,10 +23,14 @@ test('arquivos espelhados permanecem idênticos ao frontend do Worker',()=>{
  }
 });
 
-test('o layout aprovado e os campos do login permanecem presentes',()=>{
- for(const id of ['auth-gate','classroom-login-form','classroom-email','classroom-password','classroom-signout','module-cards']){
+test('o layout aprovado e o acesso exclusivamente pelo Portal permanecem presentes',()=>{
+ for(const id of ['auth-gate','auth-portal-link','classroom-retry','classroom-institution','classroom-signout','module-cards']){
   assert.match(index,new RegExp('id="'+id+'"'));
  }
+ assert.doesNotMatch(index,/type="password"/);
+ assert.doesNotMatch(frontend,/signIn\.email/);
+ assert.match(frontend,/login-neon\.html\?next=classroom/);
+ assert.match(frontend,/institutionSelect\.addEventListener/);
  assert.match(styles,/#classroom-app \.sidebar \.brand img/);
  assert.match(styles,/#classroom-app\.layout/);
 });
@@ -70,4 +74,16 @@ test('integrações usam autenticação do servidor e não expõem gabarito na l
  assert.match(frontend,/anna-eduplay-share/);
  assert.match(frontend,/event\.source!==window\.opener/);
  assert.match(frontend,/pendingEduplayQuiz/);
+});
+
+test('origem do Portal e conexão legada verificam origem, janela e nonce',()=>{
+ assert.match(api,/allowedOrigins=new Set.*https:\/\/annaone\.com\.br/);
+ assert.match(frontend,/event\.origin!=="https:\/\/annaone\.com\.br"/);
+ assert.match(frontend,/event\.source!==bridgeWindow/);
+ assert.match(frontend,/event\.data\?\.nonce!==bridgeNonce/);
+ assert.match(frontend,/legacyWorker&&!shareNonce\)location\.replace\("https:\/\/annaone\.com\.br\/modules\/anna-classroom\/public\//);
+ const bridge=read('../../app/classroom-sessao.html');
+ assert.match(bridge,/openerWindow\.postMessage\(\{type:"anna-classroom-session",nonce,token:jwt\},"https:\/\/anna-classroom\.elisonborg\.workers\.dev"\)/);
+ assert.doesNotMatch(bridge,/localStorage|sessionStorage/);
+ assert.match(read('../../app/classroom-acesso.html'),/https:\/\/annaone\.com\.br\/modules\/anna-classroom\/public\//);
 });

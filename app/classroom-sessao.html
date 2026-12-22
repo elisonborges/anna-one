@@ -1,0 +1,27 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>AnnA Classroom · Conectar sessão do Portal</title><link rel="icon" href="../assets/anna-symbol.svg"><link rel="stylesheet" href="../shared/anna-institutional.css"><style>body{margin:0;font:15px/1.55 system-ui;color:#0c2646;background:#f4f7fb}main{width:min(90%,580px);margin:30px auto;background:white;border:1px solid #dbe7f4;padding:22px;border-radius:14px}button,a{color:#0968c9;font:inherit}button{padding:10px;border:1px solid #b6d1e6;border-radius:8px;background:white;font-weight:700}a{display:inline-block;margin:10px}[hidden]{display:none!important}</style></head><body><header class="anna-institutional-header"><div class="anna-head-inner"><a class="anna-brand" href="./"><img src="../assets/anna-symbol.svg" alt=""><span><strong>AnnA <span>One</span></strong><small>TECNOLOGIA E EDUCAÇÃO JUNTAS</small></span></a></div></header><main><h1>Conectar sessão ao Classroom</h1><p>Esta janela confirma sua identidade existente no Portal para vincular uma atividade do GameLab. Não é um novo cadastro.</p><p id="status" role="status">Clique para conectar sua sessão autorizada.</p><button id="connect" type="button">Confirmar conexão</button><a id="login" href="login-neon.html?next=classroom" target="_blank" rel="noopener" hidden>Entrar no Portal</a></main><footer class="anna-institutional-footer">© 2026 AnnA One · Tecnologia e Educação Juntas</footer><script type="module">
+const nonce=new URLSearchParams(location.search).get("nonce"),openerWindow=window.opener,button=document.querySelector("#connect"),status=document.querySelector("#status"),login=document.querySelector("#login");
+const authBase="https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth";
+const logoutMode=new URLSearchParams(location.search).get("mode")==="logout";
+if(logoutMode){document.querySelector("h1").textContent="Encerrar sessão do Portal";button.textContent="Sair do Portal AnnA One";status.textContent="O Classroom já encerrou o acesso local. Confirme a saída da conta central.";}
+else if(!openerWindow||!/^[a-f0-9]{48}$/.test(nonce||"")){button.disabled=true;status.textContent="Conexão inválida. Retorne ao módulo.";}
+button.addEventListener("click",async()=>{
+ button.disabled=true;login.hidden=true;
+ try{
+  const {createAuthClient}=await import("https://esm.sh/@neondatabase/auth@0.5.0-beta?bundle");
+  const auth=createAuthClient(authBase);
+  if(logoutMode){const result=await auth.signOut();if(result?.error)throw Error();location.replace("login-neon.html?signed_out=1");return;}
+  const session=await auth.getSession();
+  if(!session?.data?.user&&!session?.data?.session?.user){status.textContent="Entre pelo Portal e depois confirme a conexão nesta janela.";login.hidden=false;return;}
+  let jwt=session?.data?.session?.access_token;
+  if(typeof jwt!=="string"||jwt.split(".").length!==3){
+   const response=await fetch(authBase+"/token",{credentials:"include",cache:"no-store"});
+   if(!response.ok)throw Error();
+   const data=await response.json();jwt=typeof data==="string"?data:data?.token||data?.data?.token||data?.access_token;
+  }
+  if(typeof jwt!=="string"||jwt.split(".").length!==3)throw Error();
+  openerWindow.postMessage({type:"anna-classroom-session",nonce,token:jwt},"https://anna-classroom.elisonborg.workers.dev");
+  status.textContent="Conexão enviada ao Classroom. Volte à atividade.";button.hidden=true;
+ }catch{status.textContent="Não foi possível conectar a sessão. Entre pelo Portal e tente novamente.";login.hidden=false;}
+ finally{button.disabled=false;}
+});
+</script></body></html>

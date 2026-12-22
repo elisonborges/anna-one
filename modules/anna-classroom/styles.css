@@ -306,3 +306,8 @@
  text-decoration:underline;text-underline-offset:2px;
 }
 #classroom-app .classroom-resource-link:hover{color:#003d80}
+
+.classroom-gate-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px;margin:14px 0}
+.classroom-gate-actions button{font:inherit;font-weight:600;color:#0c2646;background:#fff;border:1px solid #b8cfe3;border-radius:8px;padding:10px;cursor:pointer}
+#classroom-app .classroom-scope{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12px;font-weight:600}
+#classroom-app .classroom-scope select{max-width:min(250px,65vw);min-height:38px;border:1px solid #b8cfe3;border-radius:8px;padding:6px;background:white;color:#0c2646;font:inherit}

@@ -2,6 +2,7 @@ import { neon } from "@neondatabase/serverless";
 import { verifyBearer } from "./auth.js";
 import { commercialSourceRoute } from "./commercial-sources.js";
 import { handleUserModulePermissions } from "./user-module-permissions.js";
+import { resolveFlowContext } from "./flow-context.js";
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
@@ -118,6 +119,12 @@ export default {
         if(rows[0]?.allowed!==true)return json({authorized:false},403,cors);
         return json({authorized:true,organizationId:organizationId.toLowerCase(),userId:identity.userId,permission,scope:"organization"},200,cors);
       }catch{return json({authorized:false},503,cors)}
+    }
+    if(url.pathname==="/v1/flow/context"&&request.method==="GET"){
+      let identity;try{identity=await verifyBearer(request,env)}catch{return json({authenticated:false,error:"Autenticação necessária"},401,cors)}
+      if(!env.DATABASE_URL)return json({error:"Banco indisponível"},503,cors);
+      try{const data=await resolveFlowContext(neon(env.DATABASE_URL),identity.userId);return data?json(data,200,cors):json({authenticated:false,error:"Conta indisponível ou e-mail não verificado"},403,cors)}
+      catch(e){console.error("flow context",e?.code||"db_error");return json({error:"Consulta indisponível"},503,cors)}
     }
     // AnnA Display: entitlement scoped to each institution, never inferred from aggregated modules or Master status.
     if(url.pathname==="/v1/display/context"&&request.method==="GET"){

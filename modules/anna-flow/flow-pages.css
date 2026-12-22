@@ -123,3 +123,13 @@ body.flow-page{margin:0;min-height:100vh;background:#f3f6fb;color:var(--anna-ink
 .flow-page .badge.good{background:#e4f4eb;color:#146043}
 .flow-page td button{font-size:12px;min-height:36px;padding:6px 9px}
 @media(max-width:500px){.flow-page #liveCards,.flow-page #historicalCards,.flow-page #timeCards,.flow-page #extraCards{grid-template-columns:repeat(2,minmax(0,1fr))}.flow-page .metric-card{padding:8px}}
+
+/* Contingência: comprovante legível, sem imprimir a interface administrativa. */
+#paperCode {overflow-wrap:anywhere;font-size:1.25rem}
+@media print {
+ body.flow-page:has(#paper:not([hidden])) header,
+ body.flow-page:has(#paper:not([hidden])) footer,
+ body.flow-page:has(#paper:not([hidden])) main > :not(#paper),
+ #paper #print {display:none!important}
+ body.flow-page:has(#paper:not([hidden])) #paper {display:block!important;border:0;box-shadow:none;width:100%;color:#000;background:#fff}
+}

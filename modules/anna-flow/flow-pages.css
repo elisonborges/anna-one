@@ -1,0 +1,77 @@
+/* AnnA Flow — páginas operacionais complementares, Design System AnnA One v1.0.
+   A camada institucional (marca, navegação e rodapé) é mantida separadamente. */
+:root{font-family:Inter,"Segoe UI",Arial,sans-serif;color:var(--anna-ink);background:#f3f6fb}
+*{box-sizing:border-box}
+body.flow-page{margin:0;min-height:100vh;background:#f3f6fb;color:var(--anna-ink);font:16px/1.5 Inter,"Segoe UI",Arial,sans-serif}
+.flow-page main{width:100%;max-width:920px;margin:0 auto;padding:22px 16px;flex:1;min-width:0}
+.flow-page.flow-public main{max-width:640px}
+.flow-page.flow-report main{max-width:800px}
+.flow-page .flow-heading{margin:0 0 16px}
+.flow-page .flow-kicker{font-size:11px;font-weight:800;color:#1857a5;letter-spacing:1.2px;text-transform:uppercase;margin:0 0 4px}
+.flow-page h1{font-size:clamp(22px,3vw,30px);line-height:1.18;margin:0 0 10px;letter-spacing:-.025em;color:var(--anna-ink)}
+.flow-page h2{font-size:19px;line-height:1.25;margin:0 0 12px}
+.flow-page p{margin:8px 0 12px;overflow-wrap:anywhere}
+.flow-page main section{border:1px solid #dce5ef;border-radius:14px;padding:20px;background:#fff;margin:0 0 14px;box-shadow:0 5px 18px #14335c08;min-width:0}
+.flow-page main a{color:#0759b3;font-weight:650;overflow-wrap:anywhere;text-underline-offset:3px}
+.flow-page label{display:block;font-weight:650;margin:10px 0;min-width:0}
+.flow-page select,.flow-page input:not([type=checkbox]),.flow-page button{font:inherit;min-width:0;border-radius:9px;padding:10px 12px}
+.flow-page main select,.flow-page main input:not([type=checkbox]){display:block;width:100%;max-width:100%;margin-top:6px;background:#fff;border:1px solid #aebfd1;color:var(--anna-ink);min-height:44px}
+.flow-page main input[type=checkbox]{width:19px;height:19px;vertical-align:middle;accent-color:#126bc9;margin:0 6px 0 0}
+.flow-page main button{font-weight:700;cursor:pointer;min-height:44px;background:#fff;color:#0759b3;border:1px solid #a8bdd3;margin:4px 0;max-width:100%;white-space:normal}
+.flow-page main button.primary,.flow-page.flow-public main button:not(.secondary),.flow-page main .action{background:#126bc9;border:1px solid #126bc9;color:#fff}
+.flow-page main button:hover:not(:disabled){filter:brightness(.94)}
+.flow-page main button:disabled{opacity:.5;cursor:not-allowed}
+.flow-page main :focus-visible{outline:3px solid #126bc9;outline-offset:3px}
+.flow-page main small,.flow-page .label{font-size:14px;color:#526981;font-weight:400}
+.flow-page .grid,.flow-page .info{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}
+.flow-page .info div,.flow-page .grid>div{min-width:0;overflow-wrap:anywhere}
+.flow-page .info strong,.flow-page .grid strong{display:block}
+.flow-page .row{border:1px solid #dce5ef;border-radius:10px;padding:12px;margin:8px 0;display:flex;align-items:center;justify-content:space-between;gap:10px;overflow-wrap:anywhere}
+.flow-page .row>div{min-width:0}
+.flow-page .actions,.flow-page .days{display:flex;gap:8px 12px;flex-wrap:wrap}
+.flow-page fieldset{min-width:0;border:1px solid #dce5ef;border-radius:9px;margin:12px 0;padding:10px}
+.flow-page legend{font-weight:700;padding:0 6px}
+.flow-page .qr{text-align:center}
+.flow-page .qr canvas{width:180px;height:auto;max-width:100%;image-rendering:pixelated;background:white;display:block;margin:12px auto}
+.flow-page #qrPanel canvas{width:min(300px,95%)}
+.flow-page .qr .actions{justify-content:center}
+.flow-page .qr-title{font-size:24px;font-weight:800}
+.flow-page .code{font-size:clamp(36px,10vw,68px);font-weight:850;color:#0759b3;line-height:1.2;overflow-wrap:anywhere}
+.flow-page .status{font-size:25px;font-weight:800;color:var(--anna-ink);margin:14px 0}
+.flow-page .status[data-state="chamada"]{color:#08705b}
+.flow-page main ol{list-style:none;margin:0;padding:0}
+.flow-page main li{padding:12px 0;border-bottom:1px solid #dce5ef;break-inside:avoid}
+.flow-page main li:last-child{border-bottom:0}
+.flow-page main li time,.flow-page main li strong{display:block;overflow-wrap:anywhere}
+.flow-page main li time{font-size:13px;color:#526981}
+.flow-page .checkbox{display:flex;align-items:center;gap:8px}
+.flow-page .action{display:block;border-radius:9px;text-decoration:none;text-align:center;padding:12px;margin:12px 0}
+.flow-page.flow-entry main button{width:100%}
+.flow-page.flow-public main button{margin-right:4px}
+.flow-page.flow-entry main button{margin-right:0}
+.flow-page [hidden]{display:none!important}
+@media(max-width:550px){
+ .flow-page main{padding:16px 12px}
+ .flow-page main section{padding:16px}
+ .flow-page .grid{grid-template-columns:1fr}
+ .flow-page .row{align-items:flex-start;flex-direction:column}
+}
+@media(max-width:380px){.flow-page .info{grid-template-columns:1fr}.flow-page main button{margin-right:0}.flow-page .actions{gap:6px}}
+@media print{
+ body.flow-page{background:white!important;color:black!important;display:block!important}
+ .flow-page main{max-width:none;padding:0}
+ .flow-page main section{background:white;color:black;border:0;box-shadow:none;padding:0}
+ .flow-page main .label,.flow-page main small,.flow-page main li time{color:#333}
+ .flow-page .screen,.flow-page .anna-institutional-header .anna-nav,.flow-page .anna-menu{display:none!important}
+ .flow-page.flow-qr-print .anna-institutional-header,.flow-page.flow-qr-print .anna-institutional-footer,.flow-page.flow-qr-print .flow-heading,.flow-page.flow-qr-print main>section:not(#qrPanel){display:none!important}
+ .flow-page.flow-qr-print #qrPanel{padding:10mm}
+ .flow-page.flow-qr-print #qrPanel canvas{width:70mm}
+ .flow-page.flow-report .anna-institutional-header{background:white!important;color:#14335c!important;position:static;box-shadow:none;border-bottom:1px solid #ddd!important}
+ .flow-page.flow-report .anna-brand,.flow-page.flow-report .anna-brand small{color:#14335c!important}
+ .flow-page.flow-report .anna-head-inner{padding:0 0 8px;min-height:0}
+ .flow-page.flow-report .anna-institutional-footer{padding:12px 0!important}
+ .flow-page.flow-report main h1{font-size:20px}
+}
+.flow-page .flow-version{font-size:12px;color:#63758a;text-align:right;margin:14px 0 4px}
+.flow-page .flow-back{display:none}
+@media screen and (max-width:1000px){.flow-page .flow-back{display:inline-flex;align-items:center;min-height:44px;margin:0 0 6px;font-size:14px}}

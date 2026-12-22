@@ -4,9 +4,10 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {neon} from '@neondatabase/serverless';
-import {createRemoteJWKSet} from 'jose';
+import {createRemoteJWKSet,decodeJwt} from 'jose';
 import {readBearer,verifyPortalIdentity,masterStatusError} from './portal-auth.mjs';
 import {handleProduction} from './production.mjs';
+import {PORTAL_ORIGINS,NEXUS_ORIGIN,cookieAssertion,portalCookie,clearCookie,institutionScope,effectiveRole,centralResolver} from './nexus-access.mjs';
 
 const vars=['DATABASE_URL','AUTH_JWKS_URL','AUTH_ISSUER'];
 for(const key of vars) if(!process.env[key]) throw Error('Configuração ausente: '+key);
@@ -45,42 +46,57 @@ function safeNote(x,max=2000){
  if(typeof x!=='string'||x.length>max)bad('Texto inválido ou muito longo.');
  return x.trim();
 }
-async function user(req){
- if(!req.headers.authorization)bad('Faça login no Portal AnnA One.',401);
- const token=readBearer(req.headers.authorization);
+const resolveCentral=centralResolver();
+async function authorizeToken(token){
  const identity=await verifyPortalIdentity(token,jwks,{issuer:process.env.AUTH_ISSUER,audience:process.env.AUTH_AUDIENCE});
- req.identityEmail=identity.email;
- req.identityEmailVerified=identity.emailVerified;
+ const context=await resolveCentral(token,identity.subject);
+ return {identity,context};
+}
+async function user(req,masterRoute=false){
+ let token;
+ if(masterRoute&&req.headers.authorization)token=readBearer(req.headers.authorization);
+ else{
+  const assertion=cookieAssertion(req.headers.cookie);
+  if(!assertion)bad('Faça login no Portal AnnA One.',401);
+  token=readBearer('Bearer '+assertion);
+  if(!['GET','HEAD'].includes(req.method)&&req.headers.origin!==NEXUS_ORIGIN)bad('Origem da sessão não autorizada.',403);
+ }
+ const {identity,context}=await authorizeToken(token);
+ req.identityEmail=identity.email;req.identityEmailVerified=identity.emailVerified;
+ req.portalContext=context;req.portalExpiry=decodeJwt(token).exp;
+ req.headers.authorization='Bearer '+token;
  return identity.subject;
 }
 // Resolve a empresa do administrador pelo Portal (nunca por semelhança de nomes).
 // Quando há vínculos ambíguos, não atribuímos uma empresa automaticamente.
 async function inviterInstitution(req,organizationId,requestedInstitutionId=null){
- try{
-  const response=await fetch('https://anna-one-auditoria.elisonborg.workers.dev/v1/institution/me',{
-   headers:{Authorization:req.headers.authorization},signal:AbortSignal.timeout(3500),cache:'no-store'
-  });
-  if(!response.ok)return null;
-  const data=await response.json();
-  if(data?.authorized!==true||!Array.isArray(data.institutions))return null;
-  const verified=data.institutions.filter(item=>validId(item?.id)&&typeof item?.name==='string'&&item.name.trim());
-  const [org]=await sql`SELECT master_institution_id FROM teamhub.organizations WHERE id=${organizationId}`;
-  const chosen=org?.master_institution_id
-   ?verified.find(item=>item.id===String(org.master_institution_id))
-   :requestedInstitutionId?verified.find(item=>item.id===requestedInstitutionId)
-   :verified.length===1?verified[0]:null;
-  return chosen?{id:chosen.id,name:chosen.name.trim()}:null;
- }catch(e){
-  console.warn('Nexus invitation institution lookup unavailable:',String(e?.name||'unknown'));
-  return null;
- }
+ const [org]=await sql`SELECT master_institution_id FROM teamhub.organizations WHERE id=${organizationId}`;
+ const scope=institutionScope(req.portalContext,org?.master_institution_id);
+ if(!scope||requestedInstitutionId&&requestedInstitutionId!==scope.institution_id)return null;
+ return {id:scope.institution_id,name:scope.name};
 }
-async function membership(subject,org){
- const r=await sql`SELECT m.role FROM teamhub.memberships m
- JOIN teamhub.organizations o ON o.id=m.organization_id
- WHERE m.auth_subject=${subject} AND m.organization_id=${org}
- AND m.active=true AND o.module_enabled=true`;
- if(!r.length)bad('Acesso à organização negado.',403);return r[0].role;
+async function membership(subject,org,context){
+ const [row]=await sql`SELECT o.master_institution_id,o.module_enabled,m.role,m.active FROM teamhub.organizations o
+ LEFT JOIN teamhub.memberships m ON m.organization_id=o.id AND m.auth_subject=${subject}
+ WHERE o.id=${org}`;
+ if(!row||!row.module_enabled||!row.master_institution_id)bad('Organização indisponível.',403);
+ const role=effectiveRole(context,row.master_institution_id,row.role,row.active!==false);
+ if(!role||(!context.master&&!row.role))bad('Acesso à organização negado. Selecione um ambiente autorizado.',403);
+ return role;
+}
+async function workspaceList(subject,context){
+ const rows=await sql`SELECT o.id,o.name,o.display_name,o.logo_url,o.master_institution_id,o.module_enabled,m.role AS local_role,m.active
+ FROM teamhub.organizations o LEFT JOIN teamhub.memberships m ON m.organization_id=o.id AND m.auth_subject=${subject}
+ WHERE o.master_institution_id IS NOT NULL ORDER BY o.name`;
+ return context.institutions.map(scope=>{
+  const o=rows.find(x=>x.master_institution_id===scope.institution_id);
+  const role=effectiveRole(context,scope.institution_id,o?.local_role,o?.active!==false);
+  if(!role||o&&o.module_enabled!==true)return null;
+  // Master provisions a new organization using the existing authorized Master sync.
+  // Other staff already have an individual institutional grant; selecting is explicit.
+  if(!o&&context.master)return null;
+  return {id:o?.id||null,name:scope.name,display_name:o?.display_name||scope.name,logo_url:o?.logo_url||'',master_institution_id:scope.institution_id,role,workspace_ready:!!o};
+ }).filter(Boolean);
 }
 function requireEditor(role){if(!['admin','manager','member'].includes(role))bad('Operação não autorizada.',403);}
 function requireManager(role){if(!['admin','manager'].includes(role))bad('Operação reservada ao gestor.',403);}
@@ -175,9 +191,7 @@ async function masterWorker(req,endpoint){
  return response.json().catch(()=>bad('Resposta inválida do Portal AnnA One.',502));
 }
 async function requireMaster(req){
- const permission=await masterWorker(req,'/v1/admin/authorize');
- if(permission?.authenticated!==true||permission?.admin_authorized!==true)
-  bad('Esta operação exige permissão Master do Portal AnnA One.',403);
+ if(req.portalContext?.master!==true)bad('Esta operação exige permissão Master do Portal AnnA One.',403);
 }
 async function masterInstitution(req,id){
  if(!validId(id))bad('Cliente inválido.');
@@ -187,7 +201,7 @@ async function masterInstitution(req,id){
  const entry=data.modules.find(x=>x.code==='nexus');
  if(!entry)bad('O módulo Nexus ainda não foi cadastrado no catálogo do Master.',409);
  return {institution:data.institution,entry,
-  enabled:data.institution.status==='active'&&entry.status==='available'&&entry.parent_allowed!==false&&entry.enabled===true};
+  enabled:data.institution.status==='active'&&entry.status==='available'&&entry.parent_allowed!==false&&(entry.effective_enabled===true||entry.effective_enabled===undefined&&entry.enabled===true)};
 }
 const NEXUS_INVITE_URL='https://nexus.annaone.com.br/';
 const escapeEmailHtml=value=>String(value??'').replace(/[&<>"']/g,char=>({
@@ -204,7 +218,7 @@ function inviteEmailContent({organizationName,logoUrl,role,inviteUrl}){
  const textBody='Você recebeu um convite para participar de '+(organizationName||'uma organização')+
   ' no AnnA Nexus. Perfil: '+roleLabel+
   '. Para aceitar, acesse: '+inviteUrl+
-  '\n\nEste convite é individual, válido por 7 dias e deve ser usado com o mesmo endereço de e-mail. Se não esperava este convite, ignore esta mensagem.\nAnnA One · Tecnologia e Educação Juntas.';
+  '\n\nEste convite é individual, válido por 7 dias e deve ser usado com a conta e o módulo autorizados no Portal AnnA One, com o mesmo endereço de e-mail. Se não esperava este convite, ignore esta mensagem.\nAnnA One · Tecnologia e Educação Juntas.';
  const html=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
  <meta name="viewport" content="width=device-width,initial-scale=1"></head>
  <body style="margin:0;background:#eff5fb;font-family:Arial,Helvetica,sans-serif;color:#173451">
@@ -227,7 +241,7 @@ function inviteEmailContent({organizationName,logoUrl,role,inviteUrl}){
  <div style="text-align:center;margin:28px 0 24px">
  <a href="${safeUrl}" style="background:#0870ca;color:#fff;text-decoration:none;border-radius:9px;padding:15px 28px;display:inline-block;font-size:15px;font-weight:bold">Aceitar convite</a>
  </div>
- <p style="color:#5d7288;font-size:13px;line-height:1.6">Este convite é individual e válido por <strong>7 dias</strong>. Entre ou crie sua conta AnnA One com o mesmo e-mail destinatário.</p>
+ <p style="color:#5d7288;font-size:13px;line-height:1.6">Este convite é individual e válido por <strong>7 dias</strong>. Cadastre ou entre exclusivamente no Portal AnnA One com o mesmo e-mail e confirme a liberação institucional do módulo.</p>
  <p style="color:#5d7288;font-size:12px;line-height:1.6;overflow-wrap:anywhere">Se o botão não funcionar, copie o endereço abaixo:<br>
  <a href="${safeUrl}" style="color:#0870ca;word-break:break-all">${safeUrl}</a></p>
  </td></tr>
@@ -501,28 +515,51 @@ const route=async(req,res)=>{
  const url=new URL(req.url,'http://localhost'); const p=url.pathname;
  const masterRoute=p.startsWith('/api/master/');
  const origin=req.headers.origin||'';
- const portalOrigin=origin==='https://annaone.com.br'||origin==='https://www.annaone.com.br';
- if(masterRoute&&portalOrigin){
+ const portalOrigin=PORTAL_ORIGINS.has(origin);
+ const bridge=p==='/api/portal-nexus/session';
+ if((masterRoute||bridge)&&portalOrigin){
+  if(bridge)res.setHeader('Access-Control-Allow-Credentials','true');
   res.setHeader('Access-Control-Allow-Origin',origin);
   res.setHeader('Vary','Origin');
   res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');
   res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');
  }
  if(req.method==='OPTIONS'){
-  if(masterRoute&&portalOrigin){
+  if((masterRoute||bridge)&&portalOrigin){
    res.writeHead(204);return res.end();
   }
   res.writeHead(405);return res.end();
  }
  if(masterRoute&&origin&&!portalOrigin&&origin!=='https://nexus.annaone.com.br'&&origin!=='https://anna-nexus-dev.onrender.com')
   bad('Origem administrativa não autorizada.',403);
- if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.1.84',check:'liveness'});
+ if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.1.85',check:'liveness'});
  if(!p.startsWith('/api/')){
   if(req.method!=='GET')return reply(res,405,{error:'Método não permitido'});
   const file=p==='/'?'/index.html':p;
   if(!['/index.html','/app.js','/theme.js','/styles.css','/manifest.webmanifest','/anna-symbol.svg'].includes(file))return reply(res,404,{error:'Não encontrado'});
   const data=await readFile(path.join(dir,'public',file));
   res.writeHead(200,{'Content-Type':file.endsWith('.js')?'text/javascript; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':file.endsWith('.webmanifest')?'application/manifest+json':file.endsWith('.svg')?'image/svg+xml':'text/html; charset=utf-8','X-Content-Type-Options':'nosniff','Cache-Control':'no-store','Content-Security-Policy':"default-src 'self'; script-src 'self' https://esm.sh; connect-src 'self' https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech; style-src 'self'; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"});return res.end(data);
+ }
+ if(bridge&&req.method==='POST'){
+  // First login is only established by the Portal. Same-origin renewal requires
+  // the still-valid previous cookie and a newly signed token for the same account.
+  const renewing=origin===NEXUS_ORIGIN;
+  if(!portalOrigin&&!renewing)bad('Origem da sessão não autorizada.',403);
+  const token=readBearer(req.headers.authorization);
+  const {identity,context}=await authorizeToken(token);
+  if(!context.master&&!context.institutions.length)bad('AnnA Nexus não liberado para esta conta no Portal.',403);
+  if(renewing){
+   const previous=cookieAssertion(req.headers.cookie);
+   if(!previous)bad('Renove a sessão pelo Portal.',401);
+   const old=await verifyPortalIdentity(readBearer('Bearer '+previous),jwks,{issuer:process.env.AUTH_ISSUER,audience:process.env.AUTH_AUDIENCE});
+   if(old.subject!==identity.subject)bad('Conta divergente. Entre novamente pelo Portal.',403);
+  }
+  res.setHeader('Set-Cookie',portalCookie(token));
+  return reply(res,200,{ok:true,redirect:'/',expiresAt:decodeJwt(token).exp});
+ }
+ if(p==='/api/session/logout'&&req.method==='POST'){
+  if(origin!==NEXUS_ORIGIN)bad('Origem da sessão não autorizada.',403);
+  res.setHeader('Set-Cookie',clearCookie());return reply(res,200,{ok:true});
  }
  // Public invitation preview: the random 256-bit token is itself the secret.
  // It is received in a POST body (never query params or server request logs).
@@ -541,7 +578,12 @@ const route=async(req,res)=>{
   return reply(res,200,{email:rows[0].email,role:rows[0].role,project_name:rows[0].project_name||null,
    organization:rows[0].display_name||rows[0].name});
  }
- const subject=await user(req);
+ const subject=await user(req,masterRoute);
+ const context=req.portalContext;
+ if(p==='/api/session'&&req.method==='GET'){
+  if(!context.master&&!context.institutions.length)bad('AnnA Nexus não liberado para esta conta no Portal.',403);
+  return reply(res,200,{subject,email:context.email,name:context.display_name||'',master:context.master,expiresAt:req.portalExpiry});
+ }
  if(p==='/api/master/organizations'&&req.method==='GET'){
   await requireMaster(req);
   const rows=await sql`SELECT o.id,o.name,o.slug,o.master_institution_id,
@@ -626,6 +668,7 @@ const route=async(req,res)=>{
    email_status:sending.email_status,invite_url:inviteUrl});
  }
  if(p==='/api/profile/self'&&req.method==='PUT'){
+  if(!context.master&&!context.institutions.length)bad('AnnA Nexus não liberado no Portal.',403);
   const b=await json(req);
   const name=typeof b.display_name==='string'?b.display_name.trim().replace(/\s+/g,' '):'';
   if(name.length>160)bad('Nome muito longo.');
@@ -654,7 +697,8 @@ const route=async(req,res)=>{
   if(!invitations.length)bad('Convite expirado, cancelado ou já utilizado.',410);
   const invitation=invitations[0];
   if(invitation.email!==req.identityEmail)bad('Este convite foi emitido para outro e-mail. Entre com a conta convidada do Portal AnnA One.',403);
-  const [orgEnabled]=await sql`SELECT module_enabled FROM teamhub.organizations WHERE id=${invitation.organization_id}`;
+  const [orgEnabled]=await sql`SELECT module_enabled,master_institution_id FROM teamhub.organizations WHERE id=${invitation.organization_id}`;
+  if(!institutionScope(context,orgEnabled?.master_institution_id))bad('Solicite a liberação do Nexus desta instituição no Portal antes de aceitar o convite.',403);
   if(!orgEnabled?.module_enabled)bad('Módulo Nexus desabilitado para esta organização.',403);
   const alreadyMember=await sql`SELECT 1 FROM teamhub.memberships WHERE organization_id=${invitation.organization_id} AND auth_subject=${subject}`;
   if(alreadyMember.length)bad('Esta conta já pertence à organização. Peça ao administrador para ajustar o perfil ou reativar o acesso.',409);
@@ -705,55 +749,43 @@ const route=async(req,res)=>{
   return reply(res,200,{accepted:true,organization_id:invitation.organization_id,project_id:invitation.project_id||null});
  }
  if(p==='/api/me'&&req.method==='GET'){
-  const orgs=await sql`SELECT o.id,o.name,o.display_name,o.logo_url,o.master_institution_id,m.role FROM teamhub.memberships m JOIN teamhub.organizations o ON o.id=m.organization_id WHERE m.auth_subject=${subject} AND m.active=true AND o.module_enabled=true ORDER BY o.name`;
-  return reply(res,200,{organizations:orgs});
+  const organizations=await workspaceList(subject,context);
+  return reply(res,200,{organizations,master:context.master});
  }
  if(p==='/api/me/institution'&&req.method==='GET'){
-  // Nome da empresa no Portal AnnA One, separado do tenant interno do Nexus.
-  // Endpoint consultado independentemente para não atrasar a abertura do aplicativo.
-  let institutionNames=[],institutions=[],institutionStatus='unavailable';
-  try{
-   const remote=await fetch('https://anna-one-auditoria.elisonborg.workers.dev/v1/institution/me',{
-    headers:{Authorization:req.headers.authorization},signal:AbortSignal.timeout(3500),cache:'no-store'
-   });
-   if(remote.ok){
-    const identity=await remote.json();
-    const list=Array.isArray(identity?.institutions)?identity.institutions:[];
-    institutions=identity?.authorized===true
-     ?list.filter(item=>validId(item?.id)&&typeof item?.name==='string'&&item.name.trim())
-       .map(item=>({id:item.id,name:item.name.trim()}))
-       .filter((item,index,all)=>all.findIndex(other=>other.id===item.id)===index).slice(0,20)
-     :[];
-    institutionNames=institutions.map(item=>item.name);
-    institutionStatus=institutions.length?'linked':'unlinked';
-   }
-  }catch(error){console.warn('Institution lookup unavailable:',String(error?.name||'unknown'))}
-  // Vínculos recebidos por convite e aceitos no Nexus são mantidos
-  // separadamente das matrículas institucionais do Portal central.
-  const invitationLinks=await sql`SELECT DISTINCT l.institution_id AS id,l.institution_name AS name,
-    l.invited_by_subject,COALESCE(NULLIF(TRIM(pr.display_name),''),NULLIF(TRIM(pr.email),''),'Administrador responsável') AS invited_by
-    FROM teamhub.employee_institution_links l
-    JOIN teamhub.memberships m ON m.organization_id=l.organization_id
-      AND m.auth_subject=l.auth_subject AND m.active=true
-    JOIN teamhub.organizations o ON o.id=l.organization_id AND o.module_enabled=true
-    LEFT JOIN teamhub.member_profiles pr ON pr.auth_subject=l.invited_by_subject
-    WHERE l.auth_subject=${subject} AND l.active=true
-    ORDER BY name LIMIT 20`;
-  for(const link of invitationLinks){
-   const existing=institutions.find(item=>item.id===link.id);
-   if(existing){
-    existing.invited_by=link.invited_by;
-    existing.nexus_invitation=true;
-   }else institutions.push({id:link.id,name:link.name,source:'nexus_invitation',
-    invited_by:link.invited_by,nexus_invitation:true});
+  return reply(res,200,{institutions:context.institutions.map(x=>({id:x.institution_id,name:x.name,role:x.role})),institutionNames:context.institutions.map(x=>x.name),institutionStatus:context.institutions.length?'linked':'unlinked'});
+ }
+ if(p==='/api/workspace/select'&&req.method==='POST'){
+  const b=await json(req),scope=institutionScope(context,b.institution_id);
+  if(!scope)bad('Instituição não liberada para esta conta.',403);
+  let [o]=await sql`SELECT id,name,display_name,logo_url,master_institution_id,module_enabled FROM teamhub.organizations WHERE master_institution_id=${scope.institution_id}::uuid`;
+  if(!o){
+   if(context.master)bad('Sincronize esta instituição no Master antes de iniciar o workspace.',409);
+   // Portal already authorized this institution/module. The workspace starts empty.
+   // Never reuse an unlinked organization by name; stable central UUID is the key.
+   const collision=await sql`SELECT 1 FROM teamhub.organizations WHERE master_institution_id IS NULL AND lower(trim(name))=lower(trim(${scope.name}))`;
+   if(collision.length)bad('Existe organização legada. Peça ao Master para conciliar o vínculo.',409);
+   await sql`WITH created AS (INSERT INTO teamhub.organizations(name,slug,master_institution_id,module_enabled)
+    VALUES(${scope.name},${'master-'+scope.institution_id},${scope.institution_id}::uuid,true)
+    ON CONFLICT DO NOTHING RETURNING id)
+    INSERT INTO teamhub.activities(organization_id,actor_subject,action) SELECT id,${subject},'portal.workspace.created' FROM created`;
+   [o]=await sql`SELECT id,name,display_name,logo_url,master_institution_id,module_enabled FROM teamhub.organizations WHERE master_institution_id=${scope.institution_id}::uuid`;
   }
-  institutionNames=institutions.map(item=>item.name);
-  if(institutions.length)institutionStatus='linked';
-  return reply(res,200,{institutions,institution_names:institutionNames,institution_status:institutionStatus});
+  if(!o?.module_enabled)bad('Ambiente Nexus indisponível.',403);
+  const [local]=await sql`SELECT role,active FROM teamhub.memberships WHERE organization_id=${o.id} AND auth_subject=${subject}`;
+  const role=effectiveRole(context,scope.institution_id,local?.role,local?.active!==false);
+  if(!role)bad('Vínculo operacional suspenso.',403);
+  if(!context.master&&!local){
+   await sql`WITH created AS (INSERT INTO teamhub.memberships(organization_id,auth_subject,role,active)
+     VALUES(${o.id},${subject},${role},true) ON CONFLICT DO NOTHING RETURNING organization_id)
+     INSERT INTO teamhub.activities(organization_id,actor_subject,action) SELECT organization_id,${subject},'portal.membership.projected' FROM created`;
+  }
+  const finalRole=await membership(subject,o.id,context);
+  return reply(res,200,{organization:{...o,role:finalRole,workspace_ready:true}});
  }
  const org=url.searchParams.get('org')||req.headers['x-organization-id'];
  if(!validId(org))bad('Selecione uma organização válida.');
- const role=await membership(subject,org);
+ const role=await membership(subject,org,context);
  const unrestricted=role==='admin';
  const canManageProject=async id=>{
   if(role==='admin')return true;

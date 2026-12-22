@@ -1,6 +1,7 @@
 (()=>{'use strict';
 const $=id=>document.getElementById(id);
 let token='',deviceMode=false,deviceCredential='',deviceCatalog=null;
+let receptionPolicy=null,policyEpoch=0;
 let coverage={enabled:false,allowPrivate:true,providers:[]},paymentType='';
 const note=(id,text)=>$(id).textContent=text;
 function linked(){try{const x=JSON.parse(localStorage.getItem('annaFlowDevice')||'null');return x?.status==='active'&&typeof x.credential==='string'?x:null}catch{return null}}
@@ -83,6 +84,17 @@ async function loadCoverage(){
 function fill(id,items){
  const sel=$(id);sel.replaceChildren(...items.map(item=>{const option=document.createElement('option');option.value=String(item.id);option.textContent=item.name;return option}));
 }
+function clearPerson(){for(const id of ['personName','socialName','documentKind','documentNumber','triage'])$(id).value=''}
+async function loadReception(){
+ const epoch=++policyEpoch;clearPerson();receptionPolicy=null;$('receptionFields').hidden=true;
+ if(deviceMode||!token||!$('service').value)return;
+ $('issue').disabled=true;
+ try{const data=await api('/api/reception?unit='+encodeURIComponent($('unit').value)+'&service='+encodeURIComponent($('service').value));if(epoch!==policyEpoch)return;
+ const p=receptionPolicy=data.policy;$('receptionFields').hidden=p.name_mode==='off'&&!p.triage_enabled;$('nameField').hidden=$('socialField').hidden=p.name_mode==='off';
+ $('personName').required=p.name_mode==='required';$('documentFields').hidden=p.document_mode==='off';$('documentNumber').required=p.document_mode==='required';$('documentKind').required=p.document_mode==='required';$('triageField').hidden=!p.triage_enabled;
+ }finally{if(epoch===policyEpoch)$('issue').disabled=false}
+}
+function personData(){if(!receptionPolicy||$('receptionFields').hidden)return null;return {name:$('personName').value,socialName:$('socialName').value,documentKind:$('documentKind').value,document:$('documentNumber').value,triage:$('triage').value}}
 async function catalogForDevice(){await catalog()}
 async function catalog(){
  const unit=$('unit').value;
@@ -90,14 +102,14 @@ async function catalog(){
  if(deviceMode&&deviceCatalog){
   const c=deviceCatalog;fill('service',String(c.unitId)===String(unit)?c.services:c.sharedServices.filter(s=>String(s.unit_id)===String(unit)));
  }else{const data=await api('/api/catalog?unit='+encodeURIComponent(unit));fill('service',data.services);}
- await loadCoverage();
+ await loadCoverage();await loadReception();
 }
 function authorized(){
  $('auth').hidden=true;$('emit').hidden=false;
 }
 async function resume(){
  const device=linked();
- if(device){
+ if(device&&!(device.kind==='recepcao'&&storedProduction())){
   try{
    deviceCredential=device.credential;deviceMode=true;
    const catalog=await api('/api/device/catalog');
@@ -116,7 +128,7 @@ async function resume(){
  try{
   token=saved.token;
   const me=await api('/api/me');
-  if(me.role!=='atendente'||Number(me.clientId)!==Number(saved.clientId))throw Error('Sessão operacional sem permissão');
+  if(!['admin','atendente'].includes(me.role)||Number(me.clientId)!==Number(saved.clientId))throw Error('Sessão operacional sem permissão');
   if(!me.units?.length)throw Error('Funcionário sem unidade autorizada');
   fill('unit',me.units);$('unit').disabled=false;await catalog();authorized();
   note('message','Sessão da Produção reconhecida. Escolha o serviço para emitir a senha.');
@@ -125,6 +137,7 @@ async function resume(){
   note('authStatus','Sessão da Produção expirada ou inválida. Faça login novamente.');
  }
 }
+$('service').onchange=()=>{clearReceipt();loadReception().catch(e=>note('message',e.message))};
 $('unit').onchange=()=>{clearReceipt();$('ticket').textContent='';catalog().catch(e=>note('message',e.message))};
 $('issue').onclick=async()=>{
  try{
@@ -132,7 +145,12 @@ $('issue').onclick=async()=>{
   if(coverage.enabled&&(!paymentType||(paymentType==='convenio'&&!$('providerSelect').value)))throw Error('Selecione uma modalidade e um convênio válido.');
   if(!unit||!serviceId)throw Error('Selecione a unidade e o serviço');
   $('issue').disabled=true;
-  const d=await api('/api/tenant?unit='+encodeURIComponent(unit),'POST',{type:'issue',serviceId:Number(serviceId),priority:$('priority').value,...(coverage.enabled?{paymentType,providerName:paymentType==='convenio'?$('providerSelect').value:null}:{})});
+  const person=personData();
+  if(!deviceMode&&!receptionPolicy)throw Error('Política de recepção não carregada. Selecione novamente o serviço.');
+  const payload={type:'issue',serviceId:Number(serviceId),priority:$('priority').value,...(coverage.enabled?{paymentType,providerName:paymentType==='convenio'?$('providerSelect').value:null}:{}),...(person?{reception:person}:{})};
+  const path='/api/tenant?unit='+encodeURIComponent(unit);let d;
+  try{d=await api(path,'POST',payload)}catch(e){if(!person||!e.message.startsWith('POSSIVEL_DUPLICIDADE:')||!confirm('Já existe atendimento aberto semelhante. Confirma uma nova senha após verificar com o cidadão?'))throw e;d=await api(path,'POST',{...payload,reception:{...person,confirmDuplicate:true}})}
+  clearPerson();
   note('ticket',d.result.code);showReceipt(d,serviceId,$('priority').value);$('receipt').dataset.sample='false';$('receiptSample').hidden=true;note('message','Senha emitida com sucesso. Utilize Imprimir senha se desejar um comprovante.');
  }catch(e){note('message',e.message)}finally{$('issue').disabled=false}
 };
@@ -146,7 +164,7 @@ $('printTicket').onclick=()=>{if(!$('receipt').hidden)window.print()};
 $('logout').onclick=async()=>{
  if(deviceMode){location.assign('/device.html');return}
  try{await api('/api/logout','POST',{})}catch{}
- token='';sessionStorage.removeItem('flowProductionSession');
+ clearPerson();token='';sessionStorage.removeItem('flowProductionSession');
  $('ticket').textContent='';clearReceipt();$('emit').hidden=true;$('auth').hidden=false;
  note('authStatus','Sessão encerrada. Entre novamente na Produção.');
 };

@@ -26,6 +26,6 @@ test('changing unit hides older printed receipt',()=>{
  assert.ok(script.includes("$('unit').onchange=()=>{clearReceipt()"));
 });
 test('ticket identifies system version and printed widths',()=>{
- assert.match(html,/Sistema: AnnA Flow · Versão 1\.5\.21/);
+ assert.match(html,/Sistema: AnnA Flow · Versão 1\.5\.22/);
  for(const size of ['58','80','a4'])assert.ok(html.includes('value="'+size+'"'));
 });

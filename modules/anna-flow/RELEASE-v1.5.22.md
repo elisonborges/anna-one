@@ -1,0 +1,16 @@
+# AnnA Flow v1.5.22 — Senha digital individual e acompanhamento
+
+## Entrega
+- A administração institucional controla a senha digital por unidade: desativada por padrão, QR na impressão opcional, validade configurável entre 30 e 2.880 minutos. Nenhuma unidade existente é habilitada automaticamente.
+- Na emissão normal/autenticada ou por equipamento vinculado, o servidor cria o token de 256 bits e seu hash SHA-256 na mesma transação da senha e do evento da jornada, somente quando habilitado. O token não é incluído em estado da fila, painéis, auditoria, URL de API ou logs. O comprovante impresso continua funcionando sem smartphone.
+- A tela de emissão mostra QR, link e validade, com opção de ocultar comprovante; o totem oculta após dois minutos. Impressão 58 mm, 80 mm e A4 preservada. Prévia de impressão com QR de amostra que não contém senha válida. QR é gerado localmente, sem API externa (qrcode-generator, MIT, versão fixada).
+- Página móvel /digital-ticket.html recebe o token no fragmento do endereço, não em query string. A consulta usa POST, mas é estritamente de leitura: estado da senha, instituição/unidade, serviço, destino, horário e linha do tempo persistente, com atualização a cada 15 segundos. A senha permanece a mesma durante encaminhamentos e devoluções; eventos duplicados de transferência interunidades são filtrados. Não apresenta documento, identidade, convênio, motivo interno, dados de outros cidadãos, estimativa de espera ou detalhes clínicos.
+- Acesso público com hash, expiração e revogação, limite de consultas, sem cache, sem dependência de terceiros. O administrador da unidade de origem pode buscar pelo código, revogar ou renovar um link ativo; renovar invalida o anterior e não cria outra senha. Essas ações são auditadas sem o token bruto. Desativar a função impede novas emissões digitais, não revoga automaticamente acessos anteriores.
+- O QR individual **não é QR de entrada** e não permite ingressar na fila, alterar prioridade, devolver, cancelar ou emitir outra senha. Entrada por QR pertence à v1.5.23.
+
+## Testes e publicação
+- `npm ci`, `npm test`: 58 casos, incluindo regressão, impressão, isolamento, expiração/revogação, segurança da consulta, emissão atômica, renovação e leitor independente jsQR em quatro resoluções (128, 192, 288 e 432 px).
+- Executar `migration-v1.5.22.sql` e `tests/digital-ticket-db.sql` na branch Neon isolada (dados fictícios revertidos): unicidade, origem, transferência entre órgãos, último guichê, validade, revogação e troca de token.
+- Aplicar migração aditiva no banco de homologação existente antes do deploy. Após publicação, validar /health, páginas/scripts e respostas sem credencial/sem token. O recurso permanece desativado.
+- Para homologação física: habilitar numa unidade fictícia, emitir senha, escanear QR no celular, testar encaminhamento interinstitucional, finalização, revogação, renovação, impressão 58/80/A4 e leitura real. Os testes digitais não comprovam qualidade física de impressoras nem leitura em todos os dispositivos. Validar carga de consulta, acessibilidade, política de retenção e demais pendências da v1.5.21-r1 antes de uso externo.
+- Estimativa/posição na fila, notificações, compartilhamento separado e expurgo automático não incluídos. Nenhum histórico ou registro anterior removido.

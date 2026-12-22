@@ -28,7 +28,7 @@ jobs:
       - name: Obter código corrigido do Worker
         uses: actions/checkout@v4
         with:
-          ref: 83d9825fb47f66644b7ebfa11c8789330acf55d8
+          ref: 5ad50c423b356b73c897d782a706186203cab7c3
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
@@ -85,7 +85,7 @@ jobs:
           done
           status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$BASE/v1/admin/organization-invitations")
           test "$status" = 401 || { echo "Convites: HTTP $status (esperado 401)"; exit 1; }
-          for route in access study-guides/assignment-import study-guides/pending-tasks study-guides/institutional-report study-guides/print-jobs study-guides/class-diary study-guides/class-diary/calendar study-guides/class-diary/replicate study-guides/class-diary/closure study-guides/class-diary/curriculum study-guides/class-diary/interoperability; do
+          for route in access people study-guides/my-assignments study-guides/assignment-import study-guides/pending-tasks study-guides/institutional-report study-guides/print-jobs study-guides/class-diary study-guides/class-diary/calendar study-guides/class-diary/replicate study-guides/class-diary/closure study-guides/class-diary/curriculum study-guides/class-diary/interoperability; do
             status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -H 'Origin: https://agenda.annaone.com.br' "$BASE/v1/agenda/$route")
             test "$status" = 401 || { echo "Rota $route: HTTP $status (esperado 401)"; exit 1; }
           done

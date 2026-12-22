@@ -40,3 +40,15 @@ test("diagnóstico sanitizado: credencial inválida não dispara e erros não ex
   body=await r.json();assert.equal(body.provider_status,401);assert.match(body.error,/HTTP 401/);
  }finally{globalThis.fetch=f}
 });
+
+test("piloto Master de IA pode validar credencial com revisão real desativada",async()=>{
+ const disabled={...env,AGENDA_AI_ENABLED:"false"};assert.equal(operationStatus(disabled).ai.configured,true);assert.equal(operationStatus(disabled).ai.enabled,false);
+ const f=globalThis.fetch;let calls=0;
+ globalThis.fetch=async(u,o)=>{calls++;const body=JSON.parse(o.body);assert.deepEqual(JSON.parse(body.messages[1].content),{texto:"Os aluno realizam a atividade da página 12."});return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({texto:"Os alunos realizam a atividade da página 12."})}}]})}};
+ try{
+  assert.equal((await handleAgendaOperations(request("POST",{action:"ai-test",confirm:true}),sql,{...who,master:false,admin:true},{},disabled)).status,403);
+  const r=await handleAgendaOperations(request("POST",{action:"ai-test",confirm:true}),sql,who,{},disabled);
+  assert.equal(r.status,200);assert.equal((await r.json()).requires_human_review,true);assert.equal(calls,1);
+  assert.equal(operationStatus(disabled).ai.enabled,false);
+ }finally{globalThis.fetch=f}
+});

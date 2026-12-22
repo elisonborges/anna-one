@@ -1,7 +1,8 @@
 import {editorialAIProvider,suggestEditorialText} from "./agenda-editorial-ai.js";
 const send=(data,status=200,cors={})=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...cors}});
 export function operationStatus(env){
- return {ai:{enabled:env.AGENDA_AI_ENABLED==="true",configured:!!editorialAIProvider(env),provider:editorialAIProvider(env)?env.AGENDA_AI_PROVIDER||"openai":null},email:{notifications_enabled:env.AGENDA_NOTIFICATION_EMAIL_ENABLED==="true",distribution_enabled:env.AGENDA_DISTRIBUTION_ENABLED==="true",configured:!!(env.RESEND_API_KEY&&env.RESEND_FROM_EMAIL)}};
+ const aiConfigured=!!editorialAIProvider({...env,AGENDA_AI_ENABLED:"true"});
+ return {ai:{enabled:env.AGENDA_AI_ENABLED==="true",configured:aiConfigured,provider:aiConfigured?env.AGENDA_AI_PROVIDER||"openai":null},email:{notifications_enabled:env.AGENDA_NOTIFICATION_EMAIL_ENABLED==="true",distribution_enabled:env.AGENDA_DISTRIBUTION_ENABLED==="true",configured:!!(env.RESEND_API_KEY&&env.RESEND_FROM_EMAIL)}};
 }
 export async function handleAgendaOperations(request,sql,{institution,user,master,admin},cors,env){
  if(!master&&!admin)return send({error:"Diagnóstico restrito ao Master ou administrador institucional"},403,cors);
@@ -13,8 +14,9 @@ export async function handleAgendaOperations(request,sql,{institution,user,maste
  if(!b||b.confirm!==true||!["ai-test","resend-test"].includes(b.action)||Object.keys(b).some(k=>!["action","confirm"].includes(k)))return send({error:"Confirme o teste sintético; destinatários arbitrários não são permitidos"},400,cors);
  if(!(await sql`SELECT EXISTS(SELECT 1 FROM public.platform_admins WHERE user_id=${user}::uuid) AS ok`)[0]?.ok)return send({error:"Master não autorizado"},403,cors);
  if(b.action==="ai-test"){
-  if(!state.ai.configured)return send({error:"IA não configurada ou desativada; nenhum texto enviado"},503,cors);
-  const r=await suggestEditorialText(env,{texto:"Os aluno realizam a atividade da página 12."},{texto:20000});
+  if(!state.ai.configured)return send({error:"IA não configurada; nenhum texto enviado"},503,cors);
+  // Master-only synthetic pilot, independently of production activation.
+  const r=await suggestEditorialText({...env,AGENDA_AI_ENABLED:"true"},{texto:"Os aluno realizam a atividade da página 12."},{texto:20000});
   return send(r.status===200?{ok:true,provider:state.ai.provider,synthetic:true,suggestion:r.suggestion.texto,requires_human_review:true}:{error:r.error},r.status,cors);
  }
  // Isolated diagnostic does not enable scheduled jobs. Only the Master authenticated account, never an arbitrary recipient.

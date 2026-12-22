@@ -32,6 +32,7 @@ jobs:
           PGUSER: classroom_test
           PGPASSWORD: classroom_test
           PGDATABASE: classroom_test
+          CLASSROOM_TEST_DATABASE_URL: postgresql://classroom_test:classroom_test@127.0.0.1:5432/classroom_test
         run: |
           npm run check
           npm test
@@ -39,10 +40,12 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f database/003_central_access.sql
           psql -X -v ON_ERROR_STOP=1 -f database/003_central_access.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/central-assertions.sql
+          (cd api && npm install --no-save --no-package-lock && node --test teacher-scope.test.mjs)
           npm install --no-save --no-package-lock playwright
           npx playwright install --with-deps chromium
           python3 -m http.server 8080 --bind 127.0.0.1 >/tmp/classroom-http.log 2>&1 &
           node tests/central-access-ui.mjs
+          node tests/teacher-scope-ui.mjs
   publish:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: validate
@@ -65,4 +68,4 @@ jobs:
           npx --yes wrangler@4 deploy
       - name: Conferir versão publicada
         run: |
-          curl --fail --retry 4 --silent --show-error 'https://anna-classroom.elisonborg.workers.dev/' | grep -F 'classroom-v030-20261222'
+          curl --fail --retry 4 --silent --show-error 'https://anna-classroom.elisonborg.workers.dev/' | grep -F 'classroom-v031-20261222'

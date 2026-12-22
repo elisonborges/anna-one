@@ -1,17 +1,8 @@
 import http from 'node:http';
+import {pathToFileURL} from 'node:url';
 import { Pool } from 'pg';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
-const REQUIRED=['DATABASE_URL','NEON_AUTH_JWKS_URL','FRONTEND_ORIGIN'];
-for(const name of REQUIRED)if(!process.env[name])throw new Error('Configuração ausente: '+name);
-const allowedOrigins=new Set([new URL(process.env.FRONTEND_ORIGIN).origin,'https://anna-classroom.elisonborg.workers.dev','https://annaone.com.br']);
-const port=Number(process.env.PORT||3000);
-const pool=new Pool({connectionString:process.env.DATABASE_URL,max:4,connectionTimeoutMillis:5000,ssl:{rejectUnauthorized:true}});
-const jwksUrl=new URL(process.env.NEON_AUTH_JWKS_URL);
-const jwks=createRemoteJWKSet(jwksUrl);
-// Neon Managed Auth assina os JWTs com issuer igual à origem do endpoint.
-// O audience não é garantido nesse fluxo; assinatura e issuer são obrigatórios.
-const authIssuer=jwksUrl.origin;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const send=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));};
 const validName=(x,max)=>typeof x==='string'&&x.trim().length>=1&&x.trim().length<=max;
@@ -44,7 +35,7 @@ async function body(req){
  for await(const chunk of req){bytes+=chunk.length;if(bytes>32768)throw Object.assign(new Error('Corpo grande demais'),{status:413});chunks.push(chunk);}
  try{return JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw Object.assign(new Error('JSON inválido'),{status:400})}
 }
-async function authenticate(req){
+async function authenticate(req,jwks,authIssuer){
  const header=req.headers.authorization||'';
  const match=/^Bearer ([A-Za-z0-9._~-]+)$/.exec(header);
  if(!match)throw Object.assign(new Error('Token obrigatório'),{status:401});
@@ -59,7 +50,8 @@ async function permission(db,userId,institutionId,pathname,method){
  (pathname==='/v1/lessons'&&['GET','POST'].includes(method))||
  (pathname==='/v1/assignments'&&['GET','POST'].includes(method))||
  (pathname==='/v1/eduplay/share'&&method==='POST')||
- (pathname==='/v1/resources/share'&&method==='POST');
+ (pathname==='/v1/resources/share'&&method==='POST')||
+ (pathname==='/v1/teaching-assignments'&&method==='GET');
  const q=await db.query(
   'SELECT anna_classroom.can_manage_institution($1::uuid,$2::uuid) AS admin, anna_classroom.can_author_eduplay($1::uuid,$2::uuid) AS author',
   [userId,institutionId]
@@ -67,8 +59,10 @@ async function permission(db,userId,institutionId,pathname,method){
  const access=q.rows[0];
  if(access?.admin!==true&&!(teacherRoute&&access?.author===true))
   throw Object.assign(new Error('Acesso institucional ou módulo não autorizado'),{status:403});
+ return access;
 }
-async function handler(req,res){
+export function createHandler({pool,jwks,authIssuer,allowedOrigins}){
+return async function handler(req,res){
  res.setHeader('Vary','Origin');
  const requestedOrigin=req.headers.origin;
  if(requestedOrigin&&!allowedOrigins.has(requestedOrigin))return send(res,403,{error:'Origem não autorizada'});
@@ -80,12 +74,12 @@ async function handler(req,res){
  res.setHeader('X-Frame-Options','DENY');
  if(req.method==='OPTIONS')return requestedOrigin&&allowedOrigins.has(requestedOrigin)?send(res,204,{}):send(res,403,{error:'Origem não autorizada'});
  const pathname=new URL(req.url||'/', 'http://localhost').pathname;
- if(pathname==='/health'&&req.method==='GET')return send(res,200,{status:'ok',service:'anna-classroom-api',version:'0.3.0'});
+ if(pathname==='/health'&&req.method==='GET')return send(res,200,{status:'ok',service:'anna-classroom-api',version:'0.3.1'});
  if(!['GET','POST'].includes(req.method))return send(res,405,{error:'Método não permitido'});
- if(!['/v1/classes','/v1/students','/v1/enrollments','/v1/lessons','/v1/assignments','/v1/submissions','/v1/overview','/v1/access','/v1/eduplay/share','/v1/resources/share'].includes(pathname))return send(res,404,{error:'Rota inexistente'});
+ if(!['/v1/classes','/v1/students','/v1/enrollments','/v1/lessons','/v1/assignments','/v1/submissions','/v1/overview','/v1/access','/v1/eduplay/share','/v1/resources/share','/v1/teaching-assignments','/v1/teaching-assignments/status','/v1/teaching-assignments/history','/v1/teacher-directory'].includes(pathname))return send(res,404,{error:'Rota inexistente'});
  try{
   let userId;
-  try { userId=await authenticate(req); }
+  try { userId=await authenticate(req,jwks,authIssuer); }
   catch { return send(res,401,{error:'Sessão inválida ou expirada'}); }
   if(pathname==='/v1/access'){
    if(req.method!=='GET')return send(res,405,{error:'Método não permitido'});
@@ -100,16 +94,41 @@ async function handler(req,res){
   if(typeof institutionId!=='string'||!UUID.test(institutionId))return send(res,400,{error:'Instituição inválida'});
   const client=await pool.connect();
   try{
-   await permission(client,userId,institutionId,pathname,req.method);
+   const access=await permission(client,userId,institutionId,pathname,req.method);
    if(req.method==='GET'&&pathname==='/v1/overview'){
     const stats=await client.query('SELECT (SELECT count(*) FROM anna_classroom.classes WHERE institution_id=$1) AS classes,(SELECT count(*) FROM anna_classroom.students WHERE institution_id=$1) AS students,(SELECT count(*) FROM anna_classroom.enrollments WHERE institution_id=$1) AS enrollments,(SELECT count(*) FROM anna_classroom.lessons WHERE institution_id=$1) AS lessons,(SELECT count(*) FROM anna_classroom.assignments WHERE institution_id=$1) AS assignments,(SELECT count(*) FROM anna_classroom.submissions WHERE institution_id=$1) AS submissions',[institutionId]);
     return send(res,200,{stats:stats.rows[0]});
    }
    if(pathname==='/v1/overview')return send(res,405,{error:'Método não permitido'});
    if(req.method==='GET'&&pathname==='/v1/classes'){
-    const rows=await client.query('SELECT id,name,school_year,created_at FROM anna_classroom.classes WHERE institution_id=$1 ORDER BY created_at DESC LIMIT 100',[institutionId]);
+    const rows=await client.query(`SELECT c.id,c.name,c.school_year,c.created_at FROM anna_classroom.classes c
+      WHERE c.institution_id=$1 AND (anna_classroom.can_manage_institution($2,$1) OR EXISTS(
+       SELECT 1 FROM anna_classroom.teacher_assignments ta WHERE ta.institution_id=c.institution_id AND ta.class_id=c.id AND ta.teacher_id=$2 AND ta.active AND anna_classroom.can_author_eduplay($2,$1)))
+      ORDER BY c.created_at DESC LIMIT 100`,[institutionId,userId]);
     return send(res,200,{items:rows.rows});
    }
+   if(req.method==='GET'&&pathname==='/v1/teacher-directory'){
+    const result=await client.query('SELECT id,display_name,email FROM anna_classroom.teacher_directory($1,$2)',[userId,institutionId]);
+    return send(res,200,{items:result.rows});
+   }
+   if(req.method==='GET'&&pathname==='/v1/teaching-assignments'){
+    const result=await client.query(`SELECT ta.id,ta.class_id,ta.teacher_id,ta.subject,ta.active,ta.created_at,ta.changed_at,c.name AS class_name,c.school_year,
+      d.display_name AS teacher_name
+      FROM anna_classroom.teacher_assignments ta JOIN anna_classroom.classes c ON c.id=ta.class_id AND c.institution_id=ta.institution_id
+      LEFT JOIN anna_classroom.teacher_directory($2,$1) d ON d.id=ta.teacher_id
+      WHERE ta.institution_id=$1 AND (anna_classroom.can_manage_institution($2,$1) OR (ta.teacher_id=$2 AND ta.active AND anna_classroom.can_author_eduplay($2,$1)))
+      ORDER BY ta.active DESC,c.school_year DESC,c.name,ta.subject,ta.id LIMIT 500`,[institutionId,userId]);
+    return send(res,200,{items:result.rows});
+   }
+   if(req.method==='GET'&&pathname==='/v1/teaching-assignments/history'){
+    const result=await client.query(`SELECT h.assignment_id,h.action,h.occurred_at,h.actor_id,ta.subject,c.name AS class_name,c.school_year
+      FROM anna_classroom.teacher_assignment_history h JOIN anna_classroom.teacher_assignments ta ON ta.id=h.assignment_id AND ta.institution_id=h.institution_id
+      JOIN anna_classroom.classes c ON c.id=ta.class_id AND c.institution_id=ta.institution_id
+      WHERE h.institution_id=$1 AND anna_classroom.can_manage_institution($2,$1) ORDER BY h.occurred_at DESC,h.id DESC LIMIT 100`,[institutionId,userId]);
+    return send(res,200,{items:result.rows});
+   }
+   if(pathname==='/v1/teacher-directory'||pathname==='/v1/teaching-assignments/history')return send(res,405,{error:'Método não permitido'});
+   if(pathname==='/v1/teaching-assignments/status'&&req.method!=='POST')return send(res,405,{error:'Método não permitido'});
    if(req.method==='GET'&&pathname==='/v1/students'){
     const rows=await client.query('SELECT id,display_name,created_at FROM anna_classroom.students WHERE institution_id=$1 ORDER BY display_name LIMIT 100',[institutionId]);
     return send(res,200,{items:rows.rows});
@@ -119,11 +138,11 @@ async function handler(req,res){
     return send(res,200,{items:rows.rows});
    }
    if(req.method==='GET'&&pathname==='/v1/lessons'){
-    const rows=await client.query('SELECT l.id,l.class_id,l.title,l.description,l.created_at,c.name AS class_name FROM anna_classroom.lessons l JOIN anna_classroom.classes c ON c.id=l.class_id AND c.institution_id=l.institution_id WHERE l.institution_id=$1 ORDER BY l.created_at DESC LIMIT 100',[institutionId]);
+    const rows=await client.query('SELECT l.id,l.class_id,l.teaching_assignment_id,l.title,l.description,l.created_at,c.name AS class_name,ta.subject FROM anna_classroom.lessons l JOIN anna_classroom.classes c ON c.id=l.class_id AND c.institution_id=l.institution_id LEFT JOIN anna_classroom.teacher_assignments ta ON ta.id=l.teaching_assignment_id AND ta.institution_id=l.institution_id WHERE l.institution_id=$1 AND anna_classroom.can_access_lesson($2,$1,l.id) ORDER BY l.created_at DESC LIMIT 100',[institutionId,userId]);
     return send(res,200,{items:rows.rows});
    }
    if(req.method==='GET'&&pathname==='/v1/assignments'){
-    const rows=await client.query('SELECT a.id,a.lesson_id,a.title,a.instructions,a.due_at,a.created_at,(a.eduplay_quiz IS NOT NULL) AS from_eduplay,a.resource_source,a.resource_url,l.title AS lesson_title FROM anna_classroom.assignments a JOIN anna_classroom.lessons l ON l.id=a.lesson_id AND l.institution_id=a.institution_id WHERE a.institution_id=$1 ORDER BY a.created_at DESC LIMIT 100',[institutionId]);
+    const rows=await client.query('SELECT a.id,a.lesson_id,a.title,a.instructions,a.due_at,a.created_at,(a.eduplay_quiz IS NOT NULL) AS from_eduplay,a.resource_source,a.resource_url,l.title AS lesson_title FROM anna_classroom.assignments a JOIN anna_classroom.lessons l ON l.id=a.lesson_id AND l.institution_id=a.institution_id WHERE a.institution_id=$1 AND anna_classroom.can_access_lesson($2,$1,l.id) ORDER BY a.created_at DESC LIMIT 100',[institutionId,userId]);
     return send(res,200,{items:rows.rows});
    }
    if(req.method==='GET'&&pathname==='/v1/submissions'){
@@ -134,6 +153,18 @@ async function handler(req,res){
    if(req.headers['content-type']?.split(';')[0]?.trim()!=='application/json')return send(res,415,{error:'Esperado application/json'});
    const data=await body(req);
    if(!data||typeof data!=='object'||Array.isArray(data))return send(res,400,{error:'Objeto JSON necessário'});
+   if(pathname==='/v1/teaching-assignments'){
+    if(!UUID.test(String(data.class_id||''))||!UUID.test(String(data.teacher_id||''))||!validName(data.subject,100))return send(res,400,{error:'Turma, professor e disciplina obrigatórios'});
+    const result=await client.query('SELECT anna_classroom.create_teacher_assignment($1,$2,$3,$4,$5) AS id',[userId,institutionId,data.class_id,data.teacher_id,data.subject.trim()]);
+    if(!result.rows[0]?.id)return send(res,409,{error:'Vínculo já existente ou professor/turma sem autorização. Confira a lista e reative se necessário.'});
+    return send(res,201,{item:{id:result.rows[0].id}});
+   }
+   if(pathname==='/v1/teaching-assignments/status'){
+    if(!UUID.test(String(data.id||''))||typeof data.active!=='boolean')return send(res,400,{error:'Informe vínculo e situação'});
+    const result=await client.query('SELECT anna_classroom.change_teacher_assignment($1,$2,$3,$4) AS ok',[userId,institutionId,data.id,data.active]);
+    if(result.rows[0]?.ok!==true)return send(res,403,{error:'Vínculo inexistente ou não autorizado'});
+    return send(res,200,{changed:true});
+   }
    if(pathname==='/v1/resources/share'){
     if(typeof data.lesson_id!=='string'||!UUID.test(data.lesson_id))return send(res,400,{error:'Selecione uma aula válida'});
     if(!['labpc','projetos-escolares'].includes(data.source))return send(res,400,{error:'Origem da atividade inválida'});
@@ -151,9 +182,10 @@ async function handler(req,res){
     const dueAt=data.due_at?new Date(data.due_at):null;
     if(dueAt&&(!Number.isFinite(dueAt.getTime())||typeof data.due_at!=='string'))return send(res,400,{error:'Prazo inválido'});
     const result=await client.query(
-     'INSERT INTO anna_classroom.assignments(institution_id,lesson_id,title,instructions,due_at,created_by,resource_source,resource_url) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,title,lesson_id,created_at',
+     'INSERT INTO anna_classroom.assignments(institution_id,lesson_id,title,instructions,due_at,created_by,resource_source,resource_url) SELECT $1,$2,$3,$4,$5,$6,$7,$8 WHERE anna_classroom.can_access_lesson($6,$1,$2) RETURNING id,title,lesson_id,created_at',
      [institutionId,data.lesson_id,data.title.trim(),(data.instructions||'').trim(),dueAt?dueAt.toISOString():null,userId,data.source,target.href]
     );
+    if(!result.rowCount)return send(res,403,{error:'Aula fora das suas atribuições'});
     return send(res,201,{item:result.rows[0],origin:data.source});
    }
    if(pathname==='/v1/eduplay/share'){
@@ -164,9 +196,10 @@ async function handler(req,res){
     const dueAt=data.due_at?new Date(data.due_at):null;
     if(dueAt&&(!Number.isFinite(dueAt.getTime())||typeof data.due_at!=='string'))return send(res,400,{error:'Prazo inválido'});
     const created=await client.query(
-     'INSERT INTO anna_classroom.assignments (institution_id,lesson_id,title,instructions,due_at,created_by,eduplay_quiz) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb) RETURNING id,title,lesson_id,created_at',
+     'INSERT INTO anna_classroom.assignments (institution_id,lesson_id,title,instructions,due_at,created_by,eduplay_quiz) SELECT $1,$2,$3,$4,$5,$6,$7::jsonb WHERE anna_classroom.can_access_lesson($6,$1,$2) RETURNING id,title,lesson_id,created_at',
      [institutionId,data.lesson_id,quiz.title,(data.instructions||'').trim(),dueAt?dueAt.toISOString():null,userId,JSON.stringify(quiz)]
     );
+    if(!created.rowCount)return send(res,403,{error:'Aula fora das suas atribuições'});
     return send(res,201,{item:created.rows[0],origin:'anna-eduplay'});
    }
    if(pathname==='/v1/enrollments'){
@@ -176,7 +209,10 @@ async function handler(req,res){
    }
    if(pathname==='/v1/lessons'){
     if(typeof data.class_id!=='string'||!UUID.test(data.class_id)||!validName(data.title,150)||typeof(data.description??'')!=='string'||(data.description||'').length>3000)return send(res,400,{error:'Turma, título ou descrição inválidos'});
-    const created=await client.query('INSERT INTO anna_classroom.lessons(institution_id,class_id,title,description,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id,class_id,title,description,created_at',[institutionId,data.class_id,data.title.trim(),(data.description||'').trim(),userId]);
+    const teacherAssignment=data.teaching_assignment_id??null;
+    if(teacherAssignment!==null&&(typeof teacherAssignment!=='string'||!UUID.test(teacherAssignment)))return send(res,400,{error:'Atribuição docente inválida'});
+    const created=await client.query('INSERT INTO anna_classroom.lessons(institution_id,class_id,title,description,created_by,teaching_assignment_id) SELECT $1,$2,$3,$4,$5,$6 WHERE anna_classroom.can_plan_lesson($5,$1,$2,$6) RETURNING id,class_id,title,description,teaching_assignment_id,created_at',[institutionId,data.class_id,data.title.trim(),(data.description||'').trim(),userId,teacherAssignment]);
+    if(!created.rowCount)return send(res,403,{error:'Turma ou disciplina fora das suas atribuições'});
     return send(res,201,{item:created.rows[0]});
    }
    if(pathname==='/v1/assignments'){
@@ -186,7 +222,8 @@ async function handler(req,res){
      if(typeof data.due_at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(data.due_at)||!Number.isFinite(Date.parse(data.due_at)))return send(res,400,{error:'Prazo inválido'});
      dueAt=new Date(data.due_at).toISOString();
     }
-    const created=await client.query('INSERT INTO anna_classroom.assignments(institution_id,lesson_id,title,instructions,due_at,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,lesson_id,title,instructions,due_at,created_at',[institutionId,data.lesson_id,data.title.trim(),(data.instructions||'').trim(),dueAt,userId]);
+    const created=await client.query('INSERT INTO anna_classroom.assignments(institution_id,lesson_id,title,instructions,due_at,created_by) SELECT $1,$2,$3,$4,$5,$6 WHERE anna_classroom.can_access_lesson($6,$1,$2) RETURNING id,lesson_id,title,instructions,due_at,created_at',[institutionId,data.lesson_id,data.title.trim(),(data.instructions||'').trim(),dueAt,userId]);
+    if(!created.rowCount)return send(res,403,{error:'Aula fora das suas atribuições'});
     return send(res,201,{item:created.rows[0]});
    }
    if(pathname==='/v1/classes'){
@@ -204,6 +241,19 @@ async function handler(req,res){
   return send(res,status,{error:status===500?'Falha interna':status===409?'Registro já existente':status===400&&e.code==='23503'?'Referência não encontrada nesta instituição':status===400&&e.code==='23514'?'Dados fora dos limites aceitos':e.message});
  }
 }
-const server=http.createServer(handler);
+} // createHandler: injeção exclusivamente para testes locais; produção usa configuração abaixo.
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+const REQUIRED=['DATABASE_URL','NEON_AUTH_JWKS_URL','FRONTEND_ORIGIN'];
+for(const name of REQUIRED)if(!process.env[name])throw new Error('Configuração ausente: '+name);
+const allowedOrigins=new Set([new URL(process.env.FRONTEND_ORIGIN).origin,'https://anna-classroom.elisonborg.workers.dev','https://annaone.com.br']);
+const port=Number(process.env.PORT||3000);
+const pool=new Pool({connectionString:process.env.DATABASE_URL,max:4,connectionTimeoutMillis:5000,ssl:{rejectUnauthorized:true}});
+const jwksUrl=new URL(process.env.NEON_AUTH_JWKS_URL);
+const jwks=createRemoteJWKSet(jwksUrl);
+// Neon Managed Auth assina os JWTs com issuer igual à origem do endpoint.
+// O audience não é garantido nesse fluxo; assinatura e issuer são obrigatórios.
+const authIssuer=jwksUrl.origin;
+const server=http.createServer(createHandler({pool,jwks,authIssuer,allowedOrigins}));
 server.requestTimeout=15000;
 server.listen(port,'0.0.0.0',()=>console.log('AnnA Classroom API pronta na porta '+port));
+}

@@ -311,3 +311,8 @@
 .classroom-gate-actions button{font:inherit;font-weight:600;color:#0c2646;background:#fff;border:1px solid #b8cfe3;border-radius:8px;padding:10px;cursor:pointer}
 #classroom-app .classroom-scope{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12px;font-weight:600}
 #classroom-app .classroom-scope select{max-width:min(250px,65vw);min-height:38px;border:1px solid #b8cfe3;border-radius:8px;padding:6px;background:white;color:#0c2646;font:inherit}
+
+#classroom-app .classroom-teacher-list li{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+#classroom-app .classroom-teacher-list li strong,#classroom-app .classroom-teacher-list li span{grid-column:1}
+#classroom-app .classroom-teacher-list li button{grid-column:2;grid-row:1 / span 2;align-self:center;white-space:normal}
+@media(max-width:500px){#classroom-app .classroom-teacher-list li{grid-template-columns:1fr}#classroom-app .classroom-teacher-list li button{grid-column:1;grid-row:auto}}

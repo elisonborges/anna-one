@@ -21,7 +21,7 @@ async function ticketScope(db,token){
  const q=await db.query(`SELECT t.journey_id,t.client_id,t.origin_unit_id,t.code,t.priority,t.created_at,p.protocol_code,p.completed_at,c.request_hours,c.link_minutes
  FROM flow_digital_tickets t JOIN flow_journey_protocols p ON p.journey_id=t.journey_id
  JOIN flow_journey_report_policies c ON c.unit_id=t.origin_unit_id
- WHERE t.token_hash=$1 AND t.revoked_at IS NULL AND t.expires_at>now() AND c.enabled
+ WHERE t.token_hash=$1 AND t.revoked_at IS NULL AND t.expires_at>now() AND c.enabled AND EXISTS(SELECT 1 FROM flow_client_units u JOIN flow_clients cl ON cl.id=u.client_id WHERE u.id=t.origin_unit_id AND u.client_id=t.client_id AND u.active AND cl.active)
  AND p.completed_at+make_interval(hours=>c.request_hours)>now() FOR UPDATE OF t FOR SHARE OF c`,[digital.hash(token)]);
  if(!q.rowCount)fail(404,noRequest);return q.rows[0]
 }
@@ -98,7 +98,7 @@ async function download(a,pool){
  FROM flow_journey_report_requests r JOIN flow_digital_tickets t ON t.journey_id=r.journey_id
  JOIN flow_journey_protocols p ON p.journey_id=t.journey_id JOIN flow_journey_report_policies c ON c.unit_id=t.origin_unit_id
  WHERE r.download_hash=$1 AND r.verified_at IS NOT NULL AND r.report_sent_at IS NOT NULL AND r.revoked_at IS NULL AND r.download_expires_at>now()
- AND t.revoked_at IS NULL AND c.enabled AND p.completed_at+make_interval(hours=>c.request_hours)>now() FOR SHARE OF r,t,c`,[digital.hash(a.downloadToken)]);
+ AND t.revoked_at IS NULL AND c.enabled AND EXISTS(SELECT 1 FROM flow_client_units u JOIN flow_clients cl ON cl.id=u.client_id WHERE u.id=t.origin_unit_id AND u.client_id=t.client_id AND u.active AND cl.active) AND p.completed_at+make_interval(hours=>c.request_hours)>now() FOR SHARE OF r,t,c`,[digital.hash(a.downloadToken)]);
   if(!q.rowCount)fail(404,noRequest);
   const t=q.rows[0],events=await db.query(digital.eventSQL.replace('LIMIT 101','LIMIT 2001'),[t.journey_id]);
   if(events.rows.length>2000)fail(409,'Jornada extensa. Solicite o relatório à unidade.');

@@ -1,4 +1,4 @@
-'use strict';
+'use strict';process.env.FLOW_ISSUE_KEY='test-only-idempotency-secret-0123456789';
 const test=require('node:test'),assert=require('node:assert/strict'),r=require('../reception-api'),auth=require('../auth-api');
 const user={id:5,client_id:2,role:'atendente'},key='local-test-secret-not-production-42';
 const p={name_mode:'optional',document_mode:'optional',triage_enabled:true},off={name_mode:'off',document_mode:'off',triage_enabled:false};
@@ -39,8 +39,8 @@ test('identified issue stores PII separately in the same transaction without exp
  const queries=[];
  try{
  auth.session=async()=>user;
- const db={query:async(sql,args)=>{queries.push([sql,args]);if(sql.startsWith('SELECT u.id,u.client_id'))return {rowCount:1,rows:[{id:1,client_id:2,name:'Unidade',institution_name:'Instituição'}]};if(sql.startsWith('SELECT id,name FROM flow_client_services'))return {rows:[{id:2,name:'Serviço'}]};if(sql.startsWith('SELECT revision,state'))return {rows:[{revision:0,state:{counters:{},queue:[],currents:{},history:[],completed:0,calls:0}}]};if(sql.startsWith('SELECT name_mode'))return {rows:[p]};if(sql.startsWith('SELECT code FROM'))return {rows:[]};return {rowCount:1,rows:[]}},release(){}};
- const req={url:'/api/tenant?unit=1',method:'POST',headers:{},async *[Symbol.asyncIterator](){yield JSON.stringify({type:'issue',serviceId:2,reception:{name:'Pessoa Fictícia',documentKind:'RG',document:'AB123456'}})}};
+ const db={query:async(sql,args)=>{queries.push([sql,args]);if(sql.startsWith('SELECT u.id,u.client_id'))return {rowCount:1,rows:[{id:1,client_id:2,name:'Unidade',institution_name:'Instituição'}]};if(sql.startsWith('SELECT id,name,priority_enabled FROM flow_client_services'))return {rows:[{id:2,name:'Serviço'}]};if(sql.startsWith('SELECT revision,state'))return {rows:[{revision:0,state:{counters:{},queue:[],currents:{},history:[],completed:0,calls:0}}]};if(sql.startsWith('SELECT name_mode'))return {rows:[p]};if(sql.startsWith('SELECT code FROM'))return {rows:[]};return {rowCount:1,rows:[]}},release(){}};
+ const req={url:'/api/tenant?unit=1',method:'POST',headers:{},async *[Symbol.asyncIterator](){yield JSON.stringify({type:'issue',requestId:require('node:crypto').randomUUID(),serviceId:2,reception:{name:'Pessoa Fictícia',documentKind:'RG',document:'AB123456'}})}};
  const result=await tenant(req,{},{pool:{query:async()=>({rowCount:1}),connect:async()=>db},auth:()=>false,deviceApi:{device:async()=>null},send:(_,status,body)=>({status,body})});
  assert.equal(result.status,200);assert.doesNotMatch(JSON.stringify(result),/Pessoa Fictícia|AB123456|3456/);
  assert.ok(queries.some(([s,a])=>s.startsWith('INSERT INTO flow_reception_records')&&a.includes('Pessoa Fictícia')));

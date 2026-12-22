@@ -1,4 +1,4 @@
-'use strict';
+'use strict';process.env.FLOW_ISSUE_KEY='test-only-idempotency-secret-0123456789';
 const test=require('node:test'),assert=require('node:assert/strict'),digital=require('../digital-ticket-api'),qr=require('../digital-qr'),generator=require('qrcode-generator'),auth=require('../auth-api'),tenant=require('../tenant-api');
 const jid='11111111-1111-4111-8111-111111111111',token='x'.repeat(43),send=(_,status,body)=>({status,body});
 const req=(method,url,body,ip='test-local')=>({method,url,headers:{},socket:{remoteAddress:ip},async *[Symbol.asyncIterator](){if(body)yield JSON.stringify(body)}});
@@ -54,8 +54,8 @@ test('token da emissão nunca entra na fila nem na auditoria',async()=>{
  const original=auth.session;try{
  const user={id:5,client_id:2,role:'atendente'};auth.session=async()=>user;const calls=[];
  const state={queue:[],currents:{},history:[],noShows:[],counters:{}};
- const db={query:async(s,p)=>{calls.push([s,p]);if(s.startsWith('SELECT u.id,u.client_id'))return {rowCount:1,rows:[{id:8,client_id:2,name:'Unidade',institution_name:'Instituição'}]};if(s.startsWith('SELECT id,name FROM flow_client_services'))return {rows:[{id:3,name:'Serviço'}]};if(s.startsWith('SELECT revision,state'))return {rows:[{revision:0,state}]};if(s.startsWith('SELECT name_mode'))return {rows:[]};if(s.startsWith('SELECT code FROM'))return {rows:[]};if(s.startsWith('SELECT enabled,print_qr'))return {rows:[{enabled:true,print_qr:true,validity_minutes:360}]};if(s.startsWith('INSERT INTO flow_digital_tickets'))return {rows:[{expires_at:'2026-12-23'}]};return {rowCount:1,rows:[]}},release(){}};
- const out=await tenant(req('POST','/api/tenant?unit=8',{type:'issue',serviceId:3}),{},{pool:{query:async()=>({rowCount:1}),connect:async()=>db},send,auth:()=>false,deviceApi:{device:async()=>null}});
+ const db={query:async(s,p)=>{calls.push([s,p]);if(s.startsWith('SELECT u.id,u.client_id'))return {rowCount:1,rows:[{id:8,client_id:2,name:'Unidade',institution_name:'Instituição'}]};if(s.startsWith('SELECT id,name,priority_enabled FROM flow_client_services'))return {rows:[{id:3,name:'Serviço'}]};if(s.startsWith('SELECT revision,state'))return {rows:[{revision:0,state}]};if(s.startsWith('SELECT name_mode'))return {rows:[]};if(s.startsWith('SELECT code FROM'))return {rows:[]};if(s.startsWith('SELECT enabled,print_qr'))return {rows:[{enabled:true,print_qr:true,validity_minutes:360}]};if(s.startsWith('INSERT INTO flow_digital_tickets'))return {rows:[{expires_at:'2026-12-23'}]};return {rowCount:1,rows:[]}},release(){}};
+ const out=await tenant(req('POST','/api/tenant?unit=8',{type:'issue',requestId:require('node:crypto').randomUUID(),serviceId:3}),{},{pool:{query:async()=>({rowCount:1}),connect:async()=>db},send,auth:()=>false,deviceApi:{device:async()=>null}});
  assert.equal(out.status,200);const raw=out.body.result.digitalTicket.token;assert.match(raw,/^[a-zA-Z0-9_-]{43}$/);assert.doesNotMatch(JSON.stringify(calls),new RegExp(raw));assert.doesNotMatch(JSON.stringify(out.body.state),new RegExp(raw));assert.equal(calls.at(-1)[0],'COMMIT');assert.equal(state.queue.length,1);
  }finally{auth.session=original}
 });

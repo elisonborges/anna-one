@@ -20,7 +20,7 @@ const routeSelect=`SELECT r.id,r.center_id,r.source_service_id,r.target_service_
  WHERE r.active AND s.unit_id<>t.unit_id
  AND EXISTS(SELECT 1 FROM (${activeMembers}) m WHERE m.center_id=r.center_id AND m.unit_id=s.unit_id)
  AND EXISTS(SELECT 1 FROM (${activeMembers}) m WHERE m.center_id=r.center_id AND m.unit_id=t.unit_id)`;
-const grantSelect=`SELECT DISTINCT s.id,s.name,s.unit_id,u.name AS unit_name,c.name AS client_name
+const grantSelect=`SELECT DISTINCT s.id,s.name,s.priority_enabled,s.unit_id,u.name AS unit_name,c.name AS client_name
  FROM flow_center_device_services g JOIN flow_devices d ON d.id=g.device_id
  JOIN flow_client_services s ON s.id=g.service_id AND s.active
  JOIN flow_client_units u ON u.id=s.unit_id JOIN flow_clients c ON c.id=u.client_id
@@ -108,6 +108,7 @@ async function operation(req,pool,deviceApi){
  const user=await auth.session(req,pool);if(!user||!['admin','atendente'].includes(user.role))fail(403,'Funcionário autorizado necessário');
  const url=new URL(req.url,'http://localhost'),unit=id(url.searchParams.get('unit'));
  const linked=await deviceApi.device(req,pool);
+ if(req.headers['x-flow-device']&&!linked)fail(403,'Vínculo do equipamento inválido ou revogado');
  if(linked&&(linked.kind!=='terminal'||!same(linked.unit_id,unit)))fail(403,'Equipamento não autorizado');
  const access=await pool.query('SELECT 1 FROM flow_user_units a JOIN flow_client_units u ON u.id=a.unit_id AND u.client_id=a.client_id JOIN flow_clients c ON c.id=u.client_id WHERE a.user_id=$1 AND a.client_id=$2 AND a.unit_id=$3 AND u.active AND c.active',[user.id,user.client_id,unit]);
  if(!access.rowCount)fail(403,'Unidade não autorizada');
@@ -155,6 +156,7 @@ async function handoff(req,pool,deviceApi){
  if(!user||!['admin','atendente'].includes(user.role))fail(403,'Funcionário autorizado necessário');
  const unit=id(new URL(req.url,'http://localhost').searchParams.get('unit'));
  const linked=await deviceApi.device(req,pool);
+ if(req.headers['x-flow-device']&&!linked)fail(403,'Vínculo do equipamento inválido ou revogado');
  if(linked&&(linked.kind!=='terminal'||!same(linked.unit_id,unit)))fail(403,'Equipamento não autorizado');
  const scope=await pool.query('SELECT 1 FROM flow_user_units a JOIN flow_client_units u ON u.id=a.unit_id AND u.client_id=a.client_id JOIN flow_clients c ON c.id=u.client_id WHERE a.user_id=$1 AND a.client_id=$2 AND a.unit_id=$3 AND u.active AND c.active',[user.id,user.client_id,unit]);
  if(!scope.rowCount)fail(403,'Unidade não autorizada');

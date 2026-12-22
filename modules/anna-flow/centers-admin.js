@@ -16,7 +16,8 @@ const sharingBody=node('div','');sharingBody.style.width='100%';
 sharingBody.append(node('h3','Infraestrutura e rotas compartilhadas'),node('p','Apenas Master: habilite os serviços permitidos em cada central. Nenhum vínculo libera automaticamente outras filas.'));
 function sharedField(label,id){const l=node('label',label),s=node('select','');s.id=id;l.append(s);sharingBody.append(l);return s}
 const sharedCenter=sharedField('Central','fcSharedCenter'),sharedSource=sharedField('Serviço de origem','fcSharedSource'),sharedTarget=sharedField('Serviço de destino','fcSharedTarget');
-const routeSave=button('Autorizar encaminhamento',()=>sharedSave({type:'route',sourceServiceId:sharedSource.value,targetServiceId:sharedTarget.value,active:true}));
+const acceptance=node('input','');acceptance.type='checkbox';const acceptanceLabel=node('label','Exigir aceite administrativo antes da chamada ');acceptanceLabel.append(acceptance);sharingBody.append(acceptanceLabel);
+const routeSave=button('Autorizar encaminhamento',()=>sharedSave({type:'route',sourceServiceId:sharedSource.value,targetServiceId:sharedTarget.value,requireAcceptance:acceptance.checked,active:true}));
 sharingBody.append(routeSave);
 const sharedDevice=sharedField('Equipamento vinculado','fcSharedDevice'),sharedService=sharedField('Serviço adicional','fcSharedService');
 sharingBody.append(button('Autorizar serviço no equipamento',()=>sharedSave({type:'device',deviceId:sharedDevice.value,serviceId:sharedService.value,active:true})));
@@ -30,13 +31,13 @@ function drawSharing(){
  select('fcSharedDevice',ds.map(d=>({...d,name:d.name+' · '+d.kind})));
  sharedList.replaceChildren();
  const serviceName=id=>options.find(s=>fmt(s.id)===fmt(id))?.name||'Serviço '+id;
- for(const r of sharingData.routes.filter(r=>fmt(r.center_id)===cid))row(sharedList,serviceName(r.source_service_id)+' → '+serviceName(r.target_service_id),r.active?'Rota autorizada':'Rota inativa',[button(r.active?'Revogar':'Reativar',()=>sharedSave({type:'route',sourceServiceId:r.source_service_id,targetServiceId:r.target_service_id,active:!r.active}))]);
+ for(const r of sharingData.routes.filter(r=>fmt(r.center_id)===cid))row(sharedList,serviceName(r.source_service_id)+' → '+serviceName(r.target_service_id),r.active?'Rota autorizada'+(r.require_acceptance?' · aceite obrigatório':''):'Rota inativa',[button(r.active?'Revogar':'Reativar',()=>sharedSave({type:'route',sourceServiceId:r.source_service_id,targetServiceId:r.target_service_id,requireAcceptance:r.require_acceptance,active:!r.active}))]);
  for(const g of sharingData.grants.filter(g=>fmt(g.center_id)===cid))row(sharedList,ds.find(d=>fmt(d.id)===fmt(g.device_id))?.name||'Equipamento',serviceName(g.service_id)+' · '+(g.active?'Autorizado':'Inativo'),[button(g.active?'Revogar':'Reativar',()=>sharedSave({type:'device',deviceId:g.device_id,serviceId:g.service_id,active:!g.active}))]);
 }
-async function loadSharing(){sharingPanel.hidden=!master;sharingData=null;sharedList.replaceChildren();if(!master)return;try{sharingData=await sharedApi();select('fcSharedCenter',sharingData.centers);drawSharing()}catch(e){status(e.message)}}
+async function loadSharing(){sharingPanel.hidden=!master;sharingData=null;sharedList.replaceChildren();if(!master){window.flowSharedDesksLoad?.(null,null,'',false);return}try{sharingData=await sharedApi();select('fcSharedCenter',sharingData.centers);drawSharing();window.flowSharedDesksLoad?.(activeClient(),sharedCenter.value,token,master)}catch(e){status(e.message)}}
 let sharedBusy=false;
 async function sharedSave(body){if(sharedBusy||!sharingData||fmt(activeClient())!==loadedClient||!sharedCenter.value)return;sharedBusy=true;try{await sharedApi({...body,centerId:sharedCenter.value});await loadSharing();status('Permissão atualizada.')}catch(e){status(e.message)}finally{sharedBusy=false}}
-sharedCenter.onchange=drawSharing;
+sharedCenter.onchange=()=>{drawSharing();window.flowSharedDesksLoad?.(activeClient(),sharedCenter.value,token,master)};
 
 function draw(){
  $('fcInstitution').textContent=data.institution.name;

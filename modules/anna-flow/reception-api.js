@@ -1,13 +1,13 @@
 'use strict';
 const crypto=require('node:crypto'),auth=require('./auth-api');
-const off={name_mode:'off',document_mode:'off',triage_enabled:false};
+const off={name_mode:'off',document_mode:'off',triage_enabled:false,view_mode:'issuer',retention_days:null};
 const modes=['off','optional','required'],triages=['informacao','cadastro','encaminhamento','retorno'];
 const kinds=['CPF','RG','PASSAPORTE','OUTRO'];
 const validId=v=>/^\d+$/.test(String(v??''))&&Number.isSafeInteger(Number(v))&&Number(v)>0;
 const clean=(v,max)=>{if(v==null||v==='')return null;if(typeof v!=='string'||v.length>max||/[\x00-\x1f\x7f]/.test(v))throw Error('Campo de recepção inválido');return v.trim()||null};
 const normal=v=>v.normalize('NFKC').toLocaleLowerCase('pt-BR').replace(/\s+/g,' ').trim();
-function normalizePolicy(a){if(!modes.includes(a.name_mode)||!modes.includes(a.document_mode)||typeof a.triage_enabled!=='boolean'||a.name_mode==='off'&&a.document_mode!=='off')throw Error('Política inválida');return {name_mode:a.name_mode,document_mode:a.document_mode,triage_enabled:a.triage_enabled}}
-async function policy(db,service){const q=await db.query('SELECT name_mode,document_mode,triage_enabled FROM flow_reception_policies WHERE service_id=$1',[service]);return q.rows[0]||off}
+function normalizePolicy(a){if(!modes.includes(a.name_mode)||!modes.includes(a.document_mode)||typeof a.triage_enabled!=='boolean'||a.name_mode==='off'&&a.document_mode!=='off')throw Error('Política inválida');const view=a.view_mode??'issuer',days=a.retention_days??null;if(!['unit_attendant','issuer','admin'].includes(view)||days!==null&&(!Number.isInteger(days)||days<1||days>3650))throw Error('Política inválida');return {name_mode:a.name_mode,document_mode:a.document_mode,triage_enabled:a.triage_enabled,view_mode:view,retention_days:days}}
+async function policy(db,service){const q=await db.query('SELECT name_mode,document_mode,triage_enabled,view_mode,retention_days FROM flow_reception_policies WHERE service_id=$1',[service]);return q.rows[0]||off}
 function prepare(p,raw,user,unit,service,secret=process.env.FLOW_RECEPTION_FINGERPRINT_KEY||process.env.FLOW_ADMIN_TOKEN){
  if(raw!=null&&(!user||!['admin','atendente'].includes(user.role)))throw Error('Recepção identificada exige funcionário autenticado');
  if(p.name_mode==='required'&&!user)throw Error('Este serviço exige emissão na recepção autenticada');
@@ -53,19 +53,19 @@ async function handle(req,res,{pool,send}){
  const jid=url.searchParams.get('journey');
  if(jid&&req.method==='GET'){
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(jid))return send(res,400,{error:'Jornada inválida'});
-  const q=await pool.query("SELECT r.person_name,r.social_name,r.document_kind,r.document_mask,r.triage FROM flow_reception_records r JOIN flow_client_runtime rt ON rt.unit_id=r.unit_id WHERE r.journey_id=$1 AND r.client_id=$2 AND r.unit_id=$3 AND EXISTS(SELECT 1 FROM jsonb_each(COALESCE(rt.state->'currents','{}'::jsonb)) c WHERE c.value->>'journeyId'=$1::text)",[jid,u.client_id,unit]);
+  const q=await pool.query("SELECT r.person_name,r.social_name,r.document_kind,r.document_mask,r.triage FROM flow_reception_records r JOIN flow_client_runtime rt ON rt.unit_id=r.unit_id LEFT JOIN flow_reception_policies p ON p.service_id=r.service_id WHERE r.journey_id=$1 AND r.client_id=$2 AND r.unit_id=$3 AND ($4::text='admin' OR COALESCE(p.view_mode,'issuer')='unit_attendant' OR (COALESCE(p.view_mode,'issuer')='issuer' AND r.actor_id=$5::bigint)) AND (p.retention_days IS NULL OR r.created_at+make_interval(days=>p.retention_days)>now()) AND EXISTS(SELECT 1 FROM jsonb_each(COALESCE(rt.state->'currents','{}'::jsonb)) c WHERE c.value->>'journeyId'=$1::text)",[jid,u.client_id,unit,u.role,u.id]);
   if(!q.rowCount)return send(res,404,{error:'Sem identificação disponível neste atendimento'});
   await pool.query('INSERT INTO flow_admin_audit(action,client_id,unit_id,details) VALUES($1,$2,$3,$4::jsonb)',['reception_view',u.client_id,unit,JSON.stringify({journeyId:jid,actorId:u.id})]);
   return send(res,200,{record:q.rows[0]});
  }
- if(req.method==='GET'&&!service){const q=await pool.query('SELECT s.id,s.name,COALESCE(p.name_mode,\'off\') AS name_mode,COALESCE(p.document_mode,\'off\') AS document_mode,COALESCE(p.triage_enabled,false) AS triage_enabled FROM flow_client_services s LEFT JOIN flow_reception_policies p ON p.service_id=s.id WHERE s.unit_id=$1 AND s.client_id=$2 AND s.active ORDER BY s.name',[unit,u.client_id]);return send(res,200,{services:q.rows})}
+ if(req.method==='GET'&&!service){const q=await pool.query('SELECT s.id,s.name,COALESCE(p.name_mode,\'off\') AS name_mode,COALESCE(p.document_mode,\'off\') AS document_mode,COALESCE(p.triage_enabled,false) AS triage_enabled,COALESCE(p.view_mode,\'issuer\') AS view_mode,p.retention_days FROM flow_client_services s LEFT JOIN flow_reception_policies p ON p.service_id=s.id WHERE s.unit_id=$1 AND s.client_id=$2 AND s.active ORDER BY s.name',[unit,u.client_id]);return send(res,200,{services:q.rows})}
  if(!validId(service))return send(res,400,{error:'Serviço inválido'});
  if(!(await pool.query('SELECT 1 FROM flow_client_services WHERE id=$1 AND unit_id=$2 AND client_id=$3 AND active',[service,unit,u.client_id])).rowCount)return send(res,403,{error:'Serviço não autorizado'});
  if(req.method==='GET')return send(res,200,{policy:await policy(pool,service)});
  if(req.method!=='POST'||u.role!=='admin')return send(res,403,{error:'Administrador necessário'});
  let raw='';for await(const c of req){raw+=c;if(raw.length>2048)return send(res,413,{error:'Dados excessivos'})}
  let p;try{p=normalizePolicy(JSON.parse(raw))}catch{return send(res,400,{error:'Política inválida'})}
- const db=await pool.connect();try{await db.query('BEGIN');await db.query('INSERT INTO flow_reception_policies(service_id,name_mode,document_mode,triage_enabled) VALUES($1,$2,$3,$4) ON CONFLICT(service_id) DO UPDATE SET name_mode=EXCLUDED.name_mode,document_mode=EXCLUDED.document_mode,triage_enabled=EXCLUDED.triage_enabled,updated_at=now()',[service,p.name_mode,p.document_mode,p.triage_enabled]);await db.query('INSERT INTO flow_admin_audit(action,client_id,unit_id,details) VALUES($1,$2,$3,$4::jsonb)',['reception_policy',u.client_id,unit,JSON.stringify({service,actorId:u.id,...p})]);await db.query('COMMIT')}catch(e){await db.query('ROLLBACK');throw e}finally{db.release()}
+ const db=await pool.connect();try{await db.query('BEGIN');await db.query('INSERT INTO flow_reception_policies(service_id,name_mode,document_mode,triage_enabled,view_mode,retention_days) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(service_id) DO UPDATE SET name_mode=EXCLUDED.name_mode,document_mode=EXCLUDED.document_mode,triage_enabled=EXCLUDED.triage_enabled,view_mode=EXCLUDED.view_mode,retention_days=EXCLUDED.retention_days,updated_at=now()',[service,p.name_mode,p.document_mode,p.triage_enabled,p.view_mode,p.retention_days]);await db.query('INSERT INTO flow_admin_audit(action,client_id,unit_id,details) VALUES($1,$2,$3,$4::jsonb)',['reception_policy',u.client_id,unit,JSON.stringify({service,actorId:u.id,...p})]);await db.query('COMMIT')}catch(e){await db.query('ROLLBACK');throw e}finally{db.release()}
  return send(res,200,{policy:p});
  }catch{return send(res,503,{error:'Recepção indisponível'})}
 }

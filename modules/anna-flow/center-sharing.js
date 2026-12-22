@@ -11,7 +11,7 @@ const activeMembers=`SELECT DISTINCT o.center_id,u.id AS unit_id,u.client_id
  JOIN flow_client_units u ON u.id=l.unit_id AND u.client_id=l.participant_client_id
  JOIN flow_clients cl ON cl.id=u.client_id JOIN flow_clients owner ON owner.id=c.owner_client_id
  WHERE l.active AND o.active AND c.active AND u.active AND cl.active AND owner.active`;
-const routeSelect=`SELECT r.id,r.center_id,r.source_service_id,r.target_service_id,s.unit_id AS source_unit_id,s.client_id AS source_client_id,t.unit_id AS target_unit_id,t.client_id AS target_client_id,t.name AS target_name,tu.name AS unit_name,tc.name AS client_name
+const routeSelect=`SELECT r.id,r.center_id,r.source_service_id,r.target_service_id,r.require_acceptance,s.unit_id AS source_unit_id,s.client_id AS source_client_id,t.unit_id AS target_unit_id,t.client_id AS target_client_id,t.name AS target_name,tu.name AS unit_name,tc.name AS client_name
  FROM flow_center_routes r
  JOIN flow_client_services s ON s.id=r.source_service_id AND s.active
  JOIN flow_client_services t ON t.id=r.target_service_id AND t.active
@@ -72,7 +72,7 @@ async function config(req,pool){
   if(a.type==='route'){
    const source=id(a.sourceServiceId),target=id(a.targetServiceId);
    if(a.active){const s=await service(source),t=await service(target);if(same(s.unit_id,t.unit_id))fail(400,'Encaminhamento local já disponível');}
-   q=a.active?await db.query('INSERT INTO flow_center_routes(center_id,source_service_id,target_service_id) VALUES($1,$2,$3) ON CONFLICT(center_id,source_service_id,target_service_id) DO UPDATE SET active=true RETURNING *',[center,source,target]):await db.query('UPDATE flow_center_routes SET active=false WHERE center_id=$1 AND source_service_id=$2 AND target_service_id=$3 RETURNING *',[center,source,target])
+   q=a.active?await db.query('INSERT INTO flow_center_routes(center_id,source_service_id,target_service_id,require_acceptance) VALUES($1,$2,$3,$4) ON CONFLICT(center_id,source_service_id,target_service_id) DO UPDATE SET active=true,require_acceptance=EXCLUDED.require_acceptance RETURNING *',[center,source,target,a.requireAcceptance===true]):await db.query('UPDATE flow_center_routes SET active=false WHERE center_id=$1 AND source_service_id=$2 AND target_service_id=$3 RETURNING *',[center,source,target])
   }else if(a.type==='device'){
    const target=id(a.serviceId),device=String(a.deviceId||'');if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(device))fail(400,'Dispositivo inválido');
    if(a.active){const s=await service(target);const d=await db.query("SELECT unit_id,kind FROM flow_devices WHERE id=$1 AND active AND revoked_at IS NULL AND kind IN ('totem','recepcao','tv')",[device]);if(!d.rowCount||!await membership(db,center,d.rows[0].unit_id))fail(403,'Equipamento sem vínculo ativo na central');if(same(s.unit_id,d.rows[0].unit_id))fail(400,'Equipamento já possui escopo local');}
@@ -91,7 +91,7 @@ function moveTicket(source,target,desk,route,reason,now=new Date().toISOString()
  // No cross-institution payment/provider data or previous operational history.
  const cross=!same(route.source_client_id,route.target_client_id);
  if(cross&&target.coverageOptions?.enabled===true)fail(409,'Destino exige classificação de cobertura; encaminhamento indisponível');
- const moved={journeyId:jid,centerJourney:true,centerHandoff:{sourceUnitId:Number(route.source_unit_id)||null,sourceServiceId:Number(route.source_service_id),routeId:Number(route.id)||null,accepted:false},code:ticket.code,serviceId:Number(route.target_service_id),priority:ticket.priority,issuedAt:ticket.issuedAt||now,transferredAt:now,...(!cross&&ticket.paymentType?{paymentType:ticket.paymentType,providerName:ticket.providerName||null}:{})};
+ const moved={journeyId:jid,centerJourney:true,centerHandoff:{sourceUnitId:Number(route.source_unit_id)||null,sourceServiceId:Number(route.source_service_id),routeId:Number(route.id)||null,accepted:false,requiresAcceptance:route.require_acceptance===true},code:ticket.code,serviceId:Number(route.target_service_id),priority:ticket.priority,issuedAt:ticket.issuedAt||now,transferredAt:now,...(!cross&&ticket.paymentType?{paymentType:ticket.paymentType,providerName:ticket.providerName||null}:{})};
  const peers=target.queue.map((q,i)=>({q,i})).filter(x=>same(x.q.serviceId,moved.serviceId)&&x.q.priority===moved.priority);
  const policy=['start','end','original'].includes(target.transferPolicy)?target.transferPolicy:'end';
  if(policy==='end'||!peers.length)target.queue.push(moved);
@@ -146,7 +146,63 @@ async function operation(req,pool,deviceApi){
   return {result,state:source}
  })
 }
+// Explicit administrative intake/return of incoming transfers, separate from calls.
+async function handoff(req,pool,deviceApi){
+ const user=await auth.session(req,pool);
+ if(!user||!['admin','atendente'].includes(user.role))fail(403,'Funcionário autorizado necessário');
+ const unit=id(new URL(req.url,'http://localhost').searchParams.get('unit'));
+ const linked=await deviceApi.device(req,pool);
+ if(linked&&(linked.kind!=='terminal'||!same(linked.unit_id,unit)))fail(403,'Equipamento não autorizado');
+ const scope=await pool.query('SELECT 1 FROM flow_user_units a JOIN flow_client_units u ON u.id=a.unit_id AND u.client_id=a.client_id JOIN flow_clients c ON c.id=u.client_id WHERE a.user_id=$1 AND a.client_id=$2 AND a.unit_id=$3 AND u.active AND c.active',[user.id,user.client_id,unit]);
+ if(!scope.rowCount)fail(403,'Unidade não autorizada');
+ const isPending=t=>t.centerHandoff&&!t.centerHandoff.accepted;
+ const find=(state,jid)=>state.queue.find(t=>t.journeyId===jid&&isPending(t));
+ if(req.method==='GET'){
+  const [runtime,routes]=await Promise.all([pool.query('SELECT state FROM flow_client_runtime WHERE unit_id=$1',[unit]),pool.query(routeSelect+' AND s.unit_id=$1 AND s.client_id=$2',[unit,user.client_id])]);
+  return {pending:(runtime.rows[0]?.state?.queue||[]).filter(isPending).map(t=>({journeyId:t.journeyId,code:t.code,serviceId:t.serviceId,priority:t.priority,transferredAt:t.transferredAt,reverseRoutes:routes.rows.filter(r=>same(r.source_service_id,t.serviceId)&&same(r.target_unit_id,t.centerHandoff.sourceUnitId)&&same(r.target_service_id,t.centerHandoff.sourceServiceId)).map(r=>({id:r.id,name:r.client_name+' · '+r.unit_name+' · '+r.target_name}))}))};
+ }
+ if(req.method!=='POST')fail(405,'Método inválido');
+ const a=await read(req),jid=String(a.journeyId||'');
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(jid)||!['accept','return'].includes(a.action))fail(400,'Ação ou jornada inválida');
+ const record=async(db,action,t,u,c,details)=>db.query('INSERT INTO flow_admin_audit(action,client_id,unit_id,details) VALUES($1,$2,$3,$4::jsonb)',[action,c,u,JSON.stringify({journeyId:t.journeyId,actorId:user.id,...details})]);
+ return transaction(pool,async db=>{
+  if(a.action==='accept'){
+   const rt=await db.query('SELECT state FROM flow_client_runtime WHERE unit_id=$1 FOR UPDATE',[unit]);
+   const state=migrate(rt.rows[0]?.state||{}),ticket=find(state,jid);
+   if(!ticket)fail(409,'Encaminhamento já processado ou indisponível');
+   ticket.centerHandoff.accepted=true;
+   await db.query('UPDATE flow_client_runtime SET state=$2::jsonb,revision=revision+1,updated_at=now() WHERE unit_id=$1',[unit,JSON.stringify(state)]);
+   await record(db,'center_handoff_accepted',ticket,unit,user.client_id,{routeId:ticket.centerHandoff.routeId,explicit:true});
+   return {accepted:true,code:ticket.code};
+  }
+  const rid=id(a.reverseRouteId),reason=typeof a.reason==='string'?a.reason.trim():'';
+  if(!reason||reason.length>240)fail(400,'Informe justificativa administrativa, sem dados pessoais');
+  if(!(await db.query('SELECT id FROM flow_center_routes WHERE id=$1 AND active FOR SHARE',[rid])).rowCount)fail(403,'Rota reversa inativa');
+  const r=await db.query(routeSelect+' AND r.id=$1 AND s.unit_id=$2 AND s.client_id=$3',[rid,unit,user.client_id]);
+  if(!r.rowCount)fail(403,'Rota reversa não autorizada');
+  const route=r.rows[0],target=id(route.target_unit_id);
+  if(!await lockMembership(db,route.center_id,unit)||!await lockMembership(db,route.center_id,target))fail(403,'Vínculo inativo');
+  if((await db.query('SELECT id FROM flow_client_services WHERE id=ANY($1::bigint[]) AND active ORDER BY id FOR SHARE',[[route.source_service_id,route.target_service_id]])).rowCount!==2)fail(403,'Serviço inativo');
+  const units=[unit,target].sort((x,y)=>x-y);
+  for(const u of units)await db.query('INSERT INTO flow_client_runtime(unit_id) VALUES($1) ON CONFLICT DO NOTHING',[u]);
+  const rt=await db.query('SELECT unit_id,state FROM flow_client_runtime WHERE unit_id=ANY($1::bigint[]) ORDER BY unit_id FOR UPDATE',[units]);
+  if(rt.rowCount!==2)fail(409,'Fila indisponível');
+  const source=migrate(rt.rows.find(r=>same(r.unit_id,unit)).state),dest=migrate(rt.rows.find(r=>same(r.unit_id,target)).state);
+  const ticket=find(source,jid);
+  if(ticket&&!(await db.query('SELECT 1 FROM flow_center_routes WHERE id=$1 AND center_id=$2',[ticket.centerHandoff.routeId,route.center_id])).rowCount)fail(403,'Rota reversa fora da central original');
+  if(!ticket||!same(ticket.serviceId,route.source_service_id)||!same(ticket.centerHandoff.sourceUnitId,target)||!same(ticket.centerHandoff.sourceServiceId,route.target_service_id))fail(409,'Encaminhamento alterado ou rota não corresponde à origem');
+  // Reuse the queue placement, duplicate checks and data-minimization rules.
+  const result=moveTicket({currents:{0:ticket},history:[]},dest,0,route,reason);
+  source.queue.splice(source.queue.indexOf(ticket),1);
+  for(const u of units)await db.query('UPDATE flow_client_runtime SET state=$2::jsonb,revision=revision+1,updated_at=now() WHERE unit_id=$1',[u,JSON.stringify(same(u,unit)?source:dest)]);
+  for(const [c,u,s,why] of [[user.client_id,unit,route.source_service_id,reason],[route.target_client_id,target,route.target_service_id,null]]){
+   await db.query("INSERT INTO flow_journey_events(journey_id,client_id,unit_id,kind,service_id,target_service_id,actor_user_id,source_unit_id,target_unit_id,route_id,reason) VALUES($1,$2,$3,'transfer',$4,$5,$6,$7,$8,$9,$10)",[jid,c,u,s,route.target_service_id,user.id,unit,target,rid,why]);
+   await record(db,'center_handoff_returned',ticket,u,c,{routeId:rid});
+  }
+  return {returned:true,code:result.code};
+ })
+}
 async function handle(req,res,{pool,send,deviceApi}){
- try{const result=new URL(req.url,'http://localhost').pathname==='/api/center-sharing'?await config(req,pool):await operation(req,pool,deviceApi);return send(res,200,result)}catch(e){return send(res,e.status||503,{error:e.status?e.message:'Operação integrada indisponível'})}
+ try{const p=new URL(req.url,'http://localhost').pathname;const result=p==='/api/center-sharing'?await config(req,pool):p==='/api/center-handoff'?await handoff(req,pool,deviceApi):await operation(req,pool,deviceApi);return send(res,200,result)}catch(e){return send(res,e.status||503,{error:e.status?e.message:'Operação integrada indisponível'})}
 }
 module.exports={handle,deviceServices,hasDeviceService,moveTicket,migrate};

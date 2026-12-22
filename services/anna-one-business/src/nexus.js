@@ -14,7 +14,7 @@ async function get(path,token,fetcher){
   const reader=r.body?.getReader();if(!reader)throw err(503,'Resposta Nexus vazia.');
   const decoder=new TextDecoder();let raw='',size=0;
   while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>1048576){await reader.cancel();throw err(503,'Resposta Nexus excede o limite de consulta.');}raw+=decoder.decode(value,{stream:true});}
-  return JSON.parse(raw+decoder.decode());
+  const data=JSON.parse(raw+decoder.decode());if(data?.schema_version!=='1.0')throw err(503,'Contrato Nexus incompatível.');return data;
  }catch(e){if(e?.status===403||e?.status===503)throw e;throw err(503,'Não foi possível consultar o Nexus. Nenhum vínculo foi criado.');}finally{clearTimeout(timer);}
 }
 function items(rows,mapper){
@@ -22,13 +22,13 @@ function items(rows,mapper){
  const output=rows.map(mapper);if(output.some(x=>!x)||new Set(output.map(x=>x.id)).size!==output.length)throw err(503,'Identificadores Nexus inválidos ou duplicados.');return output;
 }
 export async function nexusOrganizations(token,fetcher=fetch){
- const d=await get('/api/me',token,fetcher);
+ const d=await get('/api/integrations/v1/business/organizations',token,fetcher);
  return items(d?.organizations,x=>valid(x?.id)&&label(x.display_name||x.name)?{id:x.id,name:label(x.display_name||x.name)}:null);
 }
 export async function nexusProjects(token,org,fetcher=fetch){
  if(!valid(org))throw err(400,'Selecione uma organização Nexus válida.');
- const d=await get('/api/projects?org='+encodeURIComponent(org),token,fetcher);
- return items(d?.projects,x=>valid(x?.id)&&label(x.name)&&['project','production'].includes(x.card_type)?{id:x.id,name:label(x.name),kind:x.card_type,status:label(x.completion_status),paused:Boolean(x.paused_at)}:null).filter(x=>x.kind==='project');
+ const d=await get('/api/integrations/v1/business/projects?org='+encodeURIComponent(org),token,fetcher);
+ return items(d?.projects,x=>valid(x?.id)&&label(x.name)&&['project','production'].includes(x.card_type)?{id:x.id,name:label(x.name),kind:x.card_type,status:label(x.completion_status),paused:x.paused===true}:null).filter(x=>x.kind==='project');
 }
 export async function verifyNexusProject(token,org,project,fetcher=fetch){
  if(!valid(project))throw err(400,'Selecione um projeto Nexus válido.');

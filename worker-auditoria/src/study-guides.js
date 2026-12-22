@@ -17,13 +17,32 @@ const clean=(v,n)=>typeof v==="string"?v.trim().slice(0,n):"";
 const date=x=>x==null||x===""||typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x);
 export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
   let identity;
-  try{identity=await verifyBearer(request,env)}catch{return reply({error:"Autenticação central necessária"},401,cors)}
+  try{identity=await verifyBearer(request,env,{cachePublicKeys:true})}catch{return reply({error:"Autenticação central necessária"},401,cors)}
   if(!env.DATABASE_URL)return reply({error:"Banco central indisponível"},503,cors);
   const sql=sqlFactory(env.DATABASE_URL),user=identity.userId;
   try{
+    let grants,isMaster=false;
+    const requested=url.searchParams.get("institution_id"),rootRoute=url.pathname==="/v1/agenda/study-guides";
+    if(requested&&!rootRoute){
+      if(!uuid(requested))return reply({error:"Instituição não autorizada"},403,cors);
+      // All operational links supply a scope. Authorize that one institution in
+      // one indexed query; do not enumerate every institution or cache grants.
+      const rows=await sql`SELECT i.id AS institution_id,i.name,CASE WHEN a.is_master THEN 'master' ELSE m.role::text END AS role,a.is_master
+       FROM public.institutions i CROSS JOIN (SELECT EXISTS(SELECT 1 FROM public.platform_admins WHERE user_id=${user}::uuid) AS is_master) a
+       LEFT JOIN public.memberships m ON m.institution_id=i.id AND m.user_id=${user}::uuid AND m.active=true
+       LEFT JOIN public.modules mo ON mo.code='agenda' AND mo.status='available'
+       LEFT JOIN public.institution_modules im ON im.institution_id=i.id AND im.module_id=mo.id AND im.enabled=true
+       LEFT JOIN public.institutions parent ON parent.id=i.parent_institution_id
+       LEFT JOIN business.master_effective_institution_modules pim ON pim.institution_id=parent.id AND pim.module_id=mo.id
+       LEFT JOIN public.user_module_permissions up ON up.institution_id=i.id AND up.module_id=mo.id AND up.user_id=m.user_id
+       WHERE i.id=${requested}::uuid AND i.status='active' AND (a.is_master OR (
+        m.user_id IS NOT NULL AND im.module_id IS NOT NULL AND (parent.id IS NULL OR (parent.status='active' AND pim.enabled=true))
+        AND ((m.role='institution_admin' AND NOT EXISTS(SELECT 1 FROM public.user_module_permissions p WHERE p.institution_id=i.id AND p.user_id=m.user_id)) OR up.enabled=true)))`;
+      isMaster=rows.some(r=>r.is_master===true);grants=rows.map(({is_master,...g})=>g);
+    }else{
     const master=await sql`SELECT EXISTS(SELECT 1 FROM public.platform_admins WHERE user_id=${user}::uuid) AS ok`;
-    const isMaster=master[0]?.ok===true;
-    const grants=isMaster?await sql`SELECT id AS institution_id,name,'master' AS role FROM public.institutions WHERE status='active' ORDER BY name`:await sql`SELECT m.institution_id,m.role,i.name FROM public.memberships m
+    isMaster=master[0]?.ok===true;
+    grants=isMaster?await sql`SELECT id AS institution_id,name,'master' AS role FROM public.institutions WHERE status='active' ORDER BY name`:await sql`SELECT m.institution_id,m.role,i.name FROM public.memberships m
       JOIN public.institutions i ON i.id=m.institution_id
       JOIN public.institution_modules im ON im.institution_id=i.id AND im.enabled=true
       JOIN public.modules mo ON mo.id=im.module_id AND mo.code='agenda' AND mo.status='available'
@@ -35,6 +54,7 @@ export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
         AND ((m.role='institution_admin' AND NOT EXISTS(
           SELECT 1 FROM public.user_module_permissions p WHERE p.institution_id=i.id AND p.user_id=m.user_id
         )) OR up.enabled=true)`;
+    }
     if(!grants.length)return isMaster&&request.method==="GET"&&url.pathname==="/v1/agenda/study-guides"?reply({is_master:true,manager:true,institution:null,institutions:[],guides:[],subjects:[]},200,cors):reply({error:isMaster?"Cadastre uma instituição antes de criar roteiros":"Sem acesso institucional à Agenda"},403,cors);
     const institution=url.searchParams.get("institution_id")||grants[0].institution_id;
     const grant=grants.find(g=>g.institution_id===institution);
@@ -170,7 +190,8 @@ export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
       if(request.method==="GET"){
         const window=readMonth(url.searchParams.get("month")),page=readPage(url.searchParams),entry=url.searchParams.get("entry_id");if(!window||!page||entry&&!uuid(entry))return reply({error:"Período ou paginação inválidos"},400,cors);
         const assignments=await sql`SELECT id,grade,classroom,subject,academic_year FROM public.agenda_teaching_assignments WHERE institution_id=${institution}::uuid AND active=true AND teacher_user_id=${user}::uuid ORDER BY grade,classroom,subject`;
-        const entries=await sql`SELECT e.*,a.grade,a.classroom,a.subject FROM public.agenda_daily_entries e JOIN public.agenda_teaching_assignments a ON a.id=e.assignment_id WHERE a.institution_id=${institution}::uuid AND (e.author_id=${user}::uuid OR (${manager} AND e.status<>'draft')) AND (${entry}::uuid IS NULL OR e.id=${entry}::uuid) AND (${window.from}::date IS NULL OR e.agenda_date>=${window.from}::date AND e.agenda_date<${window.to}::date) ORDER BY e.agenda_date DESC,e.id DESC LIMIT ${page.limit+(page.paged?1:0)} OFFSET ${page.offset}`;
+        const summaryOnly=url.searchParams.get("summary")==="1"&&!entry;
+        const entries=summaryOnly?await sql`SELECT e.id,e.assignment_id,e.author_id,e.agenda_date,e.status,a.grade,a.classroom,a.subject,true AS summary_only FROM public.agenda_daily_entries e JOIN public.agenda_teaching_assignments a ON a.id=e.assignment_id WHERE a.institution_id=${institution}::uuid AND (e.author_id=${user}::uuid OR (${manager} AND e.status<>'draft')) AND (${entry}::uuid IS NULL OR e.id=${entry}::uuid) AND (${window.from}::date IS NULL OR e.agenda_date>=${window.from}::date AND e.agenda_date<${window.to}::date) ORDER BY e.agenda_date DESC,e.id DESC LIMIT ${page.limit+(page.paged?1:0)} OFFSET ${page.offset}`:await sql`SELECT e.*,a.grade,a.classroom,a.subject FROM public.agenda_daily_entries e JOIN public.agenda_teaching_assignments a ON a.id=e.assignment_id WHERE a.institution_id=${institution}::uuid AND (e.author_id=${user}::uuid OR (${manager} AND e.status<>'draft')) AND (${entry}::uuid IS NULL OR e.id=${entry}::uuid) AND (${window.from}::date IS NULL OR e.agenda_date>=${window.from}::date AND e.agenda_date<${window.to}::date) ORDER BY e.agenda_date DESC,e.id DESC LIMIT ${page.limit+(page.paged?1:0)} OFFSET ${page.offset}`;
         const has_more=page.paged&&entries.length>page.limit;
         return reply({assignments,entries:has_more?entries.slice(0,page.limit):entries,manager,...(page.paged?{pagination:{offset:page.offset,limit:page.limit,has_more}}:{})},200,cors);
       }

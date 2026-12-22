@@ -13,7 +13,44 @@ function decodeBase64Url(value) {
 function parsePart(value) {
   return JSON.parse(new TextDecoder().decode(decodeBase64Url(value)));
 }
-export async function verifyBearer(request, env) {
+// Opt-in for Agenda: cache only public signature keys, never JWTs, sessions or
+// permissions. A cold/expired key set is fetched once per isolate; no stale fallback.
+const publicKeySets=new Map(),KEY_TTL_MS=30000,UNKNOWN_REFRESH_MS=5000;
+async function readPublicKeys(jwksUrl){
+ let response;try{response=await fetch(jwksUrl.toString(),{redirect:"follow"})}catch{invalid("jwks_network")}
+ if(new URL(response.url).origin!==jwksUrl.origin)invalid("jwks_redirect_origin");
+ if(!response.ok)invalid("jwks");
+ let jwks;try{jwks=await response.json()}catch{invalid("jwks_json")}
+ if(!jwks||!Array.isArray(jwks.keys))invalid("jwks");
+ return jwks;
+}
+function matchingKeys(jwks,kid){return jwks.keys.filter(k=>k.kid===kid&&k.kty==="OKP"&&k.crv==="Ed25519"&&(!k.alg||k.alg==="EdDSA")&&(!k.use||k.use==="sig")&&typeof k.x==="string")}
+async function importPublicKey(jwk){try{return await crypto.subtle.importKey("jwk",jwk,"Ed25519",false,["verify"])}catch{invalid("key_import")}}
+async function cachedPublicKey(jwksUrl,issuer,kid){
+ const id=issuer+"\n"+jwksUrl.toString();
+ let entry=publicKeySets.get(id);
+ const begin=()=>{
+  const state={expires:0,loadedAt:0,imports:new Map(),inflight:null};
+  publicKeySets.set(id,state);
+  if(publicKeySets.size>8)for(const k of publicKeySets.keys()){if(k!==id){publicKeySets.delete(k);break}}
+  state.inflight=readPublicKeys(jwksUrl).then(jwks=>{state.jwks=jwks;state.loadedAt=Date.now();state.expires=state.loadedAt+KEY_TTL_MS;state.inflight=null;return state}).catch(e=>{if(publicKeySets.get(id)===state)publicKeySets.delete(id);throw e});
+  return state;
+ };
+ if(!entry||(!entry.inflight&&entry.expires<=Date.now()))entry=begin();
+ if(entry.inflight)entry=await entry.inflight;
+ let keys=matchingKeys(entry.jwks,kid);
+ // A new key ID can appear during rotation. Rate-limit refreshes on unknown IDs.
+ if(keys.length!==1&&Date.now()-entry.loadedAt>=UNKNOWN_REFRESH_MS){
+  const current=publicKeySets.get(id);
+  entry=current&&current!==entry?current:begin();
+  if(entry.inflight)entry=await entry.inflight;
+  keys=matchingKeys(entry.jwks,kid);
+ }
+ if(keys.length!==1)invalid("key");
+ if(!entry.imports.has(kid))entry.imports.set(kid,importPublicKey(keys[0]));
+ return await entry.imports.get(kid);
+}
+export async function verifyBearer(request, env, {cachePublicKeys=false}={}) {
   if (!env.AUTH_ISSUER || !env.AUTH_JWKS_URL) {
     invalid("config");
   }
@@ -38,23 +75,13 @@ export async function verifyBearer(request, env) {
   if (!Number.isInteger(claims.iat) || claims.iat > now + 30) invalid("claims_issued_at");
   if (claims.exp - claims.iat > 900) invalid("claims_lifetime");
   if (claims.nbf !== undefined && (!Number.isInteger(claims.nbf) || claims.nbf > now + 30)) invalid("claims_not_before");
-  let response;
-  try { response = await fetch(jwksUrl.toString(), { redirect: "follow" }); }
-  catch { invalid("jwks_network"); }
-  // Nunca aceitar chaves vindas de um destino fora do endpoint Neon configurado.
-  if (new URL(response.url).origin !== jwksUrl.origin) invalid("jwks_redirect_origin");
-  if (!response.ok) invalid("jwks");
-  let jwks;
-  try { jwks = await response.json(); }
-  catch { invalid("jwks_json"); }
-  if (!jwks || !Array.isArray(jwks.keys)) invalid("jwks");
-  const keys = jwks.keys.filter(k => k.kid === header.kid && k.kty === "OKP" &&
-    k.crv === "Ed25519" && (!k.alg || k.alg === "EdDSA") &&
-    (!k.use || k.use === "sig") && typeof k.x === "string");
-  if (keys.length !== 1) invalid("key");
   let key;
-  try { key = await crypto.subtle.importKey("jwk", keys[0], "Ed25519", false, ["verify"]); }
-  catch { invalid("key_import"); }
+  if(cachePublicKeys)key=await cachedPublicKey(jwksUrl,env.AUTH_ISSUER,header.kid);
+  else{
+   const keys=matchingKeys(await readPublicKeys(jwksUrl),header.kid);
+   if(keys.length!==1)invalid("key");
+   key=await importPublicKey(keys[0]);
+  }
   let verified;
   try {
     verified = await crypto.subtle.verify("Ed25519", key, decodeBase64Url(parts[2]),

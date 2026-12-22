@@ -31,10 +31,10 @@ export async function handleClassDiary(request,url,sql,{institution,user,manager
  if(request.method==="GET"){
   const raw=url.searchParams.get("year"),assignment=url.searchParams.get("assignment_id");
   if(!validDiaryYear(raw)||assignment&&!uuid(assignment))return reply({error:"Informe ano letivo a partir de 2027 e atribuição válida"},400,cors);
-  const year=Number(raw),window=readMonth(url.searchParams.get("month"),year);if(!window)return reply({error:"Mês inválido para o ano letivo"},400,cors);
+  const year=Number(raw),compact=url.searchParams.get("compact")==="1"&&!!assignment,window=readMonth(url.searchParams.get("month"),year);if(!window)return reply({error:"Mês inválido para o ano letivo"},400,cors);
   const assignments=await sql`SELECT a.id,a.grade,a.classroom,a.subject,a.academic_year,a.active,a.teacher_user_id,(a.active AND a.teacher_user_id=${user}::uuid) AS can_import,COALESCE(NULLIF(u.display_name,''),'Docente') AS teacher_name
     FROM public.agenda_teaching_assignments a JOIN public.app_users u ON u.id=a.teacher_user_id
-    WHERE a.institution_id=${institution}::uuid AND a.academic_year=${year} AND (${manager} OR a.teacher_user_id=${user}::uuid)
+    WHERE a.institution_id=${institution}::uuid AND a.academic_year=${year} AND (${manager} OR a.teacher_user_id=${user}::uuid) AND (NOT ${compact}::boolean OR a.id=${assignment||null}::uuid)
     ORDER BY a.grade,a.classroom,a.subject,u.display_name,a.id`;
   if(!assignment)return reply({institution:{id:institution,name},year,assignments,entries:[],selected:null},200,cors);
   const selected=assignments.find(a=>a.id===assignment);
@@ -53,7 +53,7 @@ export async function handleClassDiary(request,url,sql,{institution,user,manager
       AND e.agenda_date>=COALESCE(${window.from}::date,make_date(${year},1,1)) AND e.agenda_date<COALESCE(${window.to}::date,make_date(${year}+1,1,1))
       AND (${manager} OR (a.teacher_user_id=${user}::uuid AND e.author_id=${user}::uuid))
     ORDER BY e.agenda_date,e.id`;
-  return reply({institution:{id:institution,name},year,assignments,selected,entries},200,cors);
+  return reply({institution:{id:institution,name},year,assignments,selected,entries,...(compact?{compact:true}:{})},200,cors);
  }
  if(request.method==="POST"){
   const b=await request.json().catch(()=>null),rows=validateDiaryImport(b,today);

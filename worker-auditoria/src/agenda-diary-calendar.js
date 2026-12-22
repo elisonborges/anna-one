@@ -69,7 +69,7 @@ export async function handleDiaryCalendar(request,url,sql,{institution,user,mana
   const calendar=cal[0]?.config??null;
   const schedules=selected?await sql`SELECT config,updated_at FROM public.agenda_class_schedules WHERE assignment_id=${assignment}::uuid`:[];
   const schedule=schedules[0]?.config??null;
-  const entries=selected?await sql`SELECT e.agenda_date,d.lesson_count,d.confirmed_at,COALESCE(e.updated_at>d.source_updated_at,false) AS source_changed FROM public.agenda_daily_entries e LEFT JOIN public.agenda_class_diary d ON d.entry_id=e.id WHERE e.assignment_id=${assignment}::uuid AND e.agenda_date>=make_date(${year},1,1) AND e.agenda_date<make_date(${year}+1,1,1)`:[];
+  const entries=selected?await sql`SELECT e.agenda_date,d.lesson_count,(d.confirmed_at IS NOT NULL) AS confirmed_at,COALESCE(e.updated_at>d.source_updated_at,false) AS source_changed FROM public.agenda_daily_entries e LEFT JOIN public.agenda_class_diary d ON d.entry_id=e.id WHERE e.assignment_id=${assignment}::uuid AND e.agenda_date>=make_date(${year},1,1) AND e.agenda_date<make_date(${year}+1,1,1)`:[];
   const normalized=entries.map(e=>({...e,agenda_date:e.agenda_date instanceof Date?e.agenda_date.toISOString().slice(0,10):String(e.agenda_date).slice(0,10)}));
   const plan=calculateDiaryPlan(calendar,schedule,normalized,today);
   if(summaryOnly){

@@ -31,7 +31,7 @@ SELECT c.id::text,'diary_closure','diary_closure',a.subject,concat_ws(' · ',a.g
 FROM public.agenda_diary_closures c JOIN public.agenda_teaching_assignments a ON a.id=c.assignment_id CROSS JOIN scope p
 WHERE a.institution_id=p.inst AND a.academic_year>=2027 AND ((p.manager AND c.status='submitted') OR (p.teacher AND a.teacher_user_id=p.actor AND c.status IN ('returned','reopened')))
 
-)
-SELECT (SELECT count(*)::int FROM tasks) AS total,(SELECT COALESCE(jsonb_object_agg(category,n),'{}'::jsonb) FROM (SELECT category,count(*)::int AS n FROM tasks GROUP BY category) x) AS counts,(SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY priority,deadline NULLS LAST,updated,id,kind),'[]'::jsonb) FROM (SELECT * FROM tasks ORDER BY priority,deadline NULLS LAST,updated,id,kind LIMIT ${page.limit} OFFSET ${page.offset}) t) AS tasks`;
+), grouped AS (SELECT category,count(*)::int AS n FROM tasks GROUP BY category)
+SELECT (SELECT COALESCE(sum(n),0)::int FROM grouped) AS total,(SELECT COALESCE(jsonb_object_agg(category,n),'{}'::jsonb) FROM grouped) AS counts,(SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY priority,deadline NULLS LAST,updated,id,kind),'[]'::jsonb) FROM (SELECT * FROM tasks ORDER BY priority,deadline NULLS LAST,updated,id,kind LIMIT ${page.limit} OFFSET ${page.offset}) t) AS tasks`;
  return {...rows[0],...(page.paged?{pagination:{offset:page.offset,limit:page.limit,has_more:page.offset+page.limit>=(rows[0]?.total||0)?false:true}}:{})};
 }

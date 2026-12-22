@@ -455,6 +455,11 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  assert.equal((await call(foreign,"/daily-entries","GET",null,200,b)).entries.length,0);
  const daily=(await call(teacher,"/daily-entries","POST",{assignment_id:assignment,agenda_date:"2026-11-30",content:text},201)).id;
  assert.equal((await call(other,"/daily-entries")).entries.length,0);
+ const brief=await call(teacher,"/daily-entries","GET",null,200,a,{limit:"30",summary:"1"});
+ assert.equal(brief.entries[0].id,daily);assert.equal(brief.entries[0].summary_only,true);assert.equal(brief.entries[0].content,undefined);
+ const detail=await call(teacher,"/daily-entries","GET",null,200,a,{entry_id:daily,summary:"1"});
+ assert.deepEqual(detail.entries[0].content,text);assert.equal((await call(other,"/daily-entries","GET",null,200,a,{entry_id:daily,summary:"1"})).entries.length,0);
+
  await call(teacher,"/daily-entries","PATCH",{id:daily,action:"submit",content:text});
  await call(teacher,"/daily-entries","PATCH",{id:daily,action:"approve",content:text},403);
  await call(manager,"/daily-entries","PATCH",{id:daily,action:"return",content:text,note:"Ajustar"});
@@ -543,7 +548,8 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await runDiary(teacher,"teacher","PATCH",confirmation,200,fixed);
  await runDiary(teacher,"teacher","PATCH",{...confirmation,lesson_count:3},200,fixed);
  const after=await call(teacher,"/class-diary","GET",null,200,a,params);assert.equal(after.entries[0].lesson_count,3);
- const management=await call(manager,"/class-diary","GET",null,200,a,params);assert.equal(management.entries[0].taught_content,confirmation.taught_content);assert.equal(management.entries[0].source_content,null);
+ const management=await call(manager,"/class-diary","GET",null,200,a,params);
+ const compactDiary=await call(manager,"/class-diary","GET",null,200,a,{...params,compact:"1"});assert.equal(compactDiary.compact,true);assert.deepEqual(compactDiary.entries,management.entries);assert.equal(compactDiary.assignments.length,1);assert.equal(management.entries[0].taught_content,confirmation.taught_content);assert.equal(management.entries[0].source_content,null);
  assert.equal(Number((await q("SELECT count(*) AS n FROM agenda_class_diary_history WHERE entry_id=$1",diaryEntry)).rows[0].n),2);
  await q("UPDATE agenda_daily_entries SET updated_at=now()+interval '1 second' WHERE id=$1",diaryEntry);
  assert.equal((await call(teacher,"/class-diary","GET",null,200,a,params)).entries[0].source_changed,true);

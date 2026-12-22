@@ -533,6 +533,8 @@ function renderProjects(){
  const help=$('projects-help');if(help)help.hidden=state.role==='guest';
  $('projects-invite').hidden=state.role!=='admin';
  $('new-project').hidden=!['admin','manager'].includes(state.role);
+ $('template-catalog-toggle').hidden=!['admin','manager'].includes(state.role);
+ if($('template-catalog-toggle').hidden){$('template-catalog').hidden=true;$('template-catalog-list').replaceChildren();}
  $('new-production').hidden=!['admin','manager'].includes(state.role);
  const allowed=['blue','violet','green','orange','pink','teal','slate','indigo','coral','gold','mint','charcoal'];
  for(const p of state.projects){
@@ -1786,7 +1788,8 @@ $('board-archived-toggle').addEventListener('click',async()=>{
 });
 $('board-archived-close').addEventListener('click',()=>{$('board-archived-panel').hidden=true});
 async function openProject(p){
- resetSchedule();
+ resetReuse();resetSchedule();
+ $('reuse-toggle').hidden=p.card_type==='production'||!canManageUI(p);
  state.project=p;
  $('board-archived-toggle').hidden=!canManageUI(p);
  $('board-archived-panel').hidden=true;
@@ -1815,6 +1818,112 @@ async function openProject(p){
  renderTasks();show('board');
  if(canManageUI(p))await loadStandardCardTeam();
 }
+
+
+// Reusable organization-scoped project structures and opt-in recurrence.
+let reuseData=null,reuseRequest=0,reuseBusy=false;
+const reuseNode=(tag,cls,value)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)el.textContent=value;return el};
+const recurrenceLabels={daily:'Diária',weekly:'Semanal',monthly:'Mensal'};
+const recurrenceStatus={waiting:'Aguardando próxima data',generated:'Última execução concluída',blocked:'Autorização não confirmada',unavailable:'Serviço indisponível; nova tentativa pendente'};
+function clearTemplateOptions(){
+ const field=$('project-template');for(const option of [...field.options])if(option.value.startsWith('custom:'))option.remove();
+ $('template-select-feedback').textContent='';
+}
+async function loadTemplateOptions(){
+ clearTemplateOptions();const epoch=state.workspaceEpoch;
+ try{
+  const data=await api('/api/project-templates'+qs());
+  if(epoch!==state.workspaceEpoch||mode!=='project'||!$('dialog').open)return;
+  for(const t of data.templates.filter(x=>x.active)){const option=reuseNode('option','',t.name+' ('+t.task_count+' tarefas)');option.value='custom:'+t.id;$('project-template').append(option)}
+ }catch(error){if(epoch===state.workspaceEpoch&&mode==='project')$('template-select-feedback').textContent='Modelos salvos indisponíveis. Os modelos padrão continuam disponíveis.'}
+}
+async function loadTemplateCatalog(){
+ const host=$('template-catalog-list'),epoch=state.workspaceEpoch;host.textContent='Carregando modelos…';
+ try{
+  const data=await api('/api/project-templates'+qs());if(epoch!==state.workspaceEpoch)return;
+  host.replaceChildren();
+  for(const t of data.templates){
+   const row=reuseNode('div','reuse-row'),info=reuseNode('div','reuse-info');info.append(reuseNode('strong','',t.name),reuseNode('small','muted',t.task_count+' atividades · '+(t.active?'Disponível':'Desativado')));
+   const button=reuseNode('button','secondary',t.active?'Desativar':'Reativar');button.type='button';
+   button.onclick=async()=>{button.disabled=true;try{await api('/api/project-templates/'+t.id+qs(),{method:'PATCH',body:JSON.stringify({active:!t.active})});await loadTemplateCatalog()}catch(e){if(epoch===state.workspaceEpoch)message(e.message,true);button.disabled=false}};
+   row.append(info,button);host.append(row);
+  }
+  if(!data.templates.length)host.textContent='Nenhum modelo salvo. Abra um projeto e selecione Modelos e recorrências.';
+ }catch(e){if(epoch===state.workspaceEpoch)host.textContent=e.message}
+}
+$('template-catalog-toggle').onclick=()=>{const panel=$('template-catalog'),open=panel.hidden;panel.hidden=!open;$('template-catalog-toggle').setAttribute('aria-expanded',String(open));if(open)loadTemplateCatalog()};
+$('template-catalog-refresh').onclick=loadTemplateCatalog;
+function resetReuse(){
+ reuseRequest++;reuseData=null;reuseBusy=false;$('project-reuse').hidden=true;$('reuse-toggle').setAttribute('aria-expanded','false');$('reuse-feedback').textContent='';$('recurrence-list').replaceChildren();$('recurrence-task').replaceChildren();$('template-name').value='';$('template-save').disabled=false;$('recurrence-save').disabled=false;$('recurrence-run').disabled=false;
+}
+function renderReuse(data,selected){
+ reuseData=data;
+ const select=$('recurrence-task');select.replaceChildren();
+ for(const task of state.tasks){const opt=reuseNode('option','',task.title);opt.value=task.id;select.append(opt)}
+ if(state.tasks.some(t=>t.id===selected))select.value=selected;
+ $('recurrence-form').hidden=!data.editable||!state.tasks.length;
+ $('recurrence-run').disabled=!data.editable;
+ $('template-save').disabled=!state.tasks.length;
+ const host=$('recurrence-list');host.replaceChildren();
+ for(const rule of data.rules){
+  const row=reuseNode('div','reuse-row'),info=reuseNode('div','reuse-info');
+  const unavailable=rule.archived_at||rule.deleted_at;
+  const stateLabel=unavailable?'Referência arquivada ou excluída':rule.active?(data.editable?(recurrenceStatus[rule.last_result]||'Ativa'):'Projeto pausado ou concluído'):'Desativada';
+  info.append(reuseNode('strong','',rule.title),reuseNode('small','muted',recurrenceLabels[rule.frequency]+' · Próxima: '+readableDate(rule.next_date)+' · '+rule.generated+' gerada(s)'),reuseNode('small','muted',stateLabel));
+  const actions=reuseNode('div','reuse-actions');
+  if(!unavailable&&data.editable){const edit=reuseNode('button','secondary','Configurar');edit.type='button';edit.onclick=()=>{$('recurrence-task').value=rule.source_task_id;fillRecurrence();$('recurrence-task').focus()};actions.append(edit)}
+  if(rule.active){const pause=reuseNode('button','secondary','Desativar');pause.type='button';pause.onclick=()=>saveRecurrence(rule,false);actions.append(pause)}
+  row.append(info,actions);host.append(row);
+ }
+ if(!data.rules.length)host.textContent='Nenhuma recorrência configurada.';
+ fillRecurrence();
+}
+function fillRecurrence(){
+ const rule=reuseData?.rules.find(r=>r.source_task_id===$('recurrence-task').value);
+ $('recurrence-frequency').value=rule?.frequency||'weekly';
+ const today=todayInFortaleza(),next=scheduleDate(rule?.next_date);
+ $('recurrence-next').min=today;$('recurrence-next').value=next>=today?next:today;
+}
+async function loadReuse(){
+ if(!state.project||!canManageUI(state.project))return;
+ const request=++reuseRequest,id=state.project.id,epoch=state.workspaceEpoch;
+ $('reuse-feedback').textContent='Carregando regras…';
+ try{const data=await api('/api/projects/'+id+'/recurrences'+qs());if(request!==reuseRequest||epoch!==state.workspaceEpoch||state.project?.id!==id)return;renderReuse(data,$('recurrence-task').value);$('reuse-feedback').textContent=''}
+ catch(e){if(request===reuseRequest&&epoch===state.workspaceEpoch)$('reuse-feedback').textContent=e.message}
+}
+$('reuse-toggle').onclick=()=>{if(!$('project-reuse').hidden){resetReuse();return}$('project-reuse').hidden=false;$('reuse-toggle').setAttribute('aria-expanded','true');$('template-name').value=(state.project?.name||'').slice(0,100);loadReuse()};
+$('reuse-refresh').onclick=()=>{if(!reuseBusy)loadReuse()};
+$('recurrence-task').onchange=fillRecurrence;
+$('template-save-form').onsubmit=async e=>{
+ e.preventDefault();if(reuseBusy||!state.project)return;
+ const id=state.project.id,epoch=state.workspaceEpoch,req=reuseRequest;
+ reuseBusy=true;$('template-save').disabled=true;
+ try{const r=await api('/api/projects/'+id+'/template'+qs(),{method:'POST',body:JSON.stringify({name:$('template-name').value.trim()})});if(epoch===state.workspaceEpoch&&req===reuseRequest)$('reuse-feedback').textContent='Modelo salvo com '+r.task_count+' atividades. Selecione-o em Novo projeto.'}
+ catch(error){if(epoch===state.workspaceEpoch&&req===reuseRequest)$('reuse-feedback').textContent=error.message}
+ finally{if(epoch===state.workspaceEpoch&&req===reuseRequest){reuseBusy=false;$('template-save').disabled=false}}
+};
+async function saveRecurrence(rule,active){
+ if(reuseBusy||!state.project||!reuseData)return;
+ const id=state.project.id,epoch=state.workspaceEpoch,req=reuseRequest,task=rule?.source_task_id||$('recurrence-task').value;
+ const body={revision:rule?.revision||0,active,frequency:$('recurrence-frequency').value,next_date:$('recurrence-next').value};
+ reuseBusy=true;$('recurrence-save').disabled=true;
+ try{await api('/api/projects/'+id+'/recurrences/'+task+qs(),{method:'PUT',body:JSON.stringify(body)});
+  if(epoch===state.workspaceEpoch&&req===reuseRequest){await loadReuse();$('reuse-feedback').textContent=active?'Recorrência configurada.':'Recorrência desativada; tarefas existentes preservadas.'}
+ }catch(e){if(epoch===state.workspaceEpoch&&req===reuseRequest)$('reuse-feedback').textContent=e.message}
+ finally{if(epoch===state.workspaceEpoch&&state.project?.id===id){reuseBusy=false;$('recurrence-save').disabled=false}}
+}
+$('recurrence-form').onsubmit=e=>{e.preventDefault();saveRecurrence(reuseData?.rules.find(r=>r.source_task_id===$('recurrence-task').value),true)};
+$('recurrence-run').onclick=async()=>{
+ if(reuseBusy||!state.project||!reuseData?.editable)return;
+ const project=state.project,epoch=state.workspaceEpoch,req=reuseRequest;
+ reuseBusy=true;$('recurrence-run').disabled=true;
+ try{const result=await api('/api/projects/'+project.id+'/recurrences/run'+qs(),{method:'POST',body:'{}'});
+  if(epoch!==state.workspaceEpoch||req!==reuseRequest)return;
+  if(result.created){await openProject(project);$('project-reuse').hidden=false;$('reuse-toggle').setAttribute('aria-expanded','true');$('template-name').value=project.name.slice(0,100)}
+  await loadReuse();$('reuse-feedback').textContent=result.created+' tarefa(s) gerada(s) · '+result.blocked+' bloqueada(s) por autorização · '+result.failed+' falha(s) temporária(s).';
+ }catch(e){if(epoch===state.workspaceEpoch&&req===reuseRequest)$('reuse-feedback').textContent=e.message}
+ finally{if(epoch===state.workspaceEpoch&&state.project?.id===project.id){reuseBusy=false;$('recurrence-run').disabled=!reuseData?.editable}}
+};
 
 // Gantt planning is scoped to the currently selected project and institution.
 let scheduleData=null,scheduleRequest=0,scheduleBusy=false;
@@ -2278,6 +2387,7 @@ function modal(type,task=null){
  $('subtask-add').disabled=type==='edit'&&!canManageUI(state.project);
  if(type==='edit')showTaskDetailTab('details');
  $('dialog').showModal();
+ if(type==='project')loadTemplateOptions();
  if(type==='edit')$('tab-task-details').focus();else $('field-name').focus();
 }
 
@@ -2438,7 +2548,7 @@ $('filter-treatment').addEventListener('change',renderTasks);
 async function selectWorkspace(institutionId){
  const choice=state.organizations.find(o=>o.master_institution_id===institutionId);
  if(!choice)throw Error('Instituição não autorizada.');
- const select=$('org');select.disabled=true;state.workspaceEpoch++;state.org=null;state.role=null;
+ const select=$('org');select.disabled=true;state.workspaceEpoch++;resetReuse();$('template-catalog').hidden=true;$('template-catalog-list').replaceChildren();$('template-catalog-toggle').setAttribute('aria-expanded','false');clearTemplateOptions();state.org=null;state.role=null;
  state.projects=[];state.tasks=[];state.members=[];state.project=null;state.institutionData=null;
  currentApprovalProject=null;centralData={requests:[],projects:[]};teamAssignments={projects:[],tasks:[],subtasks:[]};selectedTeamCard=null;
  logoUploadData=null;notificationInbox=[];calendarItems=[];calendarSelectedDay=null;reportSnapshot=null;dashboardSnapshot=null;

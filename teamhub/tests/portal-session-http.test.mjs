@@ -49,6 +49,10 @@ test('real HTTP server: verified Portal bridge, scoped workspaces, denied cross-
   const readOnly=await schedule('10000000-0000-4000-8000-000000000002',otherCard,cookie);assert.equal(readOnly.status,200);assert.equal((await readOnly.json()).editable,false);
   assert.equal((await schedule('10000000-0000-4000-8000-000000000002',otherCard,cookie,'PUT',{revision:0,plan:schedulePlan})).status,403);
   assert.equal((await schedule(oa,card,mc)).status,200);
+  const templatesRead=await fetch(base+'/api/project-templates?org='+oa,{headers:{Cookie:cookie}});assert.equal(templatesRead.status,200);
+  assert.equal((await fetch(base+'/api/project-templates?org=10000000-0000-4000-8000-000000000002',{headers:{Cookie:cookie}})).status,403);
+  assert.equal((await fetch(base+'/api/projects/'+card+'/recurrences?org='+oa,{headers:{Cookie:cookie}})).status,200);
+  assert.equal((await fetch(base+'/api/projects/'+otherCard+'/recurrences?org='+oa,{headers:{Cookie:cookie}})).status,404);
   // Recipient was initially authorized, but its verified e-mail changed between assignment and delivery.
   // No actual external provider is available in the fixture. A provider call rather than an authorization block would return failed, not blocked.
   const guarded=await mutate('/api/cards/'+card+'/assign',{email:'staff@example.test'});

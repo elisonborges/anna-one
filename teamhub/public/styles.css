@@ -1740,3 +1740,25 @@ body:has(#signin:not([hidden])) #signin-feedback:empty{display:none}
 .schedule-buttons{display:flex;flex-wrap:wrap;gap:8px}
 .schedule-explain{font-size:11px;margin-bottom:0}
 @media(max-width:750px){.schedule-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.schedule-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.schedule-fields>label:first-child{grid-column:1/-1}.schedule-row{grid-template-columns:minmax(0,1fr);gap:5px}.schedule-axis{margin-left:0}.schedule-rail{height:24px}.schedule-task-link{min-height:34px}.schedule-buttons>button{flex:1 1 140px}}
+
+/* v0.1.89 — modelos e controles de recorrência */
+#template-catalog,#project-reuse{padding:14px;min-width:0;margin:0 0 12px}
+#template-catalog[hidden],#project-reuse[hidden],#recurrence-form[hidden]{display:none!important}
+#template-catalog .section-head,#project-reuse .section-head{gap:8px;flex-wrap:wrap;margin-bottom:9px}
+#template-catalog h2,#project-reuse h2{font-size:18px;margin-bottom:4px}
+#template-catalog p,#project-reuse p{margin:4px 0;font-size:12px;line-height:1.5}
+.reuse-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.reuse-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}
+.reuse-card{background:var(--tint);border:1px solid var(--line);border-radius:10px;padding:11px;min-width:0;display:grid;gap:7px}
+.reuse-card h3,.recurrence-heading h3{font-size:15px;margin:0}
+.reuse-card label{min-width:0;margin:0}
+.reuse-card :is(input,select){display:block;width:100%;min-width:0;min-height:44px;margin-top:4px;padding:8px}
+.reuse-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.reuse-card button{justify-self:start}
+.recurrence-heading{margin-top:14px}
+.recurrence-heading>div{flex:1 1 250px;min-width:0}
+.reuse-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);min-width:0;flex-wrap:wrap}
+.reuse-info{display:grid;gap:3px;flex:1 1 175px;min-width:0;overflow-wrap:anywhere}
+.reuse-info strong{font-size:13px}.reuse-info small{font-size:11px}
+#reuse-feedback:empty,#template-select-feedback:empty{display:none}
+@media(max-width:750px){.reuse-grid{grid-template-columns:minmax(0,1fr)}.reuse-card button{width:100%}.reuse-row .reuse-actions{justify-content:flex-start}.reuse-actions button{min-height:44px}}

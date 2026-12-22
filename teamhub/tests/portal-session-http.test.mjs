@@ -26,6 +26,11 @@ test('real HTTP server: verified Portal bridge, scoped workspaces, denied cross-
   assert.equal((await bridge(master,'https://nexus.annaone.com.br',cookie)).status,403);
   const m=await bridge(master);assert.equal(m.status,200);const mc=m.headers.get('set-cookie').split(';')[0];
   const ml=await fetch(base+'/api/me',{headers:{Cookie:mc}});assert.equal(ml.status,200);assert.deepEqual((await ml.json()).organizations.map(x=>x.role),['admin','admin','admin']);
+  // Business dedicated Master contract: separate from every cookie-only application route.
+  const bi='/api/integrations/v1/business/',auth={Authorization:'Bearer '+await signed(master)};
+  const bo=await fetch(base+bi+'organizations',{headers:auth});assert.equal(bo.status,200,await bo.clone().text());assert.deepEqual((await bo.json()).organizations.map(o=>Object.keys(o).sort()),[['id','name'],['id','name'],['id','name']]);assert.equal(bo.headers.get('access-control-allow-origin'),null);
+  const bp=await fetch(base+bi+'projects?org='+oa,{headers:auth});assert.equal(bp.status,200,await bp.clone().text());assert.deepEqual(await bp.json(),{schema_version:'1.0',projects:[{id:'40000000-0000-4000-8000-000000000001',name:'Synthetic project',card_type:'project',completion_status:'active',paused:false}]});
+  for(const [target,method,headers,status] of [[bi+'organizations','GET',{},401],[bi+'organizations','GET',{Cookie:mc},403],[bi+'organizations','GET',{Authorization:'Bearer '+await signed(member)},403],[bi+'organizations','GET',{...auth,Origin:'https://annaone.com.br'},403],[bi+'organizations','POST',auth,405],[bi+'organizations','OPTIONS',auth,405],[bi+'projects','GET',auth,400],[bi+'projects?org=10000000-0000-4000-8000-000000000009','GET',auth,403],['/api/me','GET',auth,401]])assert.equal((await fetch(base+target,{method,headers})).status,status,target);
   const directoryHealth=await fetch(base+'/health/directory');assert.deepEqual(await directoryHealth.json(),{directory:'connected'});
   const team=await fetch(base+'/api/members?org='+oa,{headers:{Cookie:mc}});assert.equal(team.status,200,await team.clone().text());
   const people=(await team.json()).members;assert.deepEqual(people.map(m=>[m.auth_subject,m.role,m.active,m.portal_access]),[[member,'manager',true,'authorized'],[denied,'member',false,'blocked']]);

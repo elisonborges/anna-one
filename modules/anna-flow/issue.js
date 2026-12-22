@@ -150,11 +150,10 @@ async function resume(){
   }catch(e){note('authStatus','O vínculo do dispositivo não está disponível. Verificando a sessão da Produção...')}
   deviceMode=false;deviceCredential='';
  }
- const saved=storedProduction();
- if(!saved){note('authStatus','Entre na Produção com sua conta de funcionário para emitir senhas, ou vincule um totem/recepção.');return}
+ let saved=storedProduction();
  try{
-  token=saved.token;
-  const me=await api('/api/me');pendingKey='flowIssuePending:user:'+me.userId;
+  token='Portal-Flow';
+  const me=await api('/api/me');saved={token:'Portal-Flow',clientId:me.clientId};sessionStorage.setItem('flowProductionSession',JSON.stringify(saved));pendingKey='flowIssuePending:user:'+me.userId;
   if(!['admin','atendente'].includes(me.role)||Number(me.clientId)!==Number(saved.clientId))throw Error('Sessão operacional sem permissão');
   if(!me.units?.length)throw Error('Funcionário sem unidade autorizada');
   fill('unit',me.units);$('unit').disabled=false;await catalog();authorized();

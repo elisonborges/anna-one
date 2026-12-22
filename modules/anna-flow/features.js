@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id),note=s=>$('status').textContent=s;
 let data=null,actor='',editing=null,epoch=0,busy=false;
 async function api(body,client=$('client').value,unit=$('unit').value){
  const q=new URLSearchParams();if(actor==='master'&&client)q.set('client',client);if(unit)q.set('unit',unit);
- const headers={'Content-Type':'application/json'};try{const t=JSON.parse(sessionStorage.getItem('flowProductionSession')||'null')?.token;if(t)headers.Authorization='Bearer '+t}catch{}
+ const headers={'Content-Type':'application/json'};try{const t=JSON.parse(sessionStorage.getItem('flowProductionSession')||'null')?.token;if(t==='Portal-Flow')headers.Authorization='Bearer '+t}catch{}
  const r=await fetch('/api/features?'+q,{method:body?'POST':'GET',headers,cache:'no-store',body:body?JSON.stringify(body):undefined});const j=await r.json();if(!r.ok)throw Error(j.error||'Configuração indisponível.');return j
 }
 function fill(id,rows,empty,prior){const el=$(id);el.replaceChildren(new Option(empty,''),...rows.map(x=>new Option(x.name,x.id)));if(rows.some(x=>String(x.id)===String(prior)))el.value=String(prior)}

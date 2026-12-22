@@ -8,20 +8,8 @@ const attempts=new Map();
 // Exchange a verified AnnA One Master session for a local Flow session.
 // The bearer token is validated by Supabase Auth and Master authorization by RLS.
 async function verifyMaster(jwt){
-if(typeof jwt!=='string'||jwt.length<32||jwt.length>8192)return null;
-const base='https://tnvghprwltbziivlxeod.supabase.co',key='sb_publishable_yI9_7tD4RwGrjolPjiq9vg_oSGpxxFR';
-const headers={apikey:key,authorization:'Bearer '+jwt};
-const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),8000);
-try{
-const u=await fetch(base+'/auth/v1/user',{headers,signal:ctrl.signal});
-if(!u.ok)return null;const user=await u.json();if(!/^[a-f0-9-]{36}$/i.test(String(user.id||''))||!user.email)return null;
-const r=await fetch(base+'/rest/v1/platform_admins?select=user_id&user_id=eq.'+encodeURIComponent(user.id)+'&limit=1',{headers,signal:ctrl.signal});
-if(!r.ok)return null;const rows=await r.json();if(!Array.isArray(rows)||rows.length!==1||rows[0].user_id!==user.id)return null;
-return {id:user.id,email:email(user.email)};
-}finally{clearTimeout(timer)}
+ try{const c=await require('./portal-sso').context(jwt);return c.master?{id:c.user_id,email:c.email}:null}catch{return null}
 }
-
-
 // Current Portal authority (Neon Auth + AnnA One authorization Worker).
 // Do not infer Master from client claims or fall back to a legacy identity provider.
 async function verifyNeonMaster(jwt,fetcher=fetch){
@@ -38,7 +26,13 @@ async function verifyNeonMaster(jwt,fetcher=fetch){
 }
 
 async function body(req){let s='';for await(const c of req){s+=c;if(s.length>4096)throw Error('Dados excessivos')}return JSON.parse(s)}
-async function session(req,pool){const secret=/^Bearer (fc_[a-f0-9]{64})$/i.exec(req.headers.authorization||'')?.[1]||/(?:^|;\s*)flow_central_session=(fc_[a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1];if(!secret)return null;const q=await pool.query('SELECT s.supabase_user_id AS id,s.id AS session_id,s.email FROM flow_master_sessions s WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now()',[digest(secret)]);return q.rows[0]||null}
+async function session(req,pool){
+ const secret=/^Bearer (fc_[a-f0-9]{64})$/i.exec(req.headers.authorization||'')?.[1]||/(?:^|;\s*)flow_central_session=(fc_[a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1];
+ if(!secret)return null;const q=await pool.query('SELECT s.supabase_user_id AS id,s.id AS session_id,s.email,pc.session_id AS portal_claim_id FROM flow_master_sessions s LEFT JOIN flow_portal_session_claims pc ON pc.session_id=s.id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now()',[digest(secret)]);
+ const row=q.rows[0];if(!row)return null;
+ if(row.portal_claim_id&&!await require('./portal-sso').authorizeSession(req,pool,row.session_id,'master','master'))return null;
+ return row
+}
 function cookie(res,secret){res.setHeader('Set-Cookie','flow_central_session='+secret+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=28800')}
 async function handle(req,res,{pool,send,legacyAuth}){try{
 const path=new URL(req.url,'http://localhost').pathname;

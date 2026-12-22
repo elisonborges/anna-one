@@ -25,7 +25,7 @@ pool.query('SELECT id,unit_id,name,destination_type,active FROM flow_client_dest
 pool.query('SELECT id,unit_id,name,theme,notice,messages,active,public_key FROM flow_signage_profiles WHERE client_id=$1 ORDER BY id',[clientId])]);
 return send(res,200,{clients:c.rows,units:units.rows,services:services.rows,destinations:destinations.rows,panels:panels.rows})}
 if(req.method!=='POST')return send(res,405,{error:'Método não permitido'});
-const a=await readBody(req);let result;
+const a=await readBody(req);if(['client','client_update'].includes(a.type))return send(res,403,{error:'Cadastre e atualize instituições no Portal AnnA One. O Flow recebe o vínculo central.'});let result;
 switch(a.type){
 case 'client_update': {
  const client=id(a.clientId),name=str(a.name,160).replace(/\\s+/g,' '),segment=str(a.segment,32);

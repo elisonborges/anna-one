@@ -152,7 +152,7 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
   if(Object.values(state.currents).some(x=>x.code===code)||state.queue.some(x=>x.code===code))throw Error('Senha já está em atendimento ou na fila');
   state.noShows.splice(index,1);
   const when=new Date().toISOString();
-  const {destinationId,destination,calledAt,recalledAt,recallCount,noShowAt,...pending}=c;
+  const {destinationId,destination,calledAt,recalledAt,recallCount,noShowAt,extraTimeRequestedAt,...pending}=c;
   // Retorno entra no fim da fila da mesma prioridade, preservando a senha.
   state.queue.push({...pending,returnedAt:when});
   const h=state.history.find(x=>x.code===code&&x.status==='nao_compareceu');

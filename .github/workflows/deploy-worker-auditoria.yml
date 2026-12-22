@@ -28,7 +28,7 @@ jobs:
       - name: Obter código corrigido do Worker
         uses: actions/checkout@v4
         with:
-          ref: 88a0a342db0092c6b475b6fc3d5879c41edf5f46
+          ref: a8d271b33614035c4584c70c963cc15d5e850fc4
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
@@ -95,7 +95,7 @@ jobs:
           done
           status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$BASE/v1/admin/organization-invitations")
           test "$status" = 401 || { echo "Convites: HTTP $status (esperado 401)"; exit 1; }
-          for route in access people study-guides/my-assignments study-guides/editorial-distribution study-guides/editorial-inbox study-guides/archive-year study-guides/daily-entries/compile study-guides/assignment-import study-guides/pending-tasks study-guides/institutional-report study-guides/print-jobs study-guides/class-diary study-guides/class-diary/calendar study-guides/class-diary/replicate study-guides/class-diary/closure study-guides/class-diary/curriculum study-guides/class-diary/interoperability; do
+          for route in access people study-guides/my-assignments study-guides/editorial-distribution study-guides/editorial-inbox study-guides/archive-year study-guides/daily-entries/compile study-guides/assignment-import study-guides/pending-tasks study-guides/institutional-report study-guides/print-jobs study-guides/class-diary study-guides/class-diary/calendar study-guides/class-diary/replicate study-guides/class-diary/closure study-guides/class-diary/curriculum study-guides/class-diary/interoperability study-guides/reviewer study-guides/operations-status; do
             status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -H 'Origin: https://agenda.annaone.com.br' "$BASE/v1/agenda/$route")
             test "$status" = 401 || { echo "Rota $route: HTTP $status (esperado 401)"; exit 1; }
           done

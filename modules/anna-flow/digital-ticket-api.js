@@ -11,8 +11,8 @@ function normalizePolicy(a){
  if(!a||typeof a.enabled!=='boolean'||typeof a.print_qr!=='boolean'||(!a.enabled&&a.print_qr)||!Number.isInteger(a.validity_minutes)||a.validity_minutes<30||a.validity_minutes>2880)throw invalid(400,'Política de senha digital inválida');
  return {enabled:a.enabled,print_qr:a.print_qr,validity_minutes:a.validity_minutes}
 }
-async function policy(db,unit,lock=false){
- const q=await db.query('SELECT enabled,print_qr,validity_minutes FROM flow_digital_ticket_policies WHERE unit_id=$1'+(lock?' FOR SHARE':''),[unit]);
+async function policy(db,unit,lock=false,raw=false){
+ const q=await db.query('SELECT enabled,print_qr,validity_minutes FROM flow_digital_ticket_policies WHERE unit_id=$1'+(raw?'':" AND flow_feature_allowed(unit_id,'digital_ticket')")+(lock?' FOR SHARE':''),[unit]);
  return q.rows?.[0]||defaults;
 }
 async function issue(db,scope,ticket,providedToken){
@@ -70,11 +70,11 @@ async function publicLookup(req,res,{pool,send}){
    if(!q.rowCount)throw invalid(404,noTicket);
    const ticket=q.rows[0],events=await cx.query(eventSQL,[ticket.journey_id]);
    const result=project(ticket,events.rows.slice(0,100));result.timelineLimited=events.rows.length>100;
-   if(result.status==='concluida'){const p=await cx.query("SELECT p.protocol_code,p.completed_at,COALESCE(c.enabled AND p.completed_at+make_interval(hours=>c.request_hours)>now(),false) AS report_enabled FROM flow_journey_protocols p JOIN flow_digital_tickets t ON t.journey_id=p.journey_id LEFT JOIN flow_journey_report_policies c ON c.unit_id=t.origin_unit_id WHERE p.journey_id=$1",[ticket.journey_id]);if(p.rowCount){result.protocol=p.rows[0].protocol_code;result.completedAt=p.rows[0].completed_at;result.reportAvailable=p.rows[0].report_enabled===true&&mail.ready()}}
+   if(result.status==='concluida'){const p=await cx.query("SELECT p.protocol_code,p.completed_at,COALESCE(c.enabled AND flow_feature_allowed(t.origin_unit_id,'reports') AND p.completed_at+make_interval(hours=>c.request_hours)>now(),false) AS report_enabled FROM flow_journey_protocols p JOIN flow_digital_tickets t ON t.journey_id=p.journey_id LEFT JOIN flow_journey_report_policies c ON c.unit_id=t.origin_unit_id WHERE p.journey_id=$1",[ticket.journey_id]);if(p.rowCount){result.protocol=p.rows[0].protocol_code;result.completedAt=p.rows[0].completed_at;result.reportAvailable=p.rows[0].report_enabled===true&&mail.ready()}}
    await cx.query('COMMIT');
    return send(res,200,result);
   }catch(e){await cx.query('ROLLBACK').catch(()=>{});throw e}finally{cx.release()}
- }catch(e){return send(res,e.status||503,{error:e.status?e.message:'Acompanhamento temporariamente indisponível.'})}
+ }catch(e){if(e.code==='P1530')return send(res,403,{error:'Recurso não disponibilizado pelo Master para esta unidade.'});return send(res,e.status||503,{error:e.status?e.message:'Acompanhamento temporariamente indisponível.'})}
 }
 async function settings(req,res,{pool,send}){
  try{
@@ -90,7 +90,7 @@ async function settings(req,res,{pool,send}){
  if(req.method==='GET'){
   const code=new URL(req.url,'http://localhost').searchParams.get('code')?.trim()||null;
   if(code&&(!/^[A-Za-z0-9-]{1,64}$/.test(code)))throw invalid(400,'Código inválido');
-  const [p,q]=await Promise.all([policy(pool,unit),pool.query('SELECT journey_id,code,priority,created_at,expires_at FROM flow_digital_tickets WHERE origin_unit_id=$1 AND client_id=$2 AND revoked_at IS NULL AND expires_at>now() AND ($3::text IS NULL OR code=$3) ORDER BY created_at DESC,journey_id LIMIT 100',[unit,u.client_id,code])]);
+  const [p,q]=await Promise.all([policy(pool,unit,false,true),pool.query('SELECT journey_id,code,priority,created_at,expires_at FROM flow_digital_tickets WHERE origin_unit_id=$1 AND client_id=$2 AND revoked_at IS NULL AND expires_at>now() AND ($3::text IS NULL OR code=$3) ORDER BY created_at DESC,journey_id LIMIT 100',[unit,u.client_id,code])]);
   return send(res,200,{policy:p,tickets:q.rows})
  }
  if(req.method!=='POST')throw invalid(405,'Método inválido');
@@ -118,6 +118,6 @@ async function settings(req,res,{pool,send}){
  await cx.query('INSERT INTO flow_admin_audit(action,client_id,unit_id,details) VALUES($1,$2,$3,$4::jsonb)',['digital_ticket_'+a.action,u.client_id,unit,JSON.stringify({actorId:u.id,journeyId:a.journeyId})]);
  await cx.query('COMMIT');return send(res,200,result)
  }catch(e){await cx.query('ROLLBACK').catch(()=>{});throw e}finally{cx.release()}
- }catch(e){return send(res,e.status||503,{error:e.status?e.message:'Configuração de senha digital indisponível.'})}
+ }catch(e){if(e.code==='P1530')return send(res,403,{error:'Recurso não disponibilizado pelo Master para esta unidade.'});return send(res,e.status||503,{error:e.status?e.message:'Configuração de senha digital indisponível.'})}
 }
 module.exports={policy,issue,publicLookup,settings,hash,project,eventSQL,normalizePolicy,limiter};

@@ -25,6 +25,7 @@ const grantSelect=`SELECT DISTINCT s.id,s.name,s.unit_id,u.name AS unit_name,c.n
  JOIN flow_client_services s ON s.id=g.service_id AND s.active
  JOIN flow_client_units u ON u.id=s.unit_id JOIN flow_clients c ON c.id=u.client_id
  WHERE g.active AND d.active AND d.revoked_at IS NULL
+ AND flow_feature_allowed(d.unit_id,'centers') AND flow_feature_allowed(s.unit_id,'centers')
  AND EXISTS(SELECT 1 FROM (${activeMembers}) m WHERE m.center_id=g.center_id AND m.unit_id=d.unit_id)
  AND EXISTS(SELECT 1 FROM (${activeMembers}) m WHERE m.center_id=g.center_id AND m.unit_id=s.unit_id)`;
 async function deviceServices(db,deviceId){return (await db.query(grantSelect+' AND d.id=$1 ORDER BY client_name,unit_name,name',[deviceId])).rows}
@@ -39,7 +40,7 @@ async function hasDeviceService(db,deviceId,unit,service,lock=false){
  const args=[deviceId,unit,service??null];
  if(lock){
   const q=await db.query(`SELECT g.center_id,d.unit_id AS home_unit FROM flow_center_device_services g JOIN flow_devices d ON d.id=g.device_id JOIN flow_client_services s ON s.id=g.service_id
-   WHERE g.active AND d.active AND d.revoked_at IS NULL AND d.kind IN ('totem','recepcao') AND s.active AND d.id=$1 AND s.unit_id=$2 AND s.id=$3 FOR SHARE OF g,d,s`,args);
+   WHERE g.active AND d.active AND d.revoked_at IS NULL AND d.kind IN ('totem','recepcao') AND s.active AND d.id=$1 AND s.unit_id=$2 AND s.id=$3 AND flow_feature_allowed(d.unit_id,'centers') AND flow_feature_allowed(s.unit_id,'centers') FOR SHARE OF g,d,s`,args);
   for(const r of q.rows)if(await lockMembership(db,r.center_id,r.home_unit)&&await lockMembership(db,r.center_id,unit))return true;
   return false
  }
@@ -111,7 +112,7 @@ async function operation(req,pool,deviceApi){
  const access=await pool.query('SELECT 1 FROM flow_user_units a JOIN flow_client_units u ON u.id=a.unit_id AND u.client_id=a.client_id JOIN flow_clients c ON c.id=u.client_id WHERE a.user_id=$1 AND a.client_id=$2 AND a.unit_id=$3 AND u.active AND c.active',[user.id,user.client_id,unit]);
  if(!access.rowCount)fail(403,'Unidade não autorizada');
  if(req.method==='GET'){
-  const result=await pool.query(routeSelect+' AND s.unit_id=$1 AND s.client_id=$2 ORDER BY tc.name,tu.name,t.name',[unit,user.client_id]);
+  const result=await pool.query(routeSelect+" AND flow_feature_allowed(s.unit_id,'centers') AND flow_feature_allowed(t.unit_id,'centers') AND"+' s.unit_id=$1 AND s.client_id=$2 ORDER BY tc.name,tu.name,t.name',[unit,user.client_id]);
   return {routes:result.rows.map(r=>({id:r.id,sourceServiceId:r.source_service_id,name:r.client_name+' · '+r.unit_name+' · '+r.target_name}))}
  }
  if(req.method!=='POST')fail(405,'Método inválido');
@@ -122,7 +123,7 @@ async function operation(req,pool,deviceApi){
  return transaction(pool,async db=>{
   // Serialize against changes to the route; membership and active service are rechecked.
   const locked=await db.query('SELECT id FROM flow_center_routes WHERE id=$1 AND active FOR SHARE',[rid]);if(!locked.rowCount)fail(403,'Rota não autorizada');
-  const q=await db.query(routeSelect+' AND r.id=$1 AND s.unit_id=$2 AND s.client_id=$3',[rid,unit,user.client_id]);if(!q.rowCount)fail(403,'Rota não autorizada');
+  const q=await db.query(routeSelect+" AND flow_feature_allowed(s.unit_id,'centers') AND flow_feature_allowed(t.unit_id,'centers') AND"+' r.id=$1 AND s.unit_id=$2 AND s.client_id=$3',[rid,unit,user.client_id]);if(!q.rowCount)fail(403,'Rota não autorizada');
   const route=q.rows[0],target=id(route.target_unit_id);
   if(!await lockMembership(db,route.center_id,unit)||!await lockMembership(db,route.center_id,target))fail(403,'Vínculo inativo');
   if((await db.query('SELECT id FROM flow_client_services WHERE id=ANY($1::bigint[]) AND active ORDER BY id FOR SHARE',[[route.source_service_id,route.target_service_id]])).rowCount!==2)fail(403,'Serviço inativo');
@@ -134,7 +135,7 @@ async function operation(req,pool,deviceApi){
   const sourceRow=runtimes.rows.find(r=>same(r.unit_id,unit)),targetRow=runtimes.rows.find(r=>same(r.unit_id,target));
   const source=migrate(sourceRow.state),dest=migrate(targetRow.state);
   // Recheck following queue locks, so revoked routes and deactivated resources fail closed.
-  if(!(await db.query(routeSelect+' AND r.id=$1 AND s.unit_id=$2 AND s.client_id=$3',[rid,unit,user.client_id])).rowCount)fail(403,'Rota desativada');
+  if(!(await db.query(routeSelect+" AND flow_feature_allowed(s.unit_id,'centers') AND flow_feature_allowed(t.unit_id,'centers') AND"+' r.id=$1 AND s.unit_id=$2 AND s.client_id=$3',[rid,unit,user.client_id])).rowCount)fail(403,'Rota desativada');
   const current=source.currents[String(desk)];
   if(!current||current.code!==a.expectedCode||current.calledAt!==a.expectedCalledAt)fail(409,'A chamada mudou. Atualize o atendimento antes de encaminhar');
   await workflow.assertCrossAllowed(db,current.journeyId);
@@ -205,6 +206,6 @@ async function handoff(req,pool,deviceApi){
  })
 }
 async function handle(req,res,{pool,send,deviceApi}){
- try{const p=new URL(req.url,'http://localhost').pathname;const result=p==='/api/center-sharing'?await config(req,pool):p==='/api/center-handoff'?await handoff(req,pool,deviceApi):await operation(req,pool,deviceApi);return send(res,200,result)}catch(e){return send(res,e.status||503,{error:e.status?e.message:'Operação integrada indisponível'})}
+ try{const p=new URL(req.url,'http://localhost').pathname;const result=p==='/api/center-sharing'?await config(req,pool):p==='/api/center-handoff'?await handoff(req,pool,deviceApi):await operation(req,pool,deviceApi);return send(res,200,result)}catch(e){if(e.code==='P1530')return send(res,403,{error:'Recurso não disponibilizado pelo Master para esta unidade.'});return send(res,e.status||503,{error:e.status?e.message:'Operação integrada indisponível'})}
 }
 module.exports={handle,deviceServices,hasDeviceService,moveTicket,migrate};

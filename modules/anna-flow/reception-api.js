@@ -67,6 +67,6 @@ async function handle(req,res,{pool,send}){
  let p;try{p=normalizePolicy(JSON.parse(raw))}catch{return send(res,400,{error:'Política inválida'})}
  const db=await pool.connect();try{await db.query('BEGIN');await db.query('INSERT INTO flow_reception_policies(service_id,name_mode,document_mode,triage_enabled,view_mode,retention_days) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(service_id) DO UPDATE SET name_mode=EXCLUDED.name_mode,document_mode=EXCLUDED.document_mode,triage_enabled=EXCLUDED.triage_enabled,view_mode=EXCLUDED.view_mode,retention_days=EXCLUDED.retention_days,updated_at=now()',[service,p.name_mode,p.document_mode,p.triage_enabled,p.view_mode,p.retention_days]);await db.query('INSERT INTO flow_admin_audit(action,client_id,unit_id,details) VALUES($1,$2,$3,$4::jsonb)',['reception_policy',u.client_id,unit,JSON.stringify({service,actorId:u.id,...p})]);await db.query('COMMIT')}catch(e){await db.query('ROLLBACK');throw e}finally{db.release()}
  return send(res,200,{policy:p});
- }catch{return send(res,503,{error:'Recepção indisponível'})}
+ }catch(e){if(e.code==='P1530')return send(res,403,{error:'Recurso não disponibilizado pelo Master para esta unidade.'});return send(res,503,{error:'Recepção indisponível'})}
 }
 module.exports={handle,policy,prepare,save,normalizePolicy};

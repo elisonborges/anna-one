@@ -22,7 +22,7 @@ function derivedToken(unit,request,device,secret=process.env.FLOW_WEB_ENTRY_KEY|
  return crypto.createHmac('sha256',secret).update(JSON.stringify(['anna-flow-web-v1',String(unit),request,device])).digest('base64url')
 }
 async function read(req,limit=4096){let s='';for await(const c of req){s+=c;if(s.length>limit)fail(413,'Solicitação muito grande')}try{return JSON.parse(s)}catch{fail(400,'JSON inválido')}}
-async function policy(db,unit,lock=false){const q=await db.query('SELECT enabled,mode,service_ids,weekdays,opens_at,closes_at,daily_limit,device_limit,waiting_limit,onsite_minutes,remote_days FROM flow_web_entry_policies WHERE unit_id=$1'+(lock?' FOR SHARE':''),[unit]);return q.rows?.[0]||defaults}
+async function policy(db,unit,lock=false,raw=false){const q=await db.query('SELECT enabled,mode,service_ids,weekdays,opens_at,closes_at,daily_limit,device_limit,waiting_limit,onsite_minutes,remote_days FROM flow_web_entry_policies WHERE unit_id=$1'+(raw?'':" AND flow_feature_allowed(unit_id,'web_entry')")+(lock?' FOR SHARE':''),[unit]);return q.rows?.[0]||defaults}
 const activeServices=`SELECT s.id,s.name,s.priority_enabled,COALESCE(r.name_mode,'off') AS name_mode,COALESCE(r.document_mode,'off') AS document_mode
  FROM flow_client_services s LEFT JOIN flow_reception_policies r ON r.service_id=s.id
  WHERE s.unit_id=$1 AND s.active AND s.id=ANY($2::bigint[]) ORDER BY s.name,s.id`;
@@ -110,7 +110,7 @@ async function publicEndpoint(req,res,{pool,send}){
  await db.query('COMMIT');
  return send(res,201,{code:issued.result.code,priority:a.priority,issuedAt:issued.result.issuedAt,alreadyIssued:false,digitalTicket:{token:issued.digitalReceipt.token,expiresAt:issued.digitalReceipt.expiresAt}})
  }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e}finally{db.release()}
- }catch(e){return send(res,e.status||(e.code==='23505'?409:503),{error:e.status?e.message:e.code==='23505'?'Solicitação já processada. Verifique sua senha.':'Não foi possível emitir. Consulte a recepção se o problema persistir.'})}
+ }catch(e){if(e.code==='P1530')return send(res,403,{error:'Recurso não disponibilizado pelo Master para esta unidade.'});return send(res,e.status||(e.code==='23505'?409:503),{error:e.status?e.message:e.code==='23505'?'Solicitação já processada. Verifique sua senha.':'Não foi possível emitir. Consulte a recepção se o problema persistir.'})}
 }
 async function settings(req,res,{pool,send}){
  try{
@@ -124,7 +124,7 @@ async function settings(req,res,{pool,send}){
  const scope=async db=>db.query('SELECT 1 FROM flow_user_units a JOIN flow_client_units un ON un.id=a.unit_id AND un.client_id=a.client_id JOIN flow_clients c ON c.id=un.client_id WHERE a.user_id=$1 AND a.client_id=$2 AND a.unit_id=$3 AND un.active AND c.active',[user.id,user.client_id,unit]);
  if(!(await scope(pool)).rowCount)fail(403,'Unidade não autorizada.');
  if(req.method==='GET'){
-  const [p,services,q,dp]=await Promise.all([policy(pool,unit),pool.query("SELECT s.id,s.name,COALESCE(r.name_mode,'off') AS name_mode,COALESCE(r.document_mode,'off') AS document_mode FROM flow_client_services s LEFT JOIN flow_reception_policies r ON r.service_id=s.id WHERE s.unit_id=$1 AND s.active ORDER BY s.name",[unit]),pool.query('SELECT mode,expires_at FROM flow_web_entry_codes WHERE unit_id=$1 AND revoked_at IS NULL AND expires_at>now()',[unit]),digital.policy(pool,unit)]);
+  const [p,services,q,dp]=await Promise.all([policy(pool,unit,false,true),pool.query("SELECT s.id,s.name,COALESCE(r.name_mode,'off') AS name_mode,COALESCE(r.document_mode,'off') AS document_mode FROM flow_client_services s LEFT JOIN flow_reception_policies r ON r.service_id=s.id WHERE s.unit_id=$1 AND s.active ORDER BY s.name",[unit]),pool.query('SELECT mode,expires_at FROM flow_web_entry_codes WHERE unit_id=$1 AND revoked_at IS NULL AND expires_at>now()',[unit]),digital.policy(pool,unit)]);
   return send(res,200,{policy:p,services:eligible(services.rows).map(s=>({id:s.id,name:s.name})),activeCode:q.rows[0]||null,digitalEnabled:dp.enabled})
  }
  if(req.method!=='POST')fail(405,'Método inválido.');
@@ -157,6 +157,6 @@ async function settings(req,res,{pool,send}){
  await db.query('INSERT INTO flow_admin_audit(action,client_id,unit_id,details) VALUES($1,$2,$3,$4::jsonb)',['web_entry_'+a.action,user.client_id,unit,JSON.stringify({actorId:user.id,...details})]);
  await db.query('COMMIT');return send(res,200,result)
  }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e}finally{db.release()}
- }catch(e){return send(res,e.status||503,{error:e.status?e.message:'Configuração da entrada web indisponível.'})}
+ }catch(e){if(e.code==='P1530')return send(res,403,{error:'Recurso não disponibilizado pelo Master para esta unidade.'});return send(res,e.status||503,{error:e.status?e.message:'Configuração da entrada web indisponível.'})}
 }
 module.exports={publicEndpoint,settings,normalizePolicy,localWindow,derivedToken,eligible,requestHashOf,deviceHashOf};

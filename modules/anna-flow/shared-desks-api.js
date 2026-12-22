@@ -83,6 +83,6 @@ async function handle(req,res,{pool,send}){
  await db.query('INSERT INTO flow_admin_audit(action,client_id,details) VALUES($1,$2,$3::jsonb)',['shared_desk_registry',client,JSON.stringify({type:a.type,actor:master.email||'master',record:result.rows[0]})]);
  await db.query('COMMIT');return send(res,200,{saved:result.rows[0]});
  }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e}finally{db.release()}
- }catch(e){return send(res,e.status||(e.code==='23505'?409:503),{error:e.status?e.message:e.code==='23505'?'Cadastro duplicado':'Não foi possível configurar o guichê compartilhado'})}
+ }catch(e){if(e.code==='P1530')return send(res,403,{error:'Recurso não disponibilizado pelo Master para esta unidade.'});return send(res,e.status||(e.code==='23505'?409:503),{error:e.status?e.message:e.code==='23505'?'Cadastro duplicado':'Não foi possível configurar o guichê compartilhado'})}
 }
 module.exports={handle,windowDates};

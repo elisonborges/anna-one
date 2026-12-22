@@ -107,6 +107,6 @@ async function handle(req,res,{pool,send,deviceApi}){
    }else fail(400,'Ação inválida.');
    await db.query('COMMIT');return send(res,200,result);
   }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e}finally{db.release()}
- }catch(e){return send(res,e.status||503,{error:e.status?e.message:'Operação de fluxo indisponível.'})}
+ }catch(e){if(e.code==='P1530')return send(res,403,{error:'Recurso não disponibilizado pelo Master para esta unidade.'});return send(res,e.status||503,{error:e.status?e.message:'Operação de fluxo indisponível.'})}
 }
 module.exports={handle,moveWaiting,findOpen};

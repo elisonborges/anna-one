@@ -27,7 +27,7 @@ async function scope(db,service){const q=await db.query(serviceQuery,[service]);
 async function timezone(db,unit){const q=await db.query('SELECT state FROM flow_client_runtime WHERE unit_id=$1',[unit]);const z=q.rows[0]?.state?.ticketSettings?.timezone;return tenant.timezones.includes(z)?z:'America/Fortaleza'}
 async function grant(db,t,lock=false){
  if(typeof t!=='string'||!pattern.test(t))fail(404,unavailable);
- const first=(await db.query('SELECT service_id FROM flow_appointment_links WHERE token_hash=$1',[hash(t)])).rows[0];if(!first)fail(404,unavailable);
+ const first=(await db.query("SELECT l.service_id FROM flow_appointment_links l JOIN flow_client_services s ON s.id=l.service_id WHERE l.token_hash=$1 AND flow_feature_allowed(s.unit_id,'appointments')",[hash(t)])).rows[0];if(!first)fail(404,unavailable);
  const p=await policy(db,first.service_id,lock),s=await scope(db,first.service_id);
  if(!p.enabled||!p.public_booking||!eligible(await reception.policy(db,s.id)))fail(404,unavailable);
  const r=await db.query('SELECT 1 FROM flow_appointment_links WHERE service_id=$1 AND token_hash=$2 AND revoked_at IS NULL AND expires_at>now()',[s.id,hash(t)]);if(!r.rowCount)fail(404,unavailable);
@@ -119,7 +119,7 @@ async function publicEndpoint(req,res,{pool,send}){
    }else fail(400,'Ação inválida.');
    await db.query('COMMIT');return send(res,200,result)
   }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e}finally{db.release()}
- }catch(e){return send(res,e.status||(['23505','P0001'].includes(e.code)?409:503),{error:e.status?e.message:['23505','P0001'].includes(e.code)?'Reserva, retorno ou horário indisponível.':'Agendamento temporariamente indisponível.'})}
+ }catch(e){if(e.code==='P1530')return send(res,403,{error:'Recurso não disponibilizado pelo Master para esta unidade.'});return send(res,e.status||(['23505','P0001'].includes(e.code)?409:503),{error:e.status?e.message:['23505','P0001'].includes(e.code)?'Reserva, retorno ou horário indisponível.':'Agendamento temporariamente indisponível.'})}
 }
 const scopeSQL='SELECT u.id,u.name FROM flow_user_units a JOIN flow_client_units u ON u.id=a.unit_id AND u.client_id=a.client_id JOIN flow_clients c ON c.id=u.client_id WHERE a.user_id=$1 AND a.client_id=$2 AND u.active AND c.active';
 async function returnJourney(db,protocol,s){
@@ -181,6 +181,6 @@ async function staff(req,res,{pool,send}){
    if(admin)await db.query('INSERT INTO flow_admin_audit(action,client_id,unit_id,details) VALUES($1,$2,$3,$4::jsonb)',['appointment_'+a.action,user.client_id,unit,JSON.stringify({actorId:user.id,serviceId:service})]);
    await db.query('COMMIT');return send(res,200,result)
   }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e}finally{db.release()}
- }catch(e){return send(res,e.status||(['23505','P0001'].includes(e.code)?409:503),{error:e.status?e.message:['23505','P0001'].includes(e.code)?'Horário lotado, fechado ou retorno já cadastrado.':'Operação de agenda indisponível.'})}
+ }catch(e){if(e.code==='P1530')return send(res,403,{error:'Recurso não disponibilizado pelo Master para esta unidade.'});return send(res,e.status||(['23505','P0001'].includes(e.code)?409:503),{error:e.status?e.message:['23505','P0001'].includes(e.code)?'Horário lotado, fechado ou retorno já cadastrado.':'Operação de agenda indisponível.'})}
 }
 module.exports={publicEndpoint,staff,defaults,normalizePolicy,eligible,checkWindow,isAvailable,tokenForTicket,deviceHash,reserve,changeBooking};

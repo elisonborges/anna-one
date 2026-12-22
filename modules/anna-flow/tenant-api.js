@@ -109,9 +109,10 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  const dest=id(a.destinationId);
  const destination=await client.query('SELECT id,name FROM flow_client_destinations WHERE unit_id=$1 AND id=$2 AND active=true',[unit,dest]);
  if(!destination.rowCount)throw Error('Destino não pertence à unidade');
- let idx=state.queue.findIndex(q=>q.serviceId===serviceId&&q.priority==='preferencial');
- if(idx<0)idx=state.queue.findIndex(q=>q.serviceId===serviceId);
- if(idx<0)throw Error('Fila vazia');
+ const eligible=q=>q.serviceId===serviceId&&(!q.centerHandoff?.requiresAcceptance||q.centerHandoff.accepted===true);
+ let idx=state.queue.findIndex(q=>eligible(q)&&q.priority==='preferencial');
+ if(idx<0)idx=state.queue.findIndex(eligible);
+ if(idx<0)throw Error(state.queue.some(q=>q.serviceId===serviceId)?'Encaminhamento aguarda aceite administrativo':'Fila vazia');
  const called={...state.queue.splice(idx,1)[0],destinationId:dest,destination:destination.rows[0].name,calledAt:new Date().toISOString()};
  journey.ensure(called);if(called.centerHandoff&&!called.centerHandoff.accepted){
   called.centerHandoff.accepted=true;
@@ -195,7 +196,7 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  await client.query('UPDATE flow_client_runtime SET state=$2::jsonb,revision=$3,updated_at=now() WHERE unit_id=$1',[unit,JSON.stringify(state),revision]);
  await client.query('INSERT INTO flow_admin_audit(action,client_id,unit_id,details) VALUES($1,$2,$3,$4::jsonb)',[a.type,unitResult.rows[0].client_id,unit,JSON.stringify(result)]);
  await client.query('COMMIT');return send(res,200,linked&&['totem','recepcao'].includes(linked.kind)?{revision,result}:{revision,state:visibleState(state),result});
- }catch(e){await client.query('ROLLBACK').catch(()=>{});return send(res,400,{error:e.code?'Operação não concluída; procure a administração':e.message})}finally{client.release()}
+ }catch(e){await client.query('ROLLBACK').catch(()=>{});return send(res,400,{error:e.code==='P0001'&&/^Guichê (compartilhado|físico)/.test(e.message)?e.message:e.code?'Operação não concluída; procure a administração':e.message})}finally{client.release()}
  }catch(e){return send(res,400,{error:e.message})}
 }
 module.exports=handle;

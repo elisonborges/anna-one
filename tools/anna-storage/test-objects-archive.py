@@ -26,10 +26,10 @@ with tempfile.TemporaryDirectory() as tmp:
     blocked(lambda:objects.verify_objects(out,b"x"*32))
     data=bytearray((out/(id+".anna")).read_bytes());data[-1]^=1;(out/(id+".anna")).write_bytes(data)
     blocked(lambda:objects.verify_objects(out,key))
-    def annual(dest,closed=True,value="A"):
+    def annual(dest,closed=True,value="A",version=2):
         raw=p/"raw.gz"
         with gzip.open(raw,"wt",encoding="utf-8") as f:
-            for line in [{"table":"_scope","row":{"institution_exists":True,"institution_id":inst,"academic_year":2027,"past_year":True,"all_assignments_closed":closed,"assignment_count":1,"deletion_authorized":False}},{"table":"agenda_daily_entries","row":{"id":id,"value":value}}]:f.write(json.dumps(line)+"\n")
+            for line in [{"table":"_scope","row":{"institution_exists":True,"institution_id":inst,"academic_year":2027,"export_version":version,"past_year":True,"all_assignments_closed":closed,"assignment_count":1,"deletion_authorized":False}},{"table":"agenda_daily_entries","row":{"id":id,"value":value}}]:f.write(json.dumps(line)+"\n")
         seal(raw,dest,key,"agenda-year",{"institution_id":inst,"academic_year":2027})
     for name in ["one","two","now"]:(p/name).mkdir()
     first=p/"one"/"year.anna";second=p/"two"/"year.anna";current=p/"now"/"year.anna"
@@ -40,4 +40,5 @@ with tempfile.TemporaryDirectory() as tmp:
     blocked(lambda:preflight.evidence(first,second,changed,key))
     opened=p/"open.anna";annual(opened,closed=False)
     blocked(lambda:preflight.evidence(first,second,opened,key))
+    old=p/"old.anna";annual(old,version=1);blocked(lambda:preflight.evidence(first,second,old,key))
 print("OBJECT_ARCHIVE_RESULT: backup de objetos, hash, manifesto, falha de provedor e preflight aprovados")

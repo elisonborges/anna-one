@@ -1,3 +1,4 @@
+import {agendaArchiveYear} from "./agenda-archive.js";
 import { neon } from "@neondatabase/serverless";
 import { verifyBearer } from "./auth.js";
 import {institutionalReport,validReportPeriod} from "./agenda-institutional-report.js";
@@ -75,6 +76,14 @@ export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
     }
     if(printOperator&&!printOperation)return reply({error:"Perfil Reprografia: acesso exclusivo à fila e confirmação de cópias"},403,cors);
     // Lista mínima de vínculos do docente, sem conteúdo de aulas e sem dados de colegas.
+    // Read-only annual archive. Not a full database dump; no restore endpoint.
+    if(url.pathname===base+"/archive-year"){
+      if(!isMaster&&grant.role!=="institution_admin")return reply({error:"Arquivo restrito ao Master ou administrador institucional"},403,cors);
+      if(request.method!=="GET")return reply({error:"Método não permitido"},405,cors);
+      const raw=url.searchParams.get("year");
+      if(!url.searchParams.get("institution_id")||!/^\d{4}$/.test(raw||"")||Number(raw)<2027||Number(raw)>2100)return reply({error:"Informe instituição e ano entre 2027 e 2100"},400,cors);
+      const r=await agendaArchiveYear(sql,institution,Number(raw),user);return reply(r,r.status,cors);
+    }
     if(url.pathname===base+"/my-assignments"){
       if(request.method!=="GET")return reply({error:"Método não permitido"},405,cors);
       if(grant.role!=="teacher")return reply({error:"Acesso exclusivo ao docente"},403,cors);

@@ -29,6 +29,7 @@ INSERT INTO public.memberships(institution_id,user_id,role) VALUES('{A}','{U}','
 INSERT INTO public.agenda_teaching_assignments(id,institution_id,teacher_user_id,academic_year,grade,classroom,subject) VALUES('{X}','{A}','{U}',2027,'5','A','Ciências'),('{Y}','{B}','{U}',2027,'5','B','Ciências');
 INSERT INTO public.agenda_daily_entries(assignment_id,author_id,agenda_date,content) VALUES('{X}','{U}','2027-02-01','{{"classContent":"EXCLUSIVO_A"}}'),('{Y}','{U}','2027-02-01','{{"classContent":"EXCLUSIVO_B"}}');
 INSERT INTO public.agenda_daily_entry_history(entry_id,actor_id,snapshot) SELECT id,'{U}',content FROM public.agenda_daily_entries WHERE assignment_id='{X}';""")
+sql(SRC,"""DO $$ DECLARE t record; BEGIN FOR t IN SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relname LIKE 'agenda_%' LOOP EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',t.relname); END LOOP; END $$""")
 sql(SRC,"CREATE DATABASE anna_restore_p10")
 with tempfile.TemporaryDirectory() as tmp:
     p=Path(tmp); key=p/"key"; wrong=p/"wrong"; pack=p/"backup.anna"; year=p/"2027.anna"; extracted=p/"2027.jsonl"
@@ -40,6 +41,8 @@ with tempfile.TemporaryDirectory() as tmp:
     corrupted=p/"corrupt.anna"; data=bytearray(pack.read_bytes());data[len(data)//2]^=1;corrupted.write_bytes(data)
     tool("verify","--key",key,"--input",corrupted,ok=False)
     tool("restore-local","--key",key,"--input",pack)
+    assert sql(DST,"SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relname LIKE 'agenda_%' AND NOT c.relrowsecurity")=="0"
+    assert sql(DST,"SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname LIKE 'agenda_%' AND EXISTS(SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE')")=="0"
     tables=sql(SRC,"SELECT quote_ident(schemaname)||'.'||quote_ident(tablename) FROM pg_tables WHERE schemaname IN ('public','neon_auth','business') ORDER BY 1").splitlines()
     total=0
     for table in tables:
@@ -49,12 +52,19 @@ with tempfile.TemporaryDirectory() as tmp:
         total+=int(before.split(":")[0])
     tool("restore-local","--key",key,"--input",pack,ok=False)
     tool("restore-local","--key",key,"--input",pack,ok=False,env={**ENV,"ANNA_RESTORE_DATABASE_URL":SRC})
+    sql(SRC,"CREATE DATABASE anna_restore_nonempty")
+    occupied=urlunsplit((urlsplit(SRC).scheme,urlsplit(SRC).netloc,"/anna_restore_nonempty","",""))
+    sql(occupied,"CREATE FUNCTION public.fixture_existing() RETURNS integer LANGUAGE sql AS 'SELECT 1'")
+    tool("restore-local","--key",key,"--input",pack,ok=False,env={**ENV,"ANNA_RESTORE_DATABASE_URL":occupied})
+    assert sql(occupied,"SELECT public.fixture_existing()")=="1"
+
     tool("archive-year","--key",key,"--institution",A,"--year","2027","--output",year)
     assert json.loads(tool("verify","--key",key,"--input",year))["kind"]=="agenda-year"
     tool("extract-year","--key",key,"--input",year,"--output",extracted)
     entries=[json.loads(line) for line in extracted.read_text().splitlines()]
     assert entries[0]["table"]=="_scope" and entries[0]["row"]["assignment_count"]==1
     assert entries[0]["row"]["deletion_authorized"] is False
+    assert entries[0]["row"]["export_version"]==2
     assert entries[0]["row"]["all_assignments_closed"] is False
     assert "EXCLUSIVO_A" in extracted.read_text() and "EXCLUSIVO_B" not in extracted.read_text()
     counts=Counter(x["table"] for x in entries)

@@ -8,16 +8,23 @@ WITH
  c AS (SELECT x.* FROM public.agenda_diary_closures x JOIN a ON a.id=x.assignment_id),
  cal AS (SELECT x.* FROM public.agenda_school_calendars x JOIN scope s USING(institution_id,academic_year)),
  g AS (SELECT x.* FROM public.agenda_study_guides x JOIN scope s USING(institution_id,academic_year)),
- j AS (SELECT x.* FROM public.agenda_print_jobs x JOIN scope s USING(institution_id) WHERE extract(year FROM x.agenda_date)=s.academic_year),
- ex AS (SELECT x.* FROM public.agenda_diary_export_events x JOIN a ON a.id=x.assignment_id JOIN scope s ON s.institution_id=x.institution_id),
  docs AS (SELECT x.* FROM public.agenda_communications_central x JOIN scope s USING(institution_id) WHERE extract(year FROM x.created_at AT TIME ZONE 'America/Fortaleza')=s.academic_year),
+ j AS (SELECT x.* FROM public.agenda_print_jobs x JOIN scope s USING(institution_id)
+  WHERE CASE x.snapshot->>'kind'
+   WHEN 'study_guide' THEN EXISTS(SELECT 1 FROM g WHERE g.id::text=x.snapshot->>'guide_id')
+   WHEN 'communication' THEN EXISTS(SELECT 1 FROM docs WHERE docs.id::text=x.snapshot->>'document_id')
+   ELSE extract(year FROM x.agenda_date)=s.academic_year END),
+ ex AS (SELECT x.* FROM public.agenda_diary_export_events x JOIN a ON a.id=x.assignment_id JOIN scope s ON s.institution_id=x.institution_id),
  data AS (
  SELECT 0 AS rank,'_scope'::text AS name,jsonb_build_object(
  'institution_exists',EXISTS(SELECT 1 FROM inst),'institution_id',s.institution_id,'academic_year',s.academic_year,
  'captured_at',transaction_timestamp(),'assignment_count',(SELECT count(*) FROM a),
  'past_year',s.academic_year<extract(year FROM now() AT TIME ZONE 'America/Fortaleza'),
  'all_assignments_closed',EXISTS(SELECT 1 FROM cal) AND EXISTS(SELECT 1 FROM a) AND NOT EXISTS(
- SELECT 1 FROM a WHERE NOT EXISTS(SELECT 1 FROM c,cal WHERE c.assignment_id=a.id AND c.status='closed' AND c.period_start=(cal.config->>'start')::date AND c.period_end=(cal.config->>'end')::date)),
+ SELECT 1 FROM a CROSS JOIN cal WHERE NOT COALESCE((
+ SELECT range_agg(daterange(c.period_start,c.period_end,'[]')) @> daterange((cal.config->>'start')::date,(cal.config->>'end')::date,'[]')
+ FROM c WHERE c.assignment_id=a.id AND c.status='closed'),false)),
+ 'export_version',2,
  'archive_only',true,'deletion_authorized',false) AS row FROM scope s
  UNION ALL SELECT 1,'institutions',jsonb_build_object('id',id,'name',name,'parent_institution_id',parent_institution_id) FROM inst
  UNION ALL SELECT 2,'agenda_teaching_assignments',to_jsonb(a) FROM a
@@ -44,6 +51,7 @@ WITH
  UNION ALL SELECT 23,'agenda_editorial_delivery',to_jsonb(x) FROM public.agenda_editorial_delivery x JOIN j ON j.id=x.job_id JOIN scope s ON s.institution_id=x.institution_id
  UNION ALL SELECT 24,'agenda_communications_central',to_jsonb(docs) FROM docs
  UNION ALL SELECT 25,'agenda_distribution',to_jsonb(x) FROM public.agenda_distribution x JOIN docs ON docs.id=x.document_id JOIN scope s ON s.institution_id=x.institution_id
+ UNION ALL SELECT 26,'agenda_assignment_import_batches',to_jsonb(x) FROM public.agenda_assignment_import_batches x JOIN scope s USING(institution_id) WHERE x.assignment_ids && ARRAY(SELECT id FROM a)
 )
 SELECT jsonb_build_object('table',name,'row',row)::text FROM data ORDER BY rank,row->>'id',row->>'entry_id',row->>'assignment_id';
 COMMIT;

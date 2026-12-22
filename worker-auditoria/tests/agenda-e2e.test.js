@@ -1,3 +1,4 @@
+import {agendaArchiveYear} from "../src/agenda-archive.js";
 import {agendaPendingTasks} from "../src/agenda-pending-tasks.js";
 import {handleAgendaPeople} from "../src/agenda-people.js";
 import {handleAnnaStorage} from "../src/anna-storage.js";
@@ -709,6 +710,36 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await call(printer,"/class-diary/curriculum","GET",null,403,a,curriculumParams);
  await interop(manager,{...exportBody,template_id:template2.id},409);
  assert.equal((await interop(manager,null,200)).events.length,2);
+ // Annual recovery archive: direct role, whole scope, source data unchanged, cross-year print.
+ const archiveGuide=randomUUID(),archiveJob=randomUUID();
+ await q("INSERT INTO agenda_study_guides(id,institution_id,grade,classroom,title,academic_year,created_by) VALUES($1,$2,'5º','A','Roteiro anual fictício',2027,$3)",archiveGuide,a,manager);
+ await q("INSERT INTO agenda_print_jobs(id,institution_id,approved_by,grade,classroom,agenda_date,snapshot,copies) VALUES($1,$2,$3,'5º','A','2028-01-03',$4::jsonb,1)",archiveJob,a,manager,JSON.stringify({kind:"study_guide",guide_id:archiveGuide,academic_year:2027,title:"Arquivo fictício"}));
+ const archivedBefore=(await q("SELECT count(*)::int n FROM agenda_daily_entries")).rows[0].n;
+ const archiveParams={year:"2027"},archiveA=await call(adminA,"/archive-year","GET",null,200,a,archiveParams);
+ assert.equal(archiveA.records[0].row.export_version,2);assert.equal(archiveA.records[0].row.deletion_authorized,false);
+ assert.equal(archiveA.records.length,archiveA.count);
+ assert.ok(archiveA.records.some(x=>x.table==="agenda_print_jobs"&&x.row.id===archiveJob));
+ assert.ok(archiveA.records.some(x=>x.table==="agenda_assignment_import_batches"));
+ assert.ok(archiveA.records.every(x=>!x.row.institution_id||x.row.institution_id===a));
+ assert.ok(!archiveA.records.some(x=>x.row.id===foreignAssignment));
+ await call(manager,"/archive-year","GET",null,403,a,archiveParams);
+ await call(teacher,"/archive-year","GET",null,403,a,archiveParams);
+ await call(printer,"/archive-year","GET",null,403,a,archiveParams);
+ await call(adminA,"/archive-year","GET",null,403,b,archiveParams);
+ await call(adminA,"/archive-year","GET",null,400,a,{year:"2026"});
+ await call(adminA,"/archive-year","POST",{},405,a,archiveParams);
+ assert.equal((await q("SELECT count(*)::int n FROM agenda_daily_entries")).rows[0].n,archivedBefore);
+ // A civil annual closure covers a narrower institutional calendar. No deletion permission.
+ const closedInst=randomUUID(),closedAssign=randomUUID();
+ await q("INSERT INTO institutions(id,name,slug) VALUES($1,'Arquivo fechamento','archive-closure')",closedInst);
+ await q("INSERT INTO memberships(institution_id,user_id,role) VALUES($1,$2,'teacher')",closedInst,teacher);
+ await q("INSERT INTO agenda_teaching_assignments(id,institution_id,teacher_user_id,academic_year,grade,classroom,subject) VALUES($1,$2,$3,2027,'5º','A','Artes')",closedAssign,closedInst,teacher);
+ await q("INSERT INTO agenda_school_calendars(institution_id,academic_year,config,updated_by) VALUES($1,2027,$2::jsonb,$3)",closedInst,JSON.stringify({start:"2027-02-01",end:"2027-12-01",exceptions:[]}),masterUser);
+ await q("INSERT INTO agenda_diary_closures(assignment_id,period_start,period_end,status,snapshot,submitted_by,updated_by) VALUES($1,'2027-01-01','2027-12-31','closed','{}'::jsonb,$2,$3)",closedAssign,teacher,masterUser);
+ const closedArchive=await call(masterUser,"/archive-year","GET",null,200,closedInst,archiveParams);assert.equal(closedArchive.records[0].row.all_assignments_closed,true);assert.equal(closedArchive.records[0].row.deletion_authorized,false);
+ // The snapshot query itself must deny a revoked/unauthorized actor even if called directly.
+ assert.equal((await agendaArchiveYear(adapter(),a,2027,manager)).status,403);
+
  await q("UPDATE user_module_permissions SET enabled=false WHERE user_id=$1",teacher);
  await call(teacher,"/pending-tasks","GET",null,403);
 });
@@ -730,3 +761,5 @@ test("Normalização de profissionais não aceita elevação de perfil ou e-mail
 test("Convite usa segredo aleatório de 256 bits e hash",async()=>{const a=newInviteToken(),b=newInviteToken();assert.match(a,/^[a-f0-9]{64}$/);assert.notEqual(a,b);assert.notEqual(await inviteHash(a),a);assert.equal(await inviteHash(a),await inviteHash(a))});
 
 test("Calendário sinaliza origem alterada e lançamento sem previsão",()=>{const cal={start:"2027-01-11",end:"2027-01-16",exceptions:[]},schedule={weekly:[{weekday:1,slots:[{start:"07:00",end:"07:50"}]}],exceptions:[]};const p=calculateDiaryPlan(cal,schedule,[{agenda_date:"2027-01-11",lesson_count:1,confirmed_at:"yes",source_changed:true},{agenda_date:"2027-01-13",confirmed_at:null}], "2027-01-16");assert.equal(p.totals.changed_dates,1);assert.equal(p.totals.unplanned_dates,1);assert.equal(p.rows.find(r=>r.date==="2027-01-11").status,"changed");assert.equal(p.rows.find(r=>r.date==="2027-01-13").status,"unplanned")});
+
+test("Arquivo anual não entrega pacote parcial acima do limite",async()=>{const r=await agendaArchiveYear(async()=>[{records:null,count:20001,bytes:999}],randomUUID(),2027);assert.equal(r.status,413);assert.equal(r.records,undefined)});

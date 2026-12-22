@@ -118,10 +118,11 @@ def connection_env(name):
                PGDATABASE=unquote(parsed.path[1:]), PGUSER=unquote(parsed.username),
                PGPASSWORD=unquote(parsed.password or ""), PGCONNECT_TIMEOUT="10")
     if parsed.hostname != "127.0.0.1":
-        env["PGSSLMODE"] = "require"
+        env["PGSSLMODE"] = "verify-full"
+        env["PGSSLROOTCERT"] = "system"
     for name, value in parse_qsl(parsed.query, strict_parsing=True):
         if name == "sslmode" and value in ("require", "verify-ca", "verify-full"):
-            env["PGSSLMODE"] = value
+            env["PGSSLMODE"] = "verify-full" if parsed.hostname != "127.0.0.1" else value
         elif name == "channel_binding" and value in ("require", "prefer"):
             env["PGCHANNELBINDING"] = value
         else:
@@ -174,12 +175,28 @@ def restore(args, key):
         if meta["kind"] != "database":
             raise ValueError("Pacote histórico não é um dump integral.")
         result = subprocess.check_output(["psql", "-X", "-qAt", "--no-password", "-v", "ON_ERROR_STOP=1", "-c",
-            "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT IN ('pg_catalog','information_schema','pg_toast') AND n.nspname NOT LIKE 'pg_temp_%' AND n.nspname NOT LIKE 'pg_toast_temp_%' AND c.relkind IN ('r','p','v','m','S','f')"], env=env, stderr=subprocess.DEVNULL)
+            "SELECT (SELECT count(*) FROM pg_namespace WHERE nspname NOT IN ('public','pg_catalog','information_schema','pg_toast') AND nspname NOT LIKE 'pg_temp_%' AND nspname NOT LIKE 'pg_toast_temp_%')+(SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public')+(SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public')"], env=env, stderr=subprocess.DEVNULL)
         if result.strip() != b"0":
             raise ValueError("Banco de restauração não está vazio.")
         run(["pg_restore", "--exit-on-error", "--single-transaction", "--no-owner", "--no-privileges",
              "--no-password", "--dbname=" + env["PGDATABASE"], str(dump)], env)
-    print("Restauração local concluída. Valide registros e permissões antes de qualquer uso.")
+        # pg_restore omits original ACLs. Restore default deny on the local
+        # Agenda copy; no source privileges are ever changed by this command.
+        run(["psql","-X","-q","--no-password","-v","ON_ERROR_STOP=1","-c", """
+        DO $$ DECLARE t record; f record;
+        BEGIN
+          FOR t IN SELECT c.relname,c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                   WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname LIKE 'agenda_%' LOOP
+            IF NOT t.relrowsecurity THEN RAISE EXCEPTION 'RLS ausente em tabela Agenda restaurada'; END IF;
+            EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC',t.relname);
+          END LOOP;
+          FOR f IN SELECT p.oid::regprocedure AS signature FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                   WHERE n.nspname='public' AND p.proname LIKE 'agenda_%' LOOP
+            EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC',f.signature);
+          END LOOP;
+        END $$;
+        """],env)
+    print("Restauração local concluída. Proteção da Agenda conferida; revise as demais ACLs antes de qualquer uso.")
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

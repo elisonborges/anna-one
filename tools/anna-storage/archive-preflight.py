@@ -18,7 +18,7 @@ def evidence(first, second, current, key):
         with gzip.open(payload,"rt",encoding="utf-8") as f:
             first=json.loads(f.readline())
             scope=first["row"]
-            if first["table"]!="_scope" or not scope["institution_exists"] or not scope["past_year"] or not scope["all_assignments_closed"] or scope["assignment_count"]<1 or scope["deletion_authorized"] is not False:
+            if first["table"]!="_scope" or scope.get("export_version")!=2 or meta.get("scope",{}).get("institution_id")!=scope.get("institution_id") or meta.get("scope",{}).get("academic_year")!=scope.get("academic_year") or not scope["institution_exists"] or not scope["past_year"] or not scope["all_assignments_closed"] or scope["assignment_count"]<1 or scope["deletion_authorized"] is not False:
                 raise ValueError("Ano encerrado não comprovado.")
             # Fingerprint all rows, not timestamps of snapshot creation.
             import hashlib

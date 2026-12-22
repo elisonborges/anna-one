@@ -40,7 +40,26 @@ with tempfile.TemporaryDirectory() as tmp:
     tool("backup","--key",key,"--output",pack,ok=False)
     corrupted=p/"corrupt.anna"; data=bytearray(pack.read_bytes());data[len(data)//2]^=1;corrupted.write_bytes(data)
     tool("verify","--key",key,"--input",corrupted,ok=False)
-    tool("restore-local","--key",key,"--input",pack)
+    # The same actual pg_dump must be independently recoverable by two custodians.
+    import backup,recovery
+    pub1,priv1,pub2,priv2=p/"master.pub",p/"master.priv",p/"recovery.pub",p/"recovery.priv"
+    recovery.create_pair("synthetic master key password",pub1,priv1)
+    recovery.create_pair("synthetic independent password",pub2,priv2)
+    double=p/"backup.anna2";recovery.wrap(pack,double,backup.key_bytes(key),"database",[pub1,pub2])
+    recovered1,recovered2=p/"recovered1.anna",p/"recovered2.anna"
+    dek1,kind1=recovery.unwrap(double,recovered1,priv1,"synthetic master key password","database")
+    dek2,kind2=recovery.unwrap(double,recovered2,priv2,"synthetic independent password","database")
+    assert kind1==kind2=="database" and dek1==dek2==backup.key_bytes(key)
+    assert backup.digest(recovered1)==backup.digest(recovered2)==backup.digest(pack)
+    try:recovery.unwrap(double,p/"wrong.anna",priv1,"wrong recovery password","database")
+    except ValueError:pass
+    else:raise AssertionError("wrong independent recovery password accepted")
+    altered=p/"corrupt.anna2";bad=bytearray(double.read_bytes());bad[-1]^=1;altered.write_bytes(bad)
+    try:recovery.unwrap(altered,p/"altered.anna",priv2,"synthetic independent password","database")
+    except ValueError:pass
+    else:raise AssertionError("corrupted envelope accepted")
+    tool("restore-local","--key",key,"--input",recovered2)
+    print("DUAL_RECOVERY_RESULT "+json.dumps({"two_independent_keys":True,"payload_digest_matched":True,"wrong_password_blocked":True,"envelope_corruption_blocked":True,"restored_from_second_key":True}))
     assert sql(DST,"SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relname LIKE 'agenda_%' AND NOT c.relrowsecurity")=="0"
     assert sql(DST,"SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname LIKE 'agenda_%' AND EXISTS(SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE')")=="0"
     tables=sql(SRC,"SELECT quote_ident(schemaname)||'.'||quote_ident(tablename) FROM pg_tables WHERE schemaname IN ('public','neon_auth','business') ORDER BY 1").splitlines()

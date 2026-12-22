@@ -274,16 +274,38 @@ export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
       if(!manager)return reply({error:"Acesso restrito à coordenação"},403,cors);
       if(request.method==="GET"){
         const documents=await sql`SELECT id,content->'fields'->>'titulo' AS title FROM public.agenda_communications_central WHERE institution_id=${institution}::uuid AND status='approved' ORDER BY updated_at DESC LIMIT 100`;
-        const recipients=await sql`SELECT DISTINCT m.user_id,u.display_name,m.role FROM public.memberships m JOIN public.app_users u ON u.id=m.user_id WHERE m.institution_id=${institution}::uuid AND m.active=true AND u.email IS NOT NULL AND u.email<>'' ORDER BY u.display_name`;
+        const recipients=await sql`SELECT DISTINCT m.user_id,u.display_name,m.role FROM public.memberships m
+         JOIN public.app_users u ON u.id=m.user_id JOIN public.institutions i ON i.id=m.institution_id AND i.status='active'
+         JOIN public.institution_modules im ON im.institution_id=i.id AND im.enabled=true JOIN public.modules mo ON mo.id=im.module_id AND mo.code='agenda' AND mo.status='available'
+         LEFT JOIN public.institutions parent ON parent.id=i.parent_institution_id LEFT JOIN business.master_effective_institution_modules pim ON pim.institution_id=parent.id AND pim.module_id=mo.id
+         LEFT JOIN public.user_module_permissions up ON up.institution_id=i.id AND up.module_id=mo.id AND up.user_id=m.user_id
+         WHERE m.institution_id=${institution}::uuid AND m.active=true AND u.email IS NOT NULL AND u.email<>'' AND m.role IN ('teacher','institution_admin','manager','coordinator','coordenacao','coordenador')
+         AND (parent.id IS NULL OR (parent.status='active' AND pim.enabled=true))
+         AND (up.enabled=true OR (m.role='institution_admin' AND NOT EXISTS(SELECT 1 FROM public.user_module_permissions p WHERE p.institution_id=i.id AND p.user_id=m.user_id))) ORDER BY u.display_name`;
         const history=await sql`SELECT q.id,q.status,q.scheduled_at,q.sent_at,q.error,q.attempts,u.display_name,d.content->'fields'->>'titulo' AS title FROM public.agenda_distribution q JOIN public.app_users u ON u.id=q.recipient_id JOIN public.agenda_communications_central d ON d.id=q.document_id WHERE q.institution_id=${institution}::uuid ORDER BY q.created_at DESC LIMIT 200`;
         return reply({documents,recipients,history,delivery_enabled:env.AGENDA_DISTRIBUTION_ENABLED==="true"},200,cors);
       }
       const b=await request.json().catch(()=>null);
       if(request.method==="POST"){
         if(!uuid(b?.document_id)||!Array.isArray(b.recipient_ids)||!b.recipient_ids.length||b.recipient_ids.length>50||!b.recipient_ids.every(uuid)||!Number.isFinite(Date.parse(b.scheduled_at)))return reply({error:"Envio inválido"},400,cors);
-        const rows=await sql`INSERT INTO public.agenda_distribution(institution_id,document_id,created_by,recipient_id,scheduled_at)
-        SELECT d.institution_id,d.id,${user}::uuid,m.user_id,GREATEST(now(),${b.scheduled_at}::timestamptz) FROM public.agenda_communications_central d JOIN public.memberships m ON m.institution_id=d.institution_id AND m.active=true JOIN public.app_users u ON u.id=m.user_id WHERE d.id=${b.document_id}::uuid AND d.institution_id=${institution}::uuid AND d.status='approved' AND m.user_id=ANY(${b.recipient_ids}::uuid[]) AND u.email IS NOT NULL AND u.email<>'' ON CONFLICT DO NOTHING RETURNING id`;
-        return reply({queued:rows.length},200,cors);
+        if(new Set(b.recipient_ids.map(id=>id.toLowerCase())).size!==b.recipient_ids.length)return reply({error:"Destinatários repetidos"},400,cors);
+        const rows=await sql`WITH eligible AS (
+         SELECT DISTINCT d.institution_id,d.id AS document_id,m.user_id FROM public.agenda_communications_central d
+         JOIN public.institutions i ON i.id=d.institution_id AND i.status='active'
+         JOIN public.memberships m ON m.institution_id=i.id AND m.active=true JOIN public.app_users u ON u.id=m.user_id
+         JOIN public.institution_modules im ON im.institution_id=i.id AND im.enabled=true JOIN public.modules mo ON mo.id=im.module_id AND mo.code='agenda' AND mo.status='available'
+         LEFT JOIN public.institutions parent ON parent.id=i.parent_institution_id LEFT JOIN business.master_effective_institution_modules pim ON pim.institution_id=parent.id AND pim.module_id=mo.id
+         LEFT JOIN public.user_module_permissions up ON up.institution_id=i.id AND up.module_id=mo.id AND up.user_id=m.user_id
+         WHERE d.id=${b.document_id}::uuid AND d.institution_id=${institution}::uuid AND d.status='approved' AND m.user_id=ANY(${b.recipient_ids}::uuid[]) AND u.email IS NOT NULL AND u.email<>''
+         AND m.role IN ('teacher','institution_admin','manager','coordinator','coordenacao','coordenador')
+         AND (parent.id IS NULL OR (parent.status='active' AND pim.enabled=true))
+         AND (up.enabled=true OR (m.role='institution_admin' AND NOT EXISTS(SELECT 1 FROM public.user_module_permissions p WHERE p.institution_id=i.id AND p.user_id=m.user_id)))),
+         valid AS (SELECT count(*)::int AS accepted FROM eligible),
+         inserted AS (INSERT INTO public.agenda_distribution(institution_id,document_id,created_by,recipient_id,scheduled_at)
+         SELECT institution_id,document_id,${user}::uuid,user_id,GREATEST(now(),${b.scheduled_at}::timestamptz) FROM eligible WHERE (SELECT accepted FROM valid)=${b.recipient_ids.length} ON CONFLICT DO NOTHING RETURNING id)
+         SELECT (SELECT accepted FROM valid) AS accepted,(SELECT count(*)::int FROM inserted) AS queued`;
+        const result=rows[0];if(result?.accepted!==b.recipient_ids.length)return reply({error:"Documento ou destinatário indisponível. Nenhum envio efetuado; atualize a lista."},409,cors);
+        return reply({queued:result.queued,already_queued:result.accepted-result.queued},200,cors);
       }
       if(request.method==="PATCH"){
         if(!uuid(b?.id)||!["cancel","retry"].includes(b.action))return reply({error:"Ação inválida"},400,cors);

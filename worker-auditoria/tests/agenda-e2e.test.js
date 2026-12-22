@@ -1,3 +1,5 @@
+import {runAgendaDistribution} from "../src/agenda-distribution-job.js";
+import {runAgendaNotifications} from "../src/agenda-notification-job.js";
 import {agendaArchiveYear} from "../src/agenda-archive.js";
 import {agendaPendingTasks} from "../src/agenda-pending-tasks.js";
 import {handleAgendaPeople} from "../src/agenda-people.js";
@@ -52,12 +54,12 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await q("INSERT INTO agenda_teaching_assignments(id,institution_id,teacher_user_id,academic_year,grade,classroom,subject) VALUES($1,$2,$3,2026,'5º','A','Ciências')",assignment,a,teacher);
  const {privateKey,publicKey}=generateKeyPairSync("ed25519"),key={...publicKey.export({format:"jwk"}),kid:"e2e-key",alg:"EdDSA",use:"sig"};
  const issuer="https://agenda-test.invalid",jwks=issuer+"/jwks",oldFetch=globalThis.fetch;
- let aiCalls=0,aiCorrupt=false,mailCalls=0;
+ let aiCalls=0,aiCorrupt=false,mailCalls=0,mailReject=false,mailMissingReceipt=false;const mailPayloads=[];
  globalThis.fetch=async(input,options)=>{if(String(input)==="https://api.groq.com/openai/v1/chat/completions"){
   aiCalls++;const original=JSON.parse(JSON.parse(options.body).messages[1].content);
   if(aiCorrupt){const k=Object.keys(original)[0];original[k]+=" 999";}
   return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(original)}}]})};
- }if(String(input)==="https://api.resend.com/emails"){mailCalls++;const payload=JSON.parse(options.body);assert.equal(payload.to.length,1);assert.ok(payload.to[0].endsWith("@example.invalid"));return {ok:true,json:async()=>({id:"synthetic-resend"})}}assert.equal(String(input),jwks,"Bloqueia chamadas externas no teste");return {url:jwks,ok:true,json:async()=>({keys:[key]})}};
+ }if(String(input)==="https://api.resend.com/emails"){mailCalls++;const payload=JSON.parse(options.body);assert.equal(payload.to.length,1);assert.ok(payload.to[0].endsWith("@example.invalid"));mailPayloads.push({payload,idempotency:options.headers["Idempotency-Key"]});return mailReject?{ok:false,status:429,json:async()=>({error:"synthetic"})}:{ok:true,json:async()=>(mailMissingReceipt?{}:{id:"synthetic-resend"})}}assert.equal(String(input),jwks,"Bloqueia chamadas externas no teste");return {url:jwks,ok:true,json:async()=>({keys:[key]})}};
  t.after(()=>{globalThis.fetch=oldFetch});
  const enc=o=>Buffer.from(JSON.stringify(o)).toString("base64url");
  const jwt=id=>{const now=Math.floor(Date.now()/1000),data=enc({alg:"EdDSA",kid:key.kid})+"."+enc({iss:issuer,sub:id,iat:now,exp:now+300});return data+"."+sign(null,Buffer.from(data),privateKey).toString("base64url")};
@@ -583,6 +585,14 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await call(reviewerUser,"/reviewer","GET",null,200);
 
  await call(manager,"/communication-print","POST",{id:comm,copies:1},201);
+ // Full flow regression: the email distribution screen must not list a revoked user
+ // or restricted Revisor/Reprografia profile, even if their membership still exists.
+ const mailRecipients=(await call(manager,"/distribution")).recipients;
+ assert.ok(mailRecipients.some(x=>x.user_id===teacher),"Professor autorizado precisa aparecer");
+ assert.ok(!mailRecipients.some(x=>[revoked,reviewerUser,printer].includes(x.user_id)),"Distribuição e-mail listou usuário sem permissão ou perfil exclusivo");
+ await call(manager,"/distribution","POST",{document_id:comm,recipient_ids:[teacher,revoked],scheduled_at},409);
+ assert.equal((await q("SELECT count(*)::int AS n FROM public.agenda_distribution WHERE document_id=$1",comm)).rows[0].n,0,"lote inválido não pode enviar parcialmente");
+
  await call(teacher,"/communications","GET",null,403);
  const period={from:"2020-01-01",to:"2020-12-31"};
  await call(teacher,"/institutional-report","GET",null,403,a,period);
@@ -591,6 +601,47 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  const aiCheck=await call(masterUser,"/operations-status","POST",{action:"ai-test",confirm:true});assert.equal(aiCheck.synthetic,true);
  const mailCheck=await call(masterUser,"/operations-status","POST",{action:"resend-test",confirm:true});assert.equal(mailCheck.message_id,"synthetic-resend");assert.equal(mailCheck.delivery_confirmed,false);assert.equal(mailCalls,1);
  await call(masterUser,"/operations-status","POST",{action:"resend-test",confirm:true,to:"other@example.invalid"},400);
+ {
+ // Full scheduled dispatch scenario against real local SQL, with all external calls blocked/mocked.
+ Object.assign(env,{AGENDA_RESEND_FROM_EMAIL:"agenda@example.invalid"});
+ await call(manager,"/distribution","POST",{document_id:comm,recipient_ids:[teacher,teacher],scheduled_at},400);
+ assert.equal((await call(manager,"/distribution","POST",{document_id:comm,recipient_ids:[teacher,other],scheduled_at})).queued,2);
+ assert.equal((await call(manager,"/distribution","POST",{document_id:comm,recipient_ids:[teacher,other],scheduled_at})).already_queued,2);
+ await runAgendaDistribution({...env,AGENDA_DISTRIBUTION_ENABLED:"false"},adapter);assert.equal(mailCalls,1);
+ await q("UPDATE user_module_permissions SET enabled=false WHERE user_id=$1 AND institution_id=$2 AND module_id=$3",other,a,module);
+ await runAgendaDistribution({...env,AGENDA_DISTRIBUTION_ENABLED:"true"},adapter);
+ const queue=(await q("SELECT id,recipient_id,status,attempts,error FROM public.agenda_distribution WHERE document_id=$1",comm)).rows;
+ const sent=queue.find(x=>x.recipient_id===teacher),blocked=queue.find(x=>x.recipient_id===other);
+ assert.equal(sent.status,"sent");assert.equal(blocked.status,"failed");assert.match(blocked.error,/revogado/);
+ assert.equal(mailCalls,2);assert.deepEqual(mailPayloads.at(-1).payload.to,[teacher+"@example.invalid"]);assert.equal(mailPayloads.at(-1).payload.from,"AnnA Agenda <agenda@example.invalid>");
+ await runAgendaDistribution({...env,AGENDA_DISTRIBUTION_ENABLED:"true"},adapter);assert.equal(mailCalls,2);
+ // A restored grant requires explicit retry; an HTTP 429 is not counted as delivery.
+ await q("UPDATE user_module_permissions SET enabled=true WHERE user_id=$1 AND institution_id=$2 AND module_id=$3",other,a,module);
+ await call(manager,"/distribution","PATCH",{id:blocked.id,action:"retry"});
+ mailReject=true;await runAgendaDistribution({...env,AGENDA_DISTRIBUTION_ENABLED:"true"},adapter);mailReject=false;
+ const retried=(await q("SELECT status,error,attempts FROM public.agenda_distribution WHERE id=$1",blocked.id)).rows[0];
+ assert.equal(retried.status,"failed");assert.equal(retried.error,"HTTP 429");assert.equal(retried.attempts,2);
+ await call(manager,"/distribution","PATCH",{id:blocked.id,action:"retry"});
+ await runAgendaDistribution({...env,AGENDA_DISTRIBUTION_ENABLED:"true"},adapter);
+ assert.equal((await q("SELECT status FROM public.agenda_distribution WHERE id=$1",blocked.id)).rows[0].status,"sent");
+ assert.equal(mailPayloads.at(-1).idempotency,mailPayloads.at(-2).idempotency);
+ await call(manager,"/distribution","PATCH",{id:blocked.id,action:"retry"},409);
+ // A 2xx without a provider protocol is uncertain, not delivery, and requires manual verification.
+ assert.equal((await call(manager,"/distribution","POST",{document_id:comm,recipient_ids:[adminA],scheduled_at})).queued,1);
+ mailMissingReceipt=true;await runAgendaDistribution({...env,AGENDA_DISTRIBUTION_ENABLED:"true"},adapter);mailMissingReceipt=false;
+ const uncertain=(await q("SELECT status,attempts,error FROM public.agenda_distribution WHERE document_id=$1 AND recipient_id=$2",comm,adminA)).rows[0];assert.equal(uncertain.status,"failed");assert.equal(uncertain.attempts,3);assert.match(uncertain.error,/incerto/);
+ // Delayed reminders must re-check current authorization and exclude exclusive roles.
+ const marker="mail-pilot-"+randomUUID();
+ for(const id of [teacher,revoked,printer,reviewerUser])await q("INSERT INTO public.agenda_notifications(institution_id,recipient_id,guide_id,event_key,title,message) VALUES($1,$2,$3,$4,'Teste de notificação','Fictício')",a,id,guide,marker);
+ const beforeMail=mailPayloads.length;await runAgendaNotifications({...env,AGENDA_NOTIFICATION_EMAIL_ENABLED:"false"},adapter);assert.equal(mailPayloads.length,beforeMail);
+ await runAgendaNotifications({...env,AGENDA_NOTIFICATION_EMAIL_ENABLED:"true"},adapter);
+ const emitted=mailPayloads.slice(beforeMail);assert.ok(emitted.length>0);
+ assert.ok(emitted.every(x=>x.payload.to.every(email=>![revoked,printer,reviewerUser].some(id=>email===id+"@example.invalid"))));
+ const markers=(await q("SELECT recipient_id,email_sent_at FROM public.agenda_notifications WHERE event_key=$1",marker)).rows;
+ assert.ok(markers.find(x=>x.recipient_id===teacher).email_sent_at);assert.ok(markers.filter(x=>x.recipient_id!==teacher).every(x=>!x.email_sent_at));
+ console.log("PILOTO EMAIL: lote atômico, remetente, bloqueio de perfis, revogação em fila, retry HTTP 429, idempotência e notificações confirmados com API simulada.");
+ }
+
   assert.equal((await call(foreign,"/pending-tasks","GET",null,200,b)).total,0);
  // Diário: ano inicial, confirmação de aula, isolamento, autoria e histórico.
  await call(teacher,"/class-diary","GET",null,400,a,{year:"2026"});

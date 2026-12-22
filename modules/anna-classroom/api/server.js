@@ -4,7 +4,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 
 const REQUIRED=['DATABASE_URL','NEON_AUTH_JWKS_URL','FRONTEND_ORIGIN'];
 for(const name of REQUIRED)if(!process.env[name])throw new Error('Configuração ausente: '+name);
-const allowedOrigins=new Set([new URL(process.env.FRONTEND_ORIGIN).origin,'https://anna-classroom.elisonborg.workers.dev']);
+const allowedOrigins=new Set([new URL(process.env.FRONTEND_ORIGIN).origin,'https://anna-classroom.elisonborg.workers.dev','https://annaone.com.br']);
 const port=Number(process.env.PORT||3000);
 const pool=new Pool({connectionString:process.env.DATABASE_URL,max:4,connectionTimeoutMillis:5000,ssl:{rejectUnauthorized:true}});
 const jwksUrl=new URL(process.env.NEON_AUTH_JWKS_URL);
@@ -80,7 +80,7 @@ async function handler(req,res){
  res.setHeader('X-Frame-Options','DENY');
  if(req.method==='OPTIONS')return requestedOrigin&&allowedOrigins.has(requestedOrigin)?send(res,204,{}):send(res,403,{error:'Origem não autorizada'});
  const pathname=new URL(req.url||'/', 'http://localhost').pathname;
- if(pathname==='/health'&&req.method==='GET')return send(res,200,{status:'ok',service:'anna-classroom-api'});
+ if(pathname==='/health'&&req.method==='GET')return send(res,200,{status:'ok',service:'anna-classroom-api',version:'0.3.0'});
  if(!['GET','POST'].includes(req.method))return send(res,405,{error:'Método não permitido'});
  if(!['/v1/classes','/v1/students','/v1/enrollments','/v1/lessons','/v1/assignments','/v1/submissions','/v1/overview','/v1/access','/v1/eduplay/share','/v1/resources/share'].includes(pathname))return send(res,404,{error:'Rota inexistente'});
  try{

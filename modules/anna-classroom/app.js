@@ -48,7 +48,7 @@ function show(institution){
  activeRole=institution.administrator===true?'institution_admin':'teacher';
  document.querySelector(".top small").textContent=(activeRole==='teacher'?'Professor · ':'Instituição: ')+institution.name;
  document.querySelectorAll('[data-view="turmas"],[data-view="correcoes"]').forEach(button=>{button.hidden=activeRole==='teacher';});
- gate.hidden=true;app.hidden=false;
+ portalBridge.hidden=true;gate.hidden=true;app.hidden=false;
  if(shareNonce&&pendingEduplayQuiz)navigate("atividades");
  else display(location.hash.slice(1)||"inicio");
 }
@@ -449,11 +449,27 @@ window.addEventListener("hashchange",()=>{if(!app.hidden)display(location.hash.s
 
 let authClient=null;
 let switching=false;
+const legacyWorker=location.origin==="https://anna-classroom.elisonborg.workers.dev";
+const portalBridge=document.querySelector("#classroom-connect");
+let bridgeWindow=null,bridgeNonce=null;
+function connectPortal(){
+ if(!legacyWorker||!shareNonce)return;
+ bridgeNonce=Array.from(crypto.getRandomValues(new Uint8Array(24)),v=>v.toString(16).padStart(2,"0")).join("");
+ bridgeWindow=window.open("https://annaone.com.br/app/classroom-sessao.html?nonce="+bridgeNonce,"annaClassroomPortal","popup,width=520,height=660");
+ if(!bridgeWindow)message.textContent="Permita a janela do Portal para validar a sessão.";
+}
+portalBridge.addEventListener("click",connectPortal);
+window.addEventListener("message",async event=>{
+ if(event.origin!=="https://annaone.com.br"||!bridgeWindow||event.source!==bridgeWindow||event.data?.type!=="anna-classroom-session"||event.data?.nonce!==bridgeNonce)return;
+ const jwt=event.data.token;bridgeNonce=null;bridgeWindow=null;
+ try{await verifyInstitution(jwt);}
+ catch(error){showLogin(error.message||"Sessão não autorizada.");}
+});
 function showLogin(text){
  blocked(text);
  link.textContent="Entrar pelo Portal AnnA One";
  link.href="https://annaone.com.br/app/login-neon.html?next=classroom";
- if(shareNonce){link.target="_blank";link.rel="noopener";message.textContent+=" Depois de entrar no Portal, volte a esta aba e clique em Verificar novamente para preservar a atividade.";}
+ if(legacyWorker&&shareNonce){link.target="_blank";link.rel="noopener";portalBridge.hidden=false;message.textContent+=" Entre no Portal, volte a esta aba e conecte a sessão para preservar a atividade.";}
 }
 async function verifyInstitution(jwt,preferredId){
  if(typeof jwt!=="string"||jwt.split(".").length!==3)throw Error("Sessão sem token de acesso válido.");
@@ -508,7 +524,9 @@ async function authenticate(){
 }
 const signoutButton=document.querySelector("#classroom-signout");
 signoutButton.addEventListener("click",async()=>{
- if(!authClient||signoutButton.disabled)return;
+ if(signoutButton.disabled)return;
+ if(legacyWorker&&shareNonce){pendingEduplayQuiz=null;blocked("Sessão local encerrada. Finalize também a sessão no Portal.");location.replace("https://annaone.com.br/app/classroom-sessao.html?mode=logout");return;}
+ if(!authClient)return;
  signoutButton.disabled=true;
  try{
   const result=await authClient.signOut();
@@ -520,4 +538,5 @@ signoutButton.addEventListener("click",async()=>{
  finally{signoutButton.disabled=false;}
 });
 blocked("Verificando acesso institucional...");
-authenticate();
+if(legacyWorker&&!shareNonce)location.replace("https://annaone.com.br/modules/anna-classroom/public/"+location.hash);
+else authenticate();

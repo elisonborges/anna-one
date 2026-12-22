@@ -1,10 +1,10 @@
 name: AnnA Classroom - Identidade central e publicação
 on:
   pull_request:
-    paths: ['modules/anna-classroom/**', 'app/classroom-acesso.html', 'app/login-neon.html', '.github/workflows/classroom.yml']
+    paths: ['modules/anna-classroom/**', 'app/classroom-acesso.html', 'app/classroom-sessao.html', 'app/login-neon.html', '.github/workflows/classroom.yml']
   push:
     branches: [main]
-    paths: ['modules/anna-classroom/**', 'app/classroom-acesso.html', '.github/workflows/classroom.yml']
+    paths: ['modules/anna-classroom/**', 'app/classroom-acesso.html', 'app/classroom-sessao.html', '.github/workflows/classroom.yml']
   workflow_dispatch:
 permissions:
   contents: read

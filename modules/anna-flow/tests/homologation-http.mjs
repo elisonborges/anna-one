@@ -68,6 +68,7 @@ const expected=t=>({expectedCode:t.code,expectedCalledAt:t.calledAt,expectedJour
 async function login(clientId,email){return (await http('/api/login',200,{clientId,email,password})).token}
 async function grant(client,key,enabled=true,revision=0,units=null){return http('/api/features?client='+client,200,{action:'entitlement',feature:key,allowed:enabled,unitIds:units,revision},master)}
 try{
+ for(let i=0;i<5;i++)await http('/api/login',401,{clientId:clientA,email:'nao-existe@example.invalid',password:'wrong-password'});await http('/api/login',429,{clientId:clientA,email:'nao-existe@example.invalid',password:'wrong-password'});
  const admin=await login(clientA,'admin-a@example.invalid'),staffA=await login(clientA,'staff-a@example.invalid'),staffB=await login(clientB,'staff-b@example.invalid');
  assert.equal((await http('/api/health'.replace('/api',''),200)).version,'1.6.0');
  await http('/api/features?client='+clientB,403,null,admin);
@@ -193,5 +194,6 @@ try{
  await q('UPDATE flow_clients SET active=false WHERE id=$1',[clientB]);await http('/api/me',401,null,staffB);
  await q('UPDATE flow_devices SET active=false,revoked_at=now() WHERE credential_hash=$1',[h(terminal)]);await tenant(unitA,null,staffA,terminal,403);
  await http('/api/logout',200,{},staffA);await http('/api/me',401,null,staffA);
+ await q('UPDATE flow_clients SET active=false WHERE id=$1',[clientA]);await http('/api/digital-ticket',404,{token:qr});
  console.log(JSON.stringify({ok:true,httpAssertions:count,concurrentReplayRequests:20,elapsedMs:Math.round(performance.now()-start),fixtures:'synthetic only',schemaTables:66,database:'embedded PostgreSQL with Neon schema snapshot'}));
 }finally{await new Promise(r=>server.close(r));await db.close()}

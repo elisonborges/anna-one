@@ -16,7 +16,7 @@ class H(SimpleHTTPRequestHandler):
   except (BrokenPipeError,ConnectionResetError):pass
  def do_GET(self):
   if self.path.startswith('/qr-library.js'):
-   self.path='/node_modules/qrcode-generator/dist/qrcode.js'
+   self.path='/node_modules/qrcode-generator/qrcode.js'
   if not self.path.startswith('/api/'):return super().do_GET()
   if self.path.startswith('/api/device/catalog'):return self.respond({'kind':'totem','unitId':1,'services':[{'id':2,'name':'Atendimento fictício'}],'sharedServices':[]})
   if self.path.startswith('/api/coverage-options'):return self.respond({'options':{'enabled':False,'allowPrivate':True,'providers':[]}})
@@ -48,6 +48,8 @@ try:
   assert page.locator('#issue').is_disabled()
   page.locator('#recoverIssue').click();page.locator('#receipt').wait_for(state='visible')
   assert page.locator('#receiptCode').inner_text()=='A-2-001'
+  assert page.locator('#receiptDigital').is_visible()
+  assert page.locator('#receiptQR').evaluate('(el)=>el.width>20 && el.height>20')
   assert len(issued)==1
   assert not page.locator('#issue').is_disabled()
   assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')

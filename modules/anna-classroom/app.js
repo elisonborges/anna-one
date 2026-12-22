@@ -1,7 +1,8 @@
 // AnnA Classroom: utiliza a identidade do portal, sem cadastro de senha local.
 // O backend verifica novamente o JWT e as permissões para cada operação.
 const sections={
- inicio:["Visão geral","Turmas","Aulas","Atividades","Correções"],
+ inicio:["Visão geral","Turmas","Atribuições docentes","Aulas","Atividades","Correções"],
+ atribuicoes:["Atribuições docentes","Turmas e disciplinas"],
  turmas:["Turmas e alunos","Turmas","Matrículas","Alunos"],
  aulas:["Aulas","Planejamento","Materiais"],
  atividades:["Atividades","Criar atividade","Entregas"],
@@ -79,7 +80,7 @@ function makeField(label,name,type="text",maxLength=150){
  const field=element("label",null,"classroom-field");
  field.append(element("span",label));
  const control=document.createElement(type==="textarea"?"textarea":"input");
- control.name=name;
+ control.name=name;control.setAttribute("aria-label",label);
  if(type!=="textarea")control.type=type;
  if(type==="text"||type==="textarea")control.maxLength=maxLength;
  if(type!=="datetime-local")control.required=true;
@@ -90,7 +91,7 @@ function makeSelect(label,name,items,placeholder){
  const field=element("label",null,"classroom-field");
  field.append(element("span",label));
  const select=document.createElement("select");
- select.name=name;select.required=true;
+ select.name=name;select.required=true;select.setAttribute("aria-label",label);
  const first=element("option",placeholder);
  first.value="";
  select.append(first);
@@ -225,6 +226,7 @@ function renderHome(target){
  }
  for(const item of [
   ["Turmas e alunos","Cadastre turmas, alunos e vincule matrículas.","turmas"],
+  ["Atribuições docentes","Vínculos de professores, turmas e disciplinas.","atribuicoes"],
   ["Aulas","Planeje aulas vinculadas às turmas.","aulas"],
   ["Atividades","Crie atividades para suas aulas.","atividades"],
   ["Correções","Avaliações e devolutivas em implantação.","correcoes"]
@@ -244,12 +246,13 @@ async function renderWorkspace(key,target,version){
  const message=addStatus(status,"Consultando registros autorizados...");
  target.append(status);
  try{
-  const needs=key==="turmas"?["classes","students","enrollments"]:key==="aulas"?["classes","lessons"]:key==="atividades"?["lessons","assignments"]:["submissions"];
+  const needs=key==="turmas"?["classes","students","enrollments"]:key==="atribuicoes"?(activeRole==="teacher"?["teaching-assignments"]:["classes","teacher-directory","teaching-assignments","teaching-assignments/history"]):key==="aulas"?["classes","lessons","teaching-assignments"]:key==="atividades"?["lessons","assignments"]:["submissions"];
   const result=await Promise.all(needs.map(name=>apiRequest("/v1/"+name)));
   if(version!==renderVersion)return;
   status.remove();
   const byName=Object.fromEntries(needs.map((name,i)=>[name,Array.isArray(result[i].items)?result[i].items:[]]));
   if(key==="turmas")renderTurmas(target,byName);
+  if(key==="atribuicoes")renderTeacherAssignments(target,byName);
   if(key==="aulas")renderAulas(target,byName);
   if(key==="atividades")renderAtividades(target,byName);
   if(key==="correcoes")renderCorrecoes(target,byName);
@@ -291,24 +294,84 @@ function renderTurmas(target,{classes,students,enrollments}){
  renderList(enrollmentList,enrollments,x=>[x.student_name,x.class_name+" · "+x.school_year],"Nenhuma matrícula realizada.");
  target.append(enrollmentList);
 }
-function renderAulas(target,{classes,lessons}){
- const form=makeCard("Planejar aula");
- if(!classes.length){
-  addStatus(form,"Cadastre uma turma antes de planejar aulas.");
-  const action=element("button","Ir para Turmas","classroom-link-button");
-  action.addEventListener("click",()=>navigate("turmas"));
-  form.append(action);
+function renderTeacherAssignments(target,data){
+ const isTeacher=activeRole==="teacher";
+ const assignments=data["teaching-assignments"]||[];
+ if(!isTeacher){
+  const form=makeCard("Vincular professor");
+  form.append(element("p","Selecione um professor já cadastrado e autorizado pelo Portal AnnA One. Este módulo não cria identidades."));
+  const teachers=data["teacher-directory"]||[],classes=data.classes||[];
+  if(!teachers.length||!classes.length){
+   if(!teachers.length)addStatus(form,"Nenhum professor autorizado nesta instituição. Libere o acesso pelo Portal.");
+   if(!classes.length){
+    addStatus(form,"Cadastre uma turma antes de criar o vínculo.");
+    const go=element("button","Ir para Turmas","classroom-link-button");go.type="button";go.addEventListener("click",()=>navigate("turmas"));form.append(go);
+   }
+  }else{
+   makeForm(form,[
+    makeSelect("Professor","teacher_id",teachers.map(x=>({id:x.id,label:x.display_name+" · "+x.email})),"Selecione professor"),
+    makeSelect("Turma","class_id",classes.map(x=>({id:x.id,label:x.name+" · "+x.school_year})),"Selecione turma"),
+    makeField("Disciplina","subject","text",100)
+   ],"Salvar vínculo","/v1/teaching-assignments",x=>x,"atribuicoes");
+  }
+  target.append(form);
+ }
+ const pane=makeCard(isTeacher?"Minhas turmas e disciplinas":"Vínculos docentes");
+ addStatus(pane,assignments.length+" vínculo(s) carregado(s)."+(isTeacher?" Aulas e atividades só podem ser acessadas nas suas atribuições.":" Revogar preserva aulas, atividades e histórico; reativar exige autorização central vigente."));
+ if(!assignments.length)addStatus(pane,isTeacher?"Nenhuma atribuição ativa. Solicite ao administrador.":"Nenhum vínculo cadastrado.");
+ const search=element("input");search.type="search";search.placeholder="Filtrar turma ou disciplina";search.setAttribute("aria-label","Filtrar vínculos");if(assignments.length)pane.append(search);
+ const list=element("ul",null,"classroom-record-list classroom-teacher-list");pane.append(list);
+ function render(){
+  const filter=search.value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+  list.replaceChildren();
+  for(const a of assignments){
+   const label=(a.class_name+" "+a.subject+" "+(a.teacher_name||"")).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+   if(filter&&!label.includes(filter))continue;
+   const row=element("li");row.append(element("strong",a.class_name+" · "+a.school_year+" · "+a.subject),element("span",(isTeacher?"Minha atribuição":a.teacher_name||"Professor sem autorização vigente")+" · "+(a.active?"Ativo":"Revogado")));
+   if(!isTeacher){
+    const button=element("button",a.active?"Revogar vínculo":"Reativar vínculo","classroom-refresh");button.type="button";
+    const feedback=element("span","");feedback.setAttribute("role","status");row.append(button,feedback);
+    button.addEventListener("click",async()=>{
+     if(a.active&&!confirm("Revogar esta atribuição? O histórico e as atividades serão preservados."))return;
+     const inst=activeInstitution?.id;button.disabled=true;
+     try{await apiRequest("/v1/teaching-assignments/status",{method:"POST",body:JSON.stringify({id:a.id,active:!a.active})});if(activeInstitution?.id===inst)navigate("atribuicoes");}
+     catch(e){feedback.textContent=e.message;}finally{button.disabled=false;}
+    });
+   }list.append(row);
+  }
+ }
+ search.addEventListener("input",render);render();target.append(pane);
+ if(!isTeacher){
+  const history=makeCard("Histórico dos vínculos");
+  const actions={created:"Criação",revoked:"Revogação",reactivated:"Reativação"};
+  renderList(history,data["teaching-assignments/history"]||[],x=>[x.class_name+" · "+x.subject,(actions[x.action]||x.action)+" · "+new Date(x.occurred_at).toLocaleString("pt-BR",{timeZone:"America/Fortaleza"})+" · Responsável: "+x.actor_id],"Nenhuma alteração registrada.");target.append(history);
+ }
+}
+function renderAulas(target,{classes,lessons,...extra}){
+ const form=makeCard("Planejar aula"),isTeacher=activeRole==="teacher";
+ const assignments=(extra["teaching-assignments"]||[]).filter(x=>x.active);
+ if((isTeacher&&!assignments.length)||(!isTeacher&&!classes.length)){
+  addStatus(form,isTeacher?"Nenhuma atribuição ativa. Solicite ao administrador uma turma e disciplina.":"Cadastre uma turma antes de planejar aulas.");
+  const action=element("button",isTeacher?"Minhas atribuições":"Ir para Turmas","classroom-link-button");
+  action.addEventListener("click",()=>navigate(isTeacher?"atribuicoes":"turmas"));form.append(action);
  }else{
+  // One exact assignment identifier represents the class and subject; general
+  // lessons are available only to administrators and preserved as unassigned.
+  const choices=assignments.map(x=>({id:x.id,label:x.class_name+" · "+x.school_year+" · "+x.subject+(isTeacher?"":" · "+(x.teacher_name||"Professor"))}));
+  if(!isTeacher)choices.push(...classes.map(x=>({id:"class:"+x.id,label:x.name+" · "+x.school_year+" · Aula institucional (sem vínculo)"})));
   makeForm(form,[
-   makeSelect("Turma","class_id",classes.map(x=>({id:x.id,label:x.name+" · "+x.school_year})),"Selecione uma turma"),
+   makeSelect("Turma e disciplina","scope_id",choices,"Selecione uma atribuição"),
    makeField("Título da aula","title","text",150),
    makeField("Descrição (opcional)","description","textarea",3000)
-  ],"Salvar aula","/v1/lessons",data=>data,"aulas");
+  ],"Salvar aula","/v1/lessons",data=>{
+   const a=assignments.find(x=>x.id===data.scope_id);
+   return {class_id:a?a.class_id:data.scope_id.replace(/^class:/,""),teaching_assignment_id:a?a.id:null,title:data.title,description:data.description};
+  },"aulas");
   form.querySelector('[name="description"]').required=false;
  }
  target.append(form);
  const list=makeCard("Aulas planejadas");
- renderList(list,lessons,x=>[x.title,x.class_name+" · "+(x.description||"Sem descrição")],"Nenhuma aula planejada.");
+ renderList(list,lessons,x=>[x.title,x.class_name+(x.subject?" · "+x.subject:" · Aula institucional")+" · "+(x.description||"Sem descrição")],"Nenhuma aula planejada.");
  target.append(list);
 }
 function renderExternalResourceLink(row,url){
@@ -422,9 +485,9 @@ function display(key){
  const version=++renderVersion;
  document.querySelector("#page-title").textContent=d[0];
  document.querySelector("#page-description").textContent="Ambiente de ensino da AnnA One";
- document.querySelector("#section-title").textContent=view==="inicio"?"Áreas do módulo":view==="turmas"?"Gestão de turmas, alunos e matrículas":view==="aulas"?"Planejamento de aulas":view==="atividades"?"Atividades pedagógicas":"Áreas do módulo";
+ document.querySelector("#section-title").textContent=view==="inicio"?"Áreas do módulo":view==="turmas"?"Gestão de turmas, alunos e matrículas":view==="atribuicoes"?"Turmas, disciplinas e histórico":view==="aulas"?"Planejamento de aulas":view==="atividades"?"Atividades pedagógicas":"Áreas do módulo";
  const target=document.querySelector("#module-cards");target.replaceChildren();
- if(["inicio","turmas","aulas","atividades","correcoes"].includes(view)){
+ if(["inicio","turmas","atribuicoes","aulas","atividades","correcoes"].includes(view)){
   const toolbar=element("div",null,"classroom-view-actions");
   const refresh=element("button","Atualizar dados","classroom-refresh");
   refresh.type="button";
@@ -433,7 +496,7 @@ function display(key){
   target.append(toolbar);
  }
  if(view==="inicio")renderHome(target);
- else if(["turmas","aulas","atividades","correcoes"].includes(view))renderWorkspace(view,target,version);
+ else if(["turmas","atribuicoes","aulas","atividades","correcoes"].includes(view))renderWorkspace(view,target,version);
  else{
   const pane=makeCard("Instituição e perfil");
   addStatus(pane,"Instituição: "+(activeInstitution?.name||"não identificada")+". Acesso controlado pelo Master AnnA One.");

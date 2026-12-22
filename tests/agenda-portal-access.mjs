@@ -27,5 +27,8 @@ try{
  await page.goto(base+'/app/login-neon.html?next=agenda');await page.waitForURL(gateway);assert.ok(await page.getByRole('heading',{name:'Agenda Gateway'}).isVisible());assert.equal(authCalls,1);
  await page.goto(base+'/app/agenda-acesso.html');await page.waitForURL(gateway);
  await page.goto(base+'/agenda/');await page.waitForURL(gateway);
+ for(const width of [390,1440]){
+  await page.setViewportSize({width,height:900});await page.goto(base+'/app/modulo-preview.html?modulo=agenda');await page.locator('.agenda-v2 #services .service').first().waitFor();assert.equal(await page.locator('.agenda-v2 #services .service').count(),8);assert.ok(await page.getByText('Diário de Classe 2027',{exact:true}).isVisible());assert.ok(await page.getByText('Backup e histórico',{exact:true}).isVisible());assert.equal(await page.locator('#actions a').first().getAttribute('href'),target);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ }
  console.log('Portal → login oficial → Agenda; links e alias antigo aprovados.');
 }finally{await browser.close()}

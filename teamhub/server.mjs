@@ -4,7 +4,8 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {neon} from '@neondatabase/serverless';
-import {createRemoteJWKSet,jwtVerify} from 'jose';
+import {createRemoteJWKSet} from 'jose';
+import {readBearer,verifyPortalIdentity,masterStatusError} from './portal-auth.mjs';
 import {handleProduction} from './production.mjs';
 
 const vars=['DATABASE_URL','AUTH_JWKS_URL','AUTH_ISSUER'];
@@ -45,14 +46,12 @@ function safeNote(x,max=2000){
  return x.trim();
 }
 async function user(req){
- const token=/^Bearer\s+(.+)$/i.exec(req.headers.authorization||'')?.[1]; if(!token)bad('Faça login no Portal AnnA One.',401);
- try{
-  const {payload}=await jwtVerify(token,jwks,{issuer:process.env.AUTH_ISSUER,algorithms:['EdDSA']});
-  if(typeof payload.sub!=='string'||!payload.sub)bad('Identidade inválida',401);
-  req.identityEmail=typeof payload.email==='string'?payload.email.trim().toLowerCase():null;
-  req.identityEmailVerified=payload.email_verified===true;
-  return payload.sub;
- }catch(e){if(e.status)throw e;console.warn('Nexus auth verification failed:',String(e?.code||e?.name||'unknown'));bad('Sessão inválida ou expirada.',401);}
+ if(!req.headers.authorization)bad('Faça login no Portal AnnA One.',401);
+ const token=readBearer(req.headers.authorization);
+ const identity=await verifyPortalIdentity(token,jwks,{issuer:process.env.AUTH_ISSUER,audience:process.env.AUTH_AUDIENCE});
+ req.identityEmail=identity.email;
+ req.identityEmailVerified=identity.emailVerified;
+ return identity.subject;
 }
 // Resolve a empresa do administrador pelo Portal (nunca por semelhança de nomes).
 // Quando há vínculos ambíguos, não atribuímos uma empresa automaticamente.
@@ -172,7 +171,7 @@ async function masterWorker(req,endpoint){
    signal:AbortSignal.timeout(8000),cache:'no-store'
   });
  }catch{bad('Não foi possível validar o Master do Portal AnnA One.',503);}
- if(!response.ok)bad('Acesso Master não autorizado no Portal AnnA One.',403);
+ if(!response.ok){const failure=masterStatusError(response.status);bad(failure.message,failure.status);}
  return response.json().catch(()=>bad('Resposta inválida do Portal AnnA One.',502));
 }
 async function requireMaster(req){
@@ -502,21 +501,22 @@ const route=async(req,res)=>{
  const url=new URL(req.url,'http://localhost'); const p=url.pathname;
  const masterRoute=p.startsWith('/api/master/');
  const origin=req.headers.origin||'';
- if(masterRoute&&origin==='https://annaone.com.br'){
-  res.setHeader('Access-Control-Allow-Origin','https://annaone.com.br');
+ const portalOrigin=origin==='https://annaone.com.br'||origin==='https://www.annaone.com.br';
+ if(masterRoute&&portalOrigin){
+  res.setHeader('Access-Control-Allow-Origin',origin);
   res.setHeader('Vary','Origin');
   res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');
   res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');
  }
  if(req.method==='OPTIONS'){
-  if(masterRoute&&origin==='https://annaone.com.br'){
+  if(masterRoute&&portalOrigin){
    res.writeHead(204);return res.end();
   }
   res.writeHead(405);return res.end();
  }
- if(masterRoute&&origin&&origin!=='https://annaone.com.br'&&origin!=='https://nexus.annaone.com.br'&&origin!=='https://anna-nexus-dev.onrender.com')
+ if(masterRoute&&origin&&!portalOrigin&&origin!=='https://nexus.annaone.com.br'&&origin!=='https://anna-nexus-dev.onrender.com')
   bad('Origem administrativa não autorizada.',403);
- if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus'});
+ if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.1.84',check:'liveness'});
  if(!p.startsWith('/api/')){
   if(req.method!=='GET')return reply(res,405,{error:'Método não permitido'});
   const file=p==='/'?'/index.html':p;

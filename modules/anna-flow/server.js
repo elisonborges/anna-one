@@ -4,6 +4,7 @@ const {Pool}=require('pg');
 const adminApi=require('./admin-api');
 const tenantApi=require('./tenant-api');
 const centersApi=require('./centers-api');
+const centerSharing=require('./center-sharing');
 const panelApi=require('./panel-api');
 const userAuth=require('./auth-api');
 const institutionUnits=require('./institution-units-api');
@@ -66,6 +67,7 @@ if(url.pathname==='/api/admin-page-access'&&req.method==='GET'){
 }
 if(url.pathname==='/api/license')return licenseApi.handle(req,res,{pool,send,auth,userAuth});
 if(url.pathname==='/api/institution-staff')return userAuth.institutionStaff(req,res,{pool,send});
+if(['/api/center-sharing','/api/center-transfer'].includes(url.pathname))return centerSharing.handle(req,res,{pool,send,deviceApi});
 if(url.pathname==='/api/centers')return centersApi.handle(req,res,{pool,send});
 if(url.pathname==='/api/institution-units')return institutionUnits.handle(req,res,{pool,send});
 if(url.pathname==='/api/institution-panels')return institutionPanels.handle(req,res,{pool,send});
@@ -83,7 +85,7 @@ if(url.pathname==='/api/client-panels'&&req.method==='GET'){try{const u=await us
 if(url.pathname==='/api/panel')return panelApi(req,res,{pool,send,deviceApi});
 if(url.pathname==='/api/tenant')return tenantApi(req,res,{pool,auth,send,deviceApi});
 if(url.pathname==='/api/admin')return adminApi(req,res,{pool,auth,send});
-if(url.pathname==='/health')return send(res,200,{ok:true,service:'anna-flow',version:'1.5.19'});
+if(url.pathname==='/health')return send(res,200,{ok:true,service:'anna-flow',version:'1.5.20'});
 if(url.pathname==='/api/state'&&req.method==='GET'){try{const q=await pool.query('SELECT revision,state FROM flow_runtime WHERE id=1');return send(res,200,q.rows[0]||{revision:0,state:defaults})}catch{return send(res,503,{error:'Banco indisponível'})}}
 if(url.pathname==='/api/action'&&req.method==='POST'){
 if(!(await auth(req)))return send(res,401,{error:'Não autorizado'});

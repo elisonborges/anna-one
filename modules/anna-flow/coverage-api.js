@@ -32,7 +32,7 @@ async function handle(req,res,{pool,send}){
   const actor=await auth.session(req,pool);
   const device=await deviceApi.device(req,pool);
   if(!actor&&!device)return send(res,401,{error:'Autenticação necessária'});
-  if(device&&(device.kind!=='totem'&&device.kind!=='recepcao'||Number(device.unit_id)!==unit))return send(res,403,{error:'Dispositivo não autorizado para esta unidade'});
+  if(device&&(!['totem','recepcao'].includes(device.kind)||(Number(device.unit_id)!==unit&&(actor||req.method!=='GET'||!await require('./center-sharing').hasDeviceService(pool,device.id,unit,null)))))return send(res,403,{error:'Dispositivo não autorizado para esta unidade'});
   if(actor){
    if(!['admin','atendente'].includes(actor.role))return send(res,403,{error:'Perfil sem permissão'});
    const q=await pool.query('SELECT 1 FROM flow_user_units x JOIN flow_client_units u ON u.id=x.unit_id JOIN flow_clients c ON c.id=u.client_id WHERE x.user_id=$1 AND x.client_id=$2 AND x.unit_id=$3 AND u.active=true AND c.active=true',[actor.id,actor.client_id,unit]);

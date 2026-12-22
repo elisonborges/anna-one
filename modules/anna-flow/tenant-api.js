@@ -1,5 +1,6 @@
 'use strict';
 const journey=require('./journey-events');
+const sharing=require('./center-sharing');
 const id=v=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<1)throw Error('Identificador inválido');return n};
 const safe=(v,n=100)=>typeof v==='string'?v.trim().slice(0,n):'';
 const read=async req=>{let body='';for await(const c of req){body+=c;if(body.length>10000)throw Error('Corpo muito grande')}return JSON.parse(body)};
@@ -15,7 +16,7 @@ function ticketDay(now,zone){
  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
  const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day;
 }
-function nextTicketNumber(state,key,now){
+function nextTicketNumber(state,key,now,reserved=[]){
  const policy=state.ticketSettings||{};
  const zone=timezones.includes(policy.timezone)?policy.timezone:'America/Fortaleza';
  const day=ticketDay(now,zone);
@@ -30,7 +31,7 @@ function nextTicketNumber(state,key,now){
  if(!state.ticketDailyCounters||typeof state.ticketDailyCounters!=='object')state.ticketDailyCounters={};
  const old=Number(state.ticketDailyCounters[key])||0;
  // Evitar colisão com senhas antigas que ainda estejam na fila ou guichês.
- const outstanding=[...(Array.isArray(state.queue)?state.queue:[]),...Object.values(state.currents||{}),...(state.noShows||[])];
+ const outstanding=[...(Array.isArray(state.queue)?state.queue:[]),...Object.values(state.currents||{}),...(state.noShows||[]),...reserved];
  const maxInUse=outstanding.reduce((max,t)=>t?.code?.startsWith((key.split(':')[1]==='preferencial'?'P':'A')+'-'+key.split(':')[0]+'-')?Math.max(max,Number(t.code.split('-').at(-1))||0):max,0);
  const effectiveStart=Number.isSafeInteger(state.ticketDayStart)&&state.ticketDayStart>=1&&state.ticketDayStart<=999999?state.ticketDayStart:start;
  const next=Math.max(effectiveStart-1,old,maxInUse)+1;
@@ -50,7 +51,8 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  try{
  const u=new URL(req.url,'http://localhost');const unit=id(u.searchParams.get('unit'));
  if(user){if(!['admin','atendente'].includes(user.role))return send(res,403,{error:'Perfil sem permissão operacional'});const access=await pool.query('SELECT 1 FROM flow_user_units a JOIN flow_client_units u ON u.id=a.unit_id JOIN flow_clients c ON c.id=u.client_id WHERE a.user_id=$1 AND a.client_id=$2 AND a.unit_id=$3 AND u.active=true AND c.active=true',[user.id,user.client_id,unit]);if(!access.rowCount)return send(res,403,{error:'Unidade não autorizada ou inativa'})}
- if(linked&&Number(linked.unit_id)!==unit)return send(res,403,{error:'Equipamento de outra unidade'});
+ const remoteDevice=linked&&Number(linked.unit_id)!==unit;
+ if(remoteDevice&&(user||req.method!=='POST'||!['totem','recepcao'].includes(linked.kind)))return send(res,403,{error:'Equipamento de outra unidade'});
  if(req.method==='GET'){
  const q=await pool.query('SELECT r.revision,r.state FROM flow_client_runtime r JOIN flow_client_units u ON u.id=r.unit_id WHERE u.id=$1',[unit]);
  if(q.rowCount)return send(res,200,{...q.rows[0],state:visibleState(migrate(q.rows[0].state))});
@@ -63,6 +65,7 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  const client=await pool.connect();
  try{
  await client.query('BEGIN');
+ if(remoteDevice&&(a.type!=='issue'||!await sharing.hasDeviceService(client,linked.id,unit,id(a.serviceId),true)))throw Error('Serviço não autorizado ao equipamento');
  const unitResult=await client.query('SELECT u.id,u.client_id,u.name,c.name AS institution_name FROM flow_client_units u JOIN flow_clients c ON c.id=u.client_id WHERE u.id=$1 AND u.active=true AND c.active=true',[unit]);
  if(!unitResult.rowCount)throw Error('Unidade inexistente');
  const serviceResult=await client.query('SELECT id,name FROM flow_client_services WHERE unit_id=$1 AND active=true ORDER BY id',[unit]);
@@ -93,7 +96,8 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
   }
   if(!paymentType)throw Error('Selecione Particular ou um convênio autorizado para esta unidade');
  }
- const issuedAt=new Date(),numbering=nextTicketNumber(state,key,issuedAt);
+ const reserved=await client.query('SELECT code FROM flow_center_open_tickets WHERE origin_unit_id=$1',[unit]);
+ const issuedAt=new Date(),numbering=nextTicketNumber(state,key,issuedAt,reserved.rows);
  const code=(priority==='preferencial'?'P':'A')+'-'+serviceId+'-'+String(numbering.number).padStart(3,'0');
  eventTicket={code,serviceId,priority,issuedAt:issuedAt.toISOString(),...(paymentType?{paymentType,providerName}: {})};journey.ensure(eventTicket);state.queue.push(eventTicket);result={code,paymentType,providerName,issuedAt:issuedAt.toISOString(),serviceName:serviceResult.rows.find(s=>Number(s.id)===serviceId)?.name||'',unitName:unitResult.rows[0].name,institutionName:unitResult.rows[0].institution_name,serviceStartLocal:numbering.openingTime?numbering.day+'T'+numbering.openingTime:null,timeZone:numbering.zone,paperWidth:['58','80','a4'].includes(state.ticketSettings?.paperWidth)?state.ticketSettings.paperWidth:'58'};break}
  case 'call':{
@@ -106,7 +110,10 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  if(idx<0)idx=state.queue.findIndex(q=>q.serviceId===serviceId);
  if(idx<0)throw Error('Fila vazia');
  const called={...state.queue.splice(idx,1)[0],destinationId:dest,destination:destination.rows[0].name,calledAt:new Date().toISOString()};
- journey.ensure(called);eventTicket=called;setActive(state,dest,called);state.lastCall={...called};
+ journey.ensure(called);if(called.centerHandoff&&!called.centerHandoff.accepted){
+  called.centerHandoff.accepted=true;
+  await client.query('INSERT INTO flow_admin_audit(action,client_id,unit_id,details) VALUES($1,$2,$3,$4::jsonb)',['center_handoff_accepted',unitResult.rows[0].client_id,unit,JSON.stringify({journeyId:called.journeyId,routeId:called.centerHandoff.routeId,actorId:user?.id||null})]);
+ }eventTicket=called;setActive(state,dest,called);state.lastCall={...called};
  state.history.unshift({...called,status:'chamado'});state.history=state.history.slice(0,30);state.calls++;result={code:called.code,destinationId:dest};break}
  case 'recall':{
   const ticket=active(state,destId);if(!ticket)throw Error('Não existe senha em atendimento neste guichê');
@@ -123,7 +130,7 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
   if(state.noShows.some(x=>x.code===ticket.code))throw Error('Senha já registrada como não compareceu');
   const h=state.history.find(x=>x.code===ticket.code&&x.status==='chamado'&&Number(x.destinationId)===destId);
   if(h){h.status='nao_compareceu';h.noShowAt=when}
-  state.noShows.unshift({...ticket,noShowAt:when});state.noShows=state.noShows.slice(0,50);
+  state.noShows.unshift({...ticket,noShowAt:when});state.noShows=[...state.noShows.filter(x=>x.centerJourney),...state.noShows.filter(x=>!x.centerJourney).slice(0,50)];
   setActive(state,destId,null);result={code:ticket.code,destinationId:destId,noShowAt:when};break;
  }
  case 'return_queue':{
@@ -155,7 +162,7 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  const h=state.history.find(x=>x.code===original.code&&x.status==='chamado'&&Number(x.destinationId)===destId);
  if(h){h.status='encaminhado';h.transferredToServiceId=target;h.transferredAt=transferAt;}
  const trace=Array.isArray(original.transfers)?original.transfers:[];
- const moved={journeyId:original.journeyId,code:original.code,serviceId:target,priority:original.priority,paymentType:original.paymentType||null,providerName:original.providerName||null,issuedAt:original.issuedAt||transferAt,transfers:[...trace,{fromServiceId:original.serviceId,toServiceId:target,at:transferAt}]};
+ const moved={journeyId:original.journeyId,...(original.centerJourney?{centerJourney:true}:{}),code:original.code,serviceId:target,priority:original.priority,paymentType:original.paymentType||null,providerName:original.providerName||null,issuedAt:original.issuedAt||transferAt,transfers:[...trace,{fromServiceId:original.serviceId,toServiceId:target,at:transferAt}]};
  // A política pertence à unidade e é definida pelo administrador institucional.
  // A prioridade continua respeitada pelo algoritmo de chamada do serviço.
  const policy=['start','end','original'].includes(state.transferPolicy)?state.transferPolicy:'end';
@@ -179,11 +186,12 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  result={code:ticket.code,destinationId:destId};setActive(state,destId,null);state.completed++;break}
  default:throw Error('Operação inválida');
  }
+ if(a.type==='finish'&&eventTicket)await client.query('DELETE FROM flow_center_open_tickets WHERE journey_id=$1',[eventTicket.journeyId]);
  if(eventTicket)await journey.record(client,unitResult.rows[0],a.type,eventTicket,result,user);
  const revision=Number(current.rows[0].revision)+1;
  await client.query('UPDATE flow_client_runtime SET state=$2::jsonb,revision=$3,updated_at=now() WHERE unit_id=$1',[unit,JSON.stringify(state),revision]);
  await client.query('INSERT INTO flow_admin_audit(action,client_id,unit_id,details) VALUES($1,$2,$3,$4::jsonb)',[a.type,unitResult.rows[0].client_id,unit,JSON.stringify(result)]);
- await client.query('COMMIT');return send(res,200,{revision,state:visibleState(state),result});
+ await client.query('COMMIT');return send(res,200,linked&&['totem','recepcao'].includes(linked.kind)?{revision,result}:{revision,state:visibleState(state),result});
  }catch(e){await client.query('ROLLBACK').catch(()=>{});return send(res,400,{error:e.message})}finally{client.release()}
  }catch(e){return send(res,400,{error:e.message})}
 }

@@ -52,3 +52,13 @@ test("piloto Master de IA pode validar credencial com revisão real desativada",
   assert.equal(operationStatus(disabled).ai.enabled,false);
  }finally{globalThis.fetch=f}
 });
+
+test("remetente Agenda independente do Portal e protocolo de teste por versão",async()=>{
+ const f=globalThis.fetch, senderEnv={...env,RESEND_FROM_EMAIL:"convites@example.invalid",AGENDA_RESEND_FROM_EMAIL:"agenda@example.invalid"};let count=0;
+ globalThis.fetch=async(u,o)=>{count++;assert.equal(JSON.parse(o.body).from,"AnnA Agenda <agenda@example.invalid>");assert.match(o.headers["Idempotency-Key"],/^agenda-diagnostic-sender-v2-/);return {ok:true,json:async()=>({id:"test-accepted"})}};
+ try{
+  const r=await handleAgendaOperations(request("POST",{action:"resend-test",confirm:true}),sql,who,{},senderEnv);assert.equal(r.status,200);assert.equal(count,1);assert.equal(senderEnv.RESEND_FROM_EMAIL,"convites@example.invalid");
+  assert.equal(operationStatus({...senderEnv,AGENDA_RESEND_FROM_EMAIL:"invalid"}).email.configured,false);
+  const no=await handleAgendaOperations(request("POST",{action:"resend-test",confirm:true}),sql,who,{},{...senderEnv,AGENDA_RESEND_FROM_EMAIL:"invalid"});assert.equal(no.status,503);assert.equal(count,1);
+ }finally{globalThis.fetch=f}
+});

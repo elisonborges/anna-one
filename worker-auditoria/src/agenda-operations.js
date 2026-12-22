@@ -1,8 +1,9 @@
+import {agendaEmailSender} from "./agenda-email-sender.js";
 import {editorialAIProvider,suggestEditorialText} from "./agenda-editorial-ai.js";
 const send=(data,status=200,cors={})=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...cors}});
 export function operationStatus(env){
  const aiConfigured=!!editorialAIProvider({...env,AGENDA_AI_ENABLED:"true"});
- return {ai:{enabled:env.AGENDA_AI_ENABLED==="true",configured:aiConfigured,provider:aiConfigured?env.AGENDA_AI_PROVIDER||"openai":null},email:{notifications_enabled:env.AGENDA_NOTIFICATION_EMAIL_ENABLED==="true",distribution_enabled:env.AGENDA_DISTRIBUTION_ENABLED==="true",configured:!!(env.RESEND_API_KEY&&env.RESEND_FROM_EMAIL)}};
+ return {ai:{enabled:env.AGENDA_AI_ENABLED==="true",configured:aiConfigured,provider:aiConfigured?env.AGENDA_AI_PROVIDER||"openai":null},email:{notifications_enabled:env.AGENDA_NOTIFICATION_EMAIL_ENABLED==="true",distribution_enabled:env.AGENDA_DISTRIBUTION_ENABLED==="true",configured:!!(env.RESEND_API_KEY&&agendaEmailSender(env))}};
 }
 export async function handleAgendaOperations(request,sql,{institution,user,master,admin},cors,env){
  if(!master&&!admin)return send({error:"Diagnóstico restrito ao Master ou administrador institucional"},403,cors);
@@ -25,8 +26,8 @@ export async function handleAgendaOperations(request,sql,{institution,user,maste
  if(!row?.email||!/^\S+@\S+\.\S+$/.test(row.email))return send({error:"E-mail da própria conta Master indisponível"},409,cors);
  const day=new Date().toISOString().slice(0,10);
  const key=typeof env.RESEND_API_KEY==="string"?env.RESEND_API_KEY.trim():"";
- const from=typeof env.RESEND_FROM_EMAIL==="string"?env.RESEND_FROM_EMAIL.trim():"";
- if(!key||/[^\x21-\x7e]/.test(key)||!/^\S+@\S+\.\S+$/.test(from)){
+ const from=agendaEmailSender(env);
+ if(!key||/[^\x21-\x7e]/.test(key)||!from){
   return send({error:"Configuração Resend inválida (verifique chave e remetente); nenhuma solicitação enviada",diagnostic_code:"invalid_config"},503,cors);
  }
  // Use an explicit timer instead of AbortSignal.timeout for older Worker compatibility dates.
@@ -35,7 +36,7 @@ export async function handleAgendaOperations(request,sql,{institution,user,maste
   const controller=new AbortController();
   timer=setTimeout(()=>controller.abort(),15000);
   phase="request";
-  const r=await fetch("https://api.resend.com/emails",{method:"POST",redirect:"manual",signal:controller.signal,headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":"agenda-diagnostic-"+user+"-"+day},body:JSON.stringify({from,to:[row.email],subject:"AnnA Agenda — teste técnico",text:"Mensagem sintética de teste solicitada pelo Master. Nenhum dado pedagógico ou pessoal de terceiros foi incluído. Confirme o recebimento na caixa de entrada."})});
+  const r=await fetch("https://api.resend.com/emails",{method:"POST",redirect:"manual",signal:controller.signal,headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":"agenda-diagnostic-"+(env.AGENDA_RESEND_FROM_EMAIL!==undefined?"sender-v2-":"")+user+"-"+day},body:JSON.stringify({from,to:[row.email],subject:"AnnA Agenda — teste técnico",text:"Mensagem sintética de teste solicitada pelo Master. Nenhum dado pedagógico ou pessoal de terceiros foi incluído. Confirme o recebimento na caixa de entrada."})});
   if(!r.ok){console.warn("agenda_resend_diagnostic upstream_rejected",r.status);return send({error:"Resend não aceitou o teste (HTTP "+r.status+")",provider_status:r.status,diagnostic_code:"upstream_rejected"},502,cors);}
   phase="response";
   const result=await r.json();if(typeof result?.id!=="string"||!result.id)return send({error:"Resend não retornou protocolo de aceitação",diagnostic_code:"missing_receipt"},502,cors);

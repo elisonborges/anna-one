@@ -11,6 +11,8 @@ AUTH_JWKS_URL = "https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon
 # DATABASE_URL e RESEND_API_KEY são secrets configurados no Cloudflare.
 # Remetente público preservado no deploy via GitHub.
 RESEND_FROM_EMAIL = "convites@annaone.com.br"
+# Remetente específico da Agenda; o portal mantém convites.
+AGENDA_RESEND_FROM_EMAIL = "agenda@annaone.com.br"
 # Groq pilot; only Master can test a synthetic sentence while editorial calls stay disabled.
 # The API key must be provided exclusively as AGENDA_AI_API_KEY, a Worker secret.
 AGENDA_AI_ENABLED = "false"

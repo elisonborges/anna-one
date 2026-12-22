@@ -8,6 +8,7 @@ import {createRemoteJWKSet,decodeJwt} from 'jose';
 import {readBearer,verifyPortalIdentity,masterStatusError} from './portal-auth.mjs';
 import {handleProduction} from './production.mjs';
 import {productionQualitySummaries} from './production-quality.mjs';
+import {handleManagerReports} from './reports-api.mjs';
 import {handleSchedule} from './schedule.mjs';
 import {handleCapacity} from './capacity.mjs';
 import {handleReuse,readReusableTemplate,processRecurrences,createProjectFromSpecs} from './recurrence.mjs';
@@ -630,7 +631,7 @@ const route=async(req,res)=>{
  if(masterRoute&&origin&&!portalOrigin&&origin!=='https://nexus.annaone.com.br'&&origin!=='https://anna-nexus-dev.onrender.com')
   bad('Origem administrativa não autorizada.',403);
  if(p==='/health/directory'&&req.method==='GET')return reply(res,200,{directory:await directoryHealth()});
- if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.1.91',check:'liveness'});
+ if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.1.92',check:'liveness'});
  if(!p.startsWith('/api/')){
   if(req.method!=='GET')return reply(res,405,{error:'Método não permitido'});
   const file=p==='/'?'/index.html':p;
@@ -2017,51 +2018,7 @@ const route=async(req,res)=>{
   await sql`INSERT INTO teamhub.task_updates(organization_id,actor_subject,task_id,event_type,summary) VALUES(${org},${subject},${task.id},'progress',${'Ação: '+act})`;
   return reply(res,200,{ok:true});
  }
- if(p==='/api/reports'&&req.method==='GET'){
-  if(!['admin','manager'].includes(role))bad('Relatórios gerenciais indisponíveis.',403);
-  const rows=await sql`SELECT pr.id AS project_id,pr.name AS project_name,pr.created_at AS project_created_at,pr.paused_at AS project_paused_at,pr.completion_status,pr.completed_at,
-    (SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (COALESCE(x.ended_at,now())-x.started_at))),0)::bigint FROM teamhub.pause_periods x WHERE x.organization_id=${org} AND x.project_id=pr.id AND x.task_id IS NULL) AS project_pending_seconds,
-    (SELECT count(*)::int FROM teamhub.pause_periods x WHERE x.organization_id=${org} AND x.project_id=pr.id AND x.task_id IS NULL) AS project_pauses,
-    (SELECT count(*)::int FROM teamhub.tasks t WHERE t.organization_id=${org} AND t.project_id=pr.id AND t.deleted_at IS NULL) AS total_tasks,
-    (SELECT count(*)::int FROM teamhub.tasks t WHERE t.organization_id=${org} AND t.project_id=pr.id AND t.status='done' AND t.deleted_at IS NULL) AS done_tasks
-   FROM teamhub.projects pr WHERE pr.organization_id=${org} AND pr.archived_at IS NULL ORDER BY pr.created_at DESC`;
-  const pauses=await sql`SELECT x.project_id,x.task_id,x.reason,x.started_at,x.ended_at,x.started_by_subject,
-    ROUND(EXTRACT(EPOCH FROM(COALESCE(x.ended_at,now())-x.started_at)))::bigint AS elapsed_seconds
-   FROM teamhub.pause_periods x WHERE x.organization_id=${org} ORDER BY x.started_at DESC LIMIT 1000`;
-  const taskRows=await sql`SELECT t.id,t.project_id,t.title,t.status,t.treatment_status,t.paused_at,t.archived_at,t.deleted_at,t.created_at,t.assignee_subject,
-    COALESCE((SELECT jsonb_agg(a.auth_subject ORDER BY a.auth_subject) FROM teamhub.task_assignees a WHERE a.organization_id=t.organization_id AND a.task_id=t.id),'[]'::jsonb) AS assignees,
-    (SELECT COALESCE(SUM(EXTRACT(EPOCH FROM(COALESCE(x.ended_at,now())-x.started_at))),0)::bigint
-     FROM teamhub.pause_periods x WHERE x.organization_id=${org} AND x.task_id=t.id) AS pending_seconds,
-    (SELECT count(*)::int FROM teamhub.pause_periods x WHERE x.organization_id=${org} AND x.task_id=t.id) AS pauses
-   FROM teamhub.tasks t WHERE t.organization_id=${org} ORDER BY t.created_at DESC LIMIT 1000`;
-  const subtaskRows=await sql`SELECT s.id,s.task_id,s.project_id,s.title,s.status,s.priority,s.owner_subject,s.created_at,s.due_at,
-   t.title AS parent_title,p.name AS project_name,
-   COALESCE((SELECT jsonb_agg(a.auth_subject ORDER BY a.auth_subject) FROM teamhub.subtask_assignees a WHERE a.organization_id=s.organization_id AND a.subtask_id=s.id),'[]'::jsonb) AS assignees
-   FROM teamhub.subtasks s JOIN teamhub.tasks t ON t.id=s.task_id AND t.organization_id=s.organization_id
-   JOIN teamhub.projects p ON p.id=s.project_id AND p.organization_id=s.organization_id
-   WHERE s.organization_id=${org} ORDER BY s.created_at DESC LIMIT 1000`;
-  const approvals=await sql`SELECT a.project_id,p.name AS project_name,a.action,a.actor_subject,a.note,a.checklist,a.created_at
-    FROM teamhub.project_approvals a
-    JOIN teamhub.projects p ON p.id=a.project_id AND p.organization_id=a.organization_id
-    WHERE a.organization_id=${org} ORDER BY a.created_at DESC LIMIT 1000`;
-  const blockerRows=await sql`SELECT b.id,b.project_id,b.reason,b.operational_date,
-    EXISTS(SELECT 1 FROM teamhub.production_audit a
-     WHERE a.organization_id=b.organization_id AND a.project_id=b.project_id
-      AND a.action='blocker.resolved' AND a.details->>'blocker_id'=b.id::text) AS resolved
-   FROM teamhub.production_blockers b
-   JOIN teamhub.projects pr ON pr.id=b.project_id AND pr.organization_id=b.organization_id
-   WHERE b.organization_id=${org} AND pr.archived_at IS NULL
-    AND (${role==='admin'}::boolean OR pr.manager_subject=${subject})
-   ORDER BY b.created_at DESC LIMIT 2000`;
-  const reportIds=new Set(role==='admin'?rows.map(x=>x.project_id):(await sql`SELECT id FROM teamhub.projects WHERE organization_id=${org} AND manager_subject=${subject}`).map(x=>x.id));
-  return reply(res,200,{projects:rows.filter(x=>reportIds.has(x.project_id)),
-   tasks:taskRows.filter(x=>reportIds.has(x.project_id)),
-   subtasks:subtaskRows.filter(x=>reportIds.has(x.project_id)),
-   pauses:pauses.filter(x=>reportIds.has(x.project_id)),
-   approvals:approvals.filter(x=>reportIds.has(x.project_id)),
-   blockers:blockerRows.filter(x=>reportIds.has(x.project_id)),
-   generated_at:new Date().toISOString()});
- }
+ if(await handleManagerReports({p,req,res,url,role,org,subject,sql,reply,bad,validId,todayInFortaleza}))return;
  // Reordenação dentro de um projeto: operação atômica, escopada à organização.
  const taskOrder=/^\/api\/projects\/([0-9a-f-]+)\/tasks\/order$/.exec(p);
  if(taskOrder&&validId(taskOrder[1])&&req.method==='PATCH'){

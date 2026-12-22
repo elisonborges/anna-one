@@ -37,6 +37,12 @@ globalThis.fetch=async(input,options)=>{
   }
   if(query.includes('FROM teamhub.project_templates')&&query.includes('jsonb_array_length(task_specs)'))return result([]);
   if(query.includes('FROM teamhub.task_recurrences r')&&query.includes('recurrence_occurrences'))return result([]);
+  if(query.includes('SELECT pr.id AS project_id,pr.name AS project_name')){
+   if(params.includes('40000000-0000-4000-8000-000000000002'))return result([]);
+   return result([{project_id:cardId,project_name:'Projeto sintético',card_type:'project',project_created_at:'2026-12-01',completion_status:'active',total_tasks:1,done_tasks:0,project_pending_seconds:0,project_pauses:0}]);
+  }
+  if(query.includes('FROM teamhub.memberships m LEFT JOIN teamhub.member_profiles pr')&&query.includes('COALESCE(NULLIF(pr.display_name'))return result([]);
+  if(query.includes("SELECT COALESCE(NULLIF(display_name,''),name) AS name FROM teamhub.organizations"))return result([{name:'Alpha'}]);
   if(query.includes("SELECT 'task' AS kind")||query.includes("SELECT 'subtask' AS kind")||query.includes('SELECT DISTINCT pm.auth_subject FROM teamhub.project_members')||query.includes('LEFT JOIN teamhub.member_capacity c'))return result([]);
   if(query.includes('SELECT id,card_type,completion_status,paused_at FROM teamhub.projects'))return result([{id:params.includes(oa)?cardId:cardB,card_type:'project',completion_status:'active',paused_at:null}]);
   if(query.includes('SELECT id,title,status,due_at FROM teamhub.tasks'))return result([{id:scheduleTask,title:'Scheduled task',status:'todo',due_at:null}]);

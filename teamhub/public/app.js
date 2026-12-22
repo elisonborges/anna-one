@@ -1505,6 +1505,23 @@ async function loadMyTasks(){
  renderTable('mine',['Tarefa','Projeto','Situação','Prazo','Ações'],rows);
  await Promise.all([loadMySubtasks(),loadMyProductions()]);
 }
+async function downloadManagerReport(format){
+ if(!['admin','manager'].includes(state.role)||!state.org)return;
+ const epoch=state.workspaceEpoch,org=state.org,project=$('report-file-project').value,days=$('report-file-days').value;
+ const status=$('report-file-status'),buttons=[$('report-file-pdf'),$('report-file-xlsx')];buttons.forEach(b=>b.disabled=true);status.textContent='Preparando arquivo…';
+ try{
+  if(state.jwt)await refreshNexusSession();
+  if(epoch!==state.workspaceEpoch)throw Error('A organização foi alterada.');
+  const response=await fetch('/api/reports/export?org='+encodeURIComponent(org)+'&format='+format+'&days='+days+'&project='+encodeURIComponent(project),{credentials:'same-origin',cache:'no-store'});
+  if(!response.ok){const error=await response.json().catch(()=>({}));if(response.status===401)requireNexusLogin();throw Error(error.error||'Não foi possível gerar o relatório.')}
+  const mime=format==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  if(!response.headers.get('content-type')?.includes(mime))throw Error('Formato de relatório inesperado.');
+  const blob=await response.blob();if(epoch!==state.workspaceEpoch)return;
+  const link=document.createElement('a'),url=URL.createObjectURL(blob);link.href=url;link.download='anna-nexus-relatorio-'+todayInFortaleza()+'.'+format;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);status.textContent='Arquivo gerado. Verifique os downloads.';
+ }catch(e){if(epoch===state.workspaceEpoch)status.textContent=e.message}
+ finally{buttons.forEach(b=>b.disabled=false)}
+}
+$('report-file-pdf').onclick=()=>downloadManagerReport('pdf');$('report-file-xlsx').onclick=()=>downloadManagerReport('xlsx');
 let reportSnapshot=null;
 async function loadAutomationMonitor(){
  const panel=$('automation-admin');panel.hidden=state.role!=='admin';
@@ -1536,6 +1553,10 @@ async function loadAutomationMonitor(){
 $('automation-refresh').addEventListener('click',()=>loadAutomationMonitor());
 async function loadReports(){
  const data=await api('/api/reports'+qs());reportSnapshot=data;
+ const selector=$('report-file-project'),selected=selector.value;selector.replaceChildren(new Option('Todos do escopo',''));
+ for(const p of data.projects)selector.append(new Option(p.project_name,p.project_id));if(data.projects.some(p=>p.project_id===selected))selector.value=selected;
+ if(data.truncated?.length)$('report-file-status').textContent='Consulta limitada: '+data.truncated.join(', ')+'. Use o filtro de projeto e período para exportação.';
+
  const now=new Date(data.generated_at).getTime();
  const rows=data.projects.map(p=>[
   p.project_name,p.project_paused_at?'Em pausa':'Em andamento',
@@ -1680,7 +1701,7 @@ function exportReport(){
   ({material:'Falta de material',energy:'Falta de energia',machine:'Problema na máquina',other:'Outro problema'})[x.reason]||x.reason,
   x.operational_date,x.resolved?'Resolvido':'Aguardando providência',0,0]);
   for(const x of data.pauses)lines.push(['Pausa',data.projects.find(p=>p.project_id===x.project_id)?.project_name||'',x.task_id||x.project_id,x.reason,x.started_at,x.ended_at||'Em aberto',x.elapsed_seconds,'']);
- const csv='\uFEFF'+lines.map(cols=>cols.map(v=>{let x=String(v??'');if(/^[=+@\-]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';}).join(';')).join('\r\n');
+ const csv='\uFEFF'+lines.map(cols=>cols.map(v=>{let x=String(v??'');if(/^[\s\u0000-\u001f\uFEFF]*[=+@\-]/.test(x)||/^[\t\r\n]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';}).join(';')).join('\r\n');
  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
  const link=document.createElement('a');link.href=url;link.download='nexus-relatorio-pendencias.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
@@ -1724,7 +1745,7 @@ function dashboardCsv(){
  for(const p of data.projects)rows.push([p.name,p.tasks,p.todo,p.doing,p.completed,p.overdue,p.attention,p.paused_at?'Sim':'Não']);
  rows.push([],['Resumo','Projetos','Tarefas','Subtarefas','Concluídas','Atrasadas','Em atenção','Segundos de pendência']);
  rows.push(['Total',data.summary.projects,data.summary.tasks,data.summary.subtasks,data.summary.done,data.summary.overdue,data.summary.attention,data.summary.pending_seconds]);
- const csv='\uFEFF'+rows.map(cols=>cols.map(v=>{let x=String(v??'');if(/^[=+@\-]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';}).join(';')).join('\r\n');
+ const csv='\uFEFF'+rows.map(cols=>cols.map(v=>{let x=String(v??'');if(/^[\s\u0000-\u001f\uFEFF]*[=+@\-]/.test(x)||/^[\t\r\n]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';}).join(';')).join('\r\n');
  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
  const a=document.createElement('a');a.href=url;a.download='nexus-dashboard-'+data.period+'dias.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
@@ -2640,7 +2661,7 @@ async function selectWorkspace(institutionId){
  const select=$('org');select.disabled=true;state.workspaceEpoch++;resetQuality();resetCapacity();resetReuse();$('template-catalog').hidden=true;$('template-catalog-list').replaceChildren();$('template-catalog-toggle').setAttribute('aria-expanded','false');clearTemplateOptions();state.org=null;state.role=null;
  state.projects=[];state.tasks=[];state.members=[];state.project=null;state.institutionData=null;
  currentApprovalProject=null;centralData={requests:[],projects:[]};teamAssignments={projects:[],tasks:[],subtasks:[]};selectedTeamCard=null;
- logoUploadData=null;notificationInbox=[];calendarItems=[];calendarSelectedDay=null;reportSnapshot=null;dashboardSnapshot=null;
+ logoUploadData=null;notificationInbox=[];calendarItems=[];calendarSelectedDay=null;reportSnapshot=null;dashboardSnapshot=null;$('report-file-project').replaceChildren(new Option('Todos do escopo',''));$('report-file-status').textContent='';
  productionData=null;productionDashboardCards=[];draggedTaskId=null;editing=null;mode=null;
  $('notify-header-count').hidden=true;$('notify-header').disabled=true;
  document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('app').hidden=true;

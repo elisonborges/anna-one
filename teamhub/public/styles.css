@@ -1799,3 +1799,14 @@ body:has(#signin:not([hidden])) #signin-feedback:empty{display:none}
 .quality-overview{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between}.quality-overview small{font-size:11px}.quality-overview button{min-height:36px;padding:6px 9px;font-size:11px}
 #quality-feedback:empty{display:none}.quality-note{font-size:11px!important}
 @media(max-width:750px){.quality-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.quality-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.quality-fields label:first-child{grid-column:1/-1}.quality-row button{min-height:44px}.quality-actions button{min-height:44px}}
+
+/* v0.1.92 — exportação gerencial */
+.report-file-toolbar{display:flex;gap:8px;align-items:end;flex-wrap:wrap;padding:8px 0}
+.report-file-toolbar label{margin:0;min-width:0;flex:1 1 180px;max-width:270px}.report-file-toolbar select{display:block;min-width:0;width:100%;min-height:44px;padding:8px;margin-top:4px}.report-file-toolbar button{min-height:44px;flex:none}.report-file-note,#report-file-status{font-size:12px;margin:4px 0 8px}#report-file-status:empty{display:none}
+@media(max-width:650px){.report-file-toolbar label{max-width:none;flex:1 1 145px}.report-file-toolbar button{flex:1 1 130px}}
+/* Contain real data tables and legends on narrow reports, not the page. */
+#reports:not([hidden]){grid-template-columns:minmax(0,1fr);min-width:0;max-width:100%}
+#reports>*,#reports .panel,#reports .data-container{min-width:0;max-width:100%}
+#reports .data-container{overflow-x:auto}
+#reports .reports-status-legend{min-width:0;overflow-wrap:anywhere}
+@media(max-width:420px){.reports-status-visual{flex-wrap:wrap}.reports-status-legend{width:100%}}

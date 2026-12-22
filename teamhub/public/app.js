@@ -802,7 +802,7 @@ function renderTeamWorkload(){
  }
 }
 async function loadTeamWorkload(){
- if(!['admin','manager'].includes(state.role)){ $('team-workload-panel').hidden=true;return; }
+ if(!['admin','manager'].includes(state.role)){ $('team-workload-panel').hidden=true;resetCapacity();return; }
  $('team-workload-panel').hidden=false;
  $('team-workload-list').textContent='Carregando projetos e atividades…';
  try{
@@ -813,7 +813,7 @@ async function loadTeamWorkload(){
  }
 }
 $('team-workload-search').addEventListener('input',renderTeamWorkload);
-$('team-workload-refresh').addEventListener('click',()=>loadTeamWorkload());
+$('team-workload-refresh').addEventListener('click',()=>{loadTeamWorkload();if(!$('capacity-panel').hidden)loadCapacity()});
 $('team-new-collaborator').addEventListener('click',async()=>{
  $('team-project-management').hidden=false;
  if(!$('team-managed-project').value){
@@ -824,6 +824,95 @@ $('team-new-collaborator').addEventListener('click',async()=>{
  $('team-project-management').scrollIntoView({behavior:'smooth',block:'start'});
  $('team-managed-email').focus();
 });
+
+let capacityData=null,capacityRequest=0,capacitySaving=false;
+const cpEl=(tag,cls,value)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=value;return e};
+const cpHours=minutes=>minutes===null||minutes===undefined?'—':(minutes/60).toLocaleString('pt-BR',{maximumFractionDigits:2})+' h';
+const cpLabels={overloaded:'Sobrecarga estimada',near:'Próximo do limite',available:'Dentro da capacidade estimada',unavailable:'Sem disponibilidade',unconfigured:'Capacidade não definida'};
+const cpDay=s=>Date.parse(s+'T00:00:00Z')/86400000;
+const cpDate=n=>new Date(n*86400000).toISOString().slice(0,10);
+function currentCapacityWeek(){const t=cpDay(todayInFortaleza());return cpDate(t-((new Date(t*86400000).getUTCDay()+6)%7))}
+function resetCapacity(){
+ capacityRequest++;capacityData=null;capacitySaving=false;$('capacity-panel').hidden=true;$('team-capacity-toggle').setAttribute('aria-expanded','false');$('capacity-content').hidden=true;$('capacity-roster').replaceChildren();$('capacity-activities').replaceChildren();$('capacity-kpis').replaceChildren();$('capacity-feedback').textContent='';$('capacity-person-search').value='';$('capacity-activity-search').value='';$('capacity-filter').value='all';$('capacity-week').value='';$('capacity-period').textContent='';$('capacity-activity-details').open=false;
+}
+function renderCapacity(data){
+ capacityData=data;$('capacity-content').hidden=false;
+ $('capacity-week').value=data.range.start;$('capacity-period').textContent=readableDate(data.range.start)+' a '+readableDate(data.range.end);
+ $('capacity-scope').textContent=data.scope==='organization'?'Visão da organização · capacidade semanal e esforço estimado.':'Somente projetos sob sua gestão · outras atribuições não entram no cálculo; não representa disponibilidade total.';
+ const summary=data.summary,host=$('capacity-kpis');host.replaceChildren();
+ for(const [label,val] of [['Com sobrecarga',summary.overloaded],['Próximos do limite',summary.near],['Sem capacidade definida',summary.unconfigured],['Atividades na semana',summary.week],['Sem esforço definido',summary.unknown_effort],['Sem data',summary.undated],['Pendências anteriores',summary.backlog],['Sem responsável/vínculo',summary.unassigned+summary.unavailable_assignments]]){
+  const card=cpEl('div','capacity-kpi');card.append(cpEl('small','',label),cpEl('strong','',val));host.append(card);
+ }
+ renderCapacityRoster();renderCapacityActivities();
+}
+function renderCapacityRoster(){
+ if(!capacityData)return;
+ const host=$('capacity-roster');host.replaceChildren();
+ const term=$('capacity-person-search').value.trim().toLocaleLowerCase('pt-BR');
+ for(const m of capacityData.members.filter(x=>!term||x.display_name.toLocaleLowerCase('pt-BR').includes(term))){
+  const row=cpEl('article','capacity-person'+(capacityData.can_configure?'':' readonly')),info=cpEl('div','capacity-info');
+  info.append(cpEl('strong','',m.display_name),cpEl('small','muted',m.week_count+' na semana · '+m.open_count+' em aberto'));
+  if(m.unknown_effort||m.undated||m.backlog||m.paused)info.append(cpEl('small','muted',m.unknown_effort+' sem esforço · '+m.undated+' sem data · '+m.backlog+' anteriores · '+m.paused+' pausadas'));
+  const metrics=cpEl('div','capacity-meter');
+  metrics.append(cpEl('strong','',cpHours(m.load_minutes)+' / '+cpHours(m.weekly_minutes)),cpEl('small','capacity-status '+m.status,cpLabels[m.status]+(m.percent!==null?' · '+m.percent+'%':'')));
+  if(m.percent!==null){const track=cpEl('div','capacity-track'),fill=cpEl('span',m.status);fill.style.width=Math.max(0,Math.min(100,m.percent))+'%';track.append(fill);metrics.append(track)}
+  if(m.remaining_minutes!==null&&capacityData.scope==='organization')metrics.append(cpEl('small','muted',m.remaining_minutes<0?'Excesso estimado: '+cpHours(-m.remaining_minutes):'Saldo estimado: '+cpHours(m.remaining_minutes)));
+  row.append(info,metrics);
+  if(capacityData.can_configure){
+   const form=cpEl('form','capacity-edit'),label=cpEl('label','','Horas/semana'),input=document.createElement('input');input.type='number';input.min='0';input.max='168';input.step='0.01';input.placeholder='Não definida';input.value=m.weekly_minutes===null?'':String(Math.round(m.weekly_minutes/60*100)/100);input.setAttribute('aria-label','Capacidade de '+m.display_name+' em horas por semana');label.append(input);
+   const save=cpEl('button','secondary','Salvar');save.type='submit';form.append(label,save);
+   form.onsubmit=e=>{e.preventDefault();saveCapacity('/api/team/capacity/limit',{auth_subject:m.auth_subject,weekly_minutes:input.value===''?null:Math.round(Number(input.value)*60)},save)};
+   row.append(form);
+  }
+  host.append(row);
+ }
+ if(!host.childElementCount)host.textContent='Nenhum integrante autorizado neste escopo.';
+}
+function renderCapacityActivities(){
+ if(!capacityData)return;
+ const host=$('capacity-activities');host.replaceChildren();
+ const term=$('capacity-activity-search').value.trim().toLocaleLowerCase('pt-BR'),filter=$('capacity-filter').value;
+ const people=new Map(capacityData.members.map(x=>[x.auth_subject,x.display_name]));
+ const items=capacityData.activities.filter(x=>{
+  const match=filter==='all'||filter==='week'&&x.in_week||filter==='missing'&&(x.estimated_minutes===null||x.undated)||filter==='backlog'&&x.backlog||filter==='unassigned'&&(!x.assignment_count||x.unavailable_count)||filter==='paused'&&x.paused;
+  return match&&(!term||[x.title,x.project_name,...x.assignees.map(id=>people.get(id))].some(v=>String(v||'').toLocaleLowerCase('pt-BR').includes(term)));
+ });
+ for(const item of items){
+  const row=cpEl('article','capacity-person capacity-activity'),info=cpEl('div','capacity-info');
+  const title=cpEl('button','capacity-link',item.title);title.type='button';title.setAttribute('aria-label','Abrir atividade para distribuir: '+item.title);title.onclick=async()=>{try{const p=state.projects.find(x=>x.id===item.project_id);if(!p)return;await openProject(p);const task=state.tasks.find(x=>x.id===item.parent_task_id);if(task){modal('edit',task);if(item.kind==='subtask')showTaskDetailTab('subtasks')}}catch(e){message(e.message,true)}};
+  const status=item.paused?'Pausada':item.undated?'Sem data':item.backlog?'Anterior à semana':item.in_week?'Na semana':'Fora da semana';
+  info.append(title,cpEl('small','muted',item.project_name+' · '+(item.kind==='subtask'?'Subtarefa':'Tarefa')+' · '+status),cpEl('small','muted',item.start?readableDate(item.start)+(item.end!==item.start?' a '+readableDate(item.end):''):'Sem prazo planejado'));
+  info.append(cpEl('small','muted',item.assignees.map(x=>people.get(x)||'Integrante').join(', ')+(item.unavailable_count?' · '+item.unavailable_count+' vínculo(s) indisponível(is)':'')||'Sem responsável'));
+  const metric=cpEl('div','capacity-meter');metric.append(cpEl('strong','',cpHours(item.estimated_minutes)),cpEl('small','muted',item.in_week?'Na semana: '+cpHours(item.week_minutes):'Esforço próprio'));
+  const form=cpEl('form','capacity-edit'),label=cpEl('label','','Horas estimadas'),input=document.createElement('input');input.type='number';input.min='0.01';input.max='1000';input.step='0.01';input.placeholder='Não definida';input.value=item.estimated_minutes===null?'':String(Math.round(item.estimated_minutes/60*100)/100);input.setAttribute('aria-label','Esforço de '+item.title+' em horas');label.append(input);
+  const save=cpEl('button','secondary','Salvar');save.type='submit';save.disabled=item.editable===false;input.disabled=item.editable===false;form.append(label,save);
+  form.onsubmit=e=>{e.preventDefault();saveCapacity('/api/team/capacity/estimate',{kind:item.kind,id:item.id,estimated_minutes:input.value===''?null:Math.round(Number(input.value)*60)},save)};
+  row.append(info,metric,form);host.append(row);
+ }
+ if(!host.childElementCount)host.textContent='Nenhuma atividade neste filtro.';
+}
+async function loadCapacity(){
+ if(!['admin','manager'].includes(state.role))return;
+ const epoch=state.workspaceEpoch,request=++capacityRequest,week=$('capacity-week').value||currentCapacityWeek();
+ $('capacity-feedback').textContent='Calculando a carga de trabalho…';$('capacity-content').hidden=true;
+ try{
+  const data=await api('/api/team/capacity'+qs()+'&week='+encodeURIComponent(week));
+  if(epoch!==state.workspaceEpoch||request!==capacityRequest)return;
+  renderCapacity(data);$('capacity-feedback').textContent='';return true;
+ }catch(e){if(epoch===state.workspaceEpoch&&request===capacityRequest)$('capacity-feedback').textContent=e.message;return false;}
+}
+async function saveCapacity(route,body,button){
+ if(capacitySaving)return;capacitySaving=true;button.disabled=true;const epoch=state.workspaceEpoch,request=capacityRequest;
+ try{await api(route+qs(),{method:'PUT',body:JSON.stringify(body)});if(epoch!==state.workspaceEpoch||request!==capacityRequest)return;const refreshed=await loadCapacity();if(refreshed&&epoch===state.workspaceEpoch&&!$('capacity-panel').hidden)$('capacity-feedback').textContent='Planejamento atualizado.'}
+ catch(e){if(epoch===state.workspaceEpoch&&request===capacityRequest)$('capacity-feedback').textContent=e.message}
+ finally{if(epoch===state.workspaceEpoch){capacitySaving=false;button.disabled=false}}
+}
+$('team-capacity-toggle').onclick=()=>{if(!$('capacity-panel').hidden){resetCapacity();return}$('capacity-panel').hidden=false;$('team-capacity-toggle').setAttribute('aria-expanded','true');$('capacity-week').value=currentCapacityWeek();loadCapacity()};
+$('capacity-refresh').onclick=loadCapacity;$('capacity-week').onchange=loadCapacity;
+$('capacity-current').onclick=()=>{$('capacity-week').value=currentCapacityWeek();loadCapacity()};
+for(const [id,delta] of [['capacity-previous',-7],['capacity-next',7]])$(id).onclick=()=>{$('capacity-week').value=cpDate(cpDay($('capacity-week').value||currentCapacityWeek())+delta);loadCapacity()};
+$('capacity-person-search').oninput=renderCapacityRoster;$('capacity-activity-search').oninput=renderCapacityActivities;$('capacity-filter').onchange=renderCapacityActivities;
+
 // Gestão operacional de colaboradores: vínculos por card, nunca contas globais.
 let selectedTeamCard=null;
 async function refreshManagedProjectChoices(){
@@ -2548,7 +2637,7 @@ $('filter-treatment').addEventListener('change',renderTasks);
 async function selectWorkspace(institutionId){
  const choice=state.organizations.find(o=>o.master_institution_id===institutionId);
  if(!choice)throw Error('Instituição não autorizada.');
- const select=$('org');select.disabled=true;state.workspaceEpoch++;resetReuse();$('template-catalog').hidden=true;$('template-catalog-list').replaceChildren();$('template-catalog-toggle').setAttribute('aria-expanded','false');clearTemplateOptions();state.org=null;state.role=null;
+ const select=$('org');select.disabled=true;state.workspaceEpoch++;resetCapacity();resetReuse();$('template-catalog').hidden=true;$('template-catalog-list').replaceChildren();$('template-catalog-toggle').setAttribute('aria-expanded','false');clearTemplateOptions();state.org=null;state.role=null;
  state.projects=[];state.tasks=[];state.members=[];state.project=null;state.institutionData=null;
  currentApprovalProject=null;centralData={requests:[],projects:[]};teamAssignments={projects:[],tasks:[],subtasks:[]};selectedTeamCard=null;
  logoUploadData=null;notificationInbox=[];calendarItems=[];calendarSelectedDay=null;reportSnapshot=null;dashboardSnapshot=null;
@@ -2622,6 +2711,7 @@ document.querySelectorAll('[data-view]').forEach(x=>x.addEventListener('click',a
    $('team-admin-panel').hidden=state.role!=='admin';
    await Promise.all([loadMembers(),loadInvitations()]);
    await loadTeamWorkload();
+   if(!$('capacity-panel').hidden)await loadCapacity();
    await refreshManagedProjectChoices();
    $('team-project-management').hidden=true;
   }

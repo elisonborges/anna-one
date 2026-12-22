@@ -8,6 +8,7 @@ import {createRemoteJWKSet,decodeJwt} from 'jose';
 import {readBearer,verifyPortalIdentity,masterStatusError} from './portal-auth.mjs';
 import {handleProduction} from './production.mjs';
 import {handleSchedule} from './schedule.mjs';
+import {handleCapacity} from './capacity.mjs';
 import {handleReuse,readReusableTemplate,processRecurrences,createProjectFromSpecs} from './recurrence.mjs';
 import {createDirectoryClient,hashEmail,validSubject,centralRole,withinCentralRole,cappedDirectoryRole} from './directory-client.mjs';
 import {PORTAL_ORIGINS,NEXUS_ORIGIN,cookieAssertion,portalCookie,clearCookie,institutionScope,effectiveRole,centralResolver} from './nexus-access.mjs';
@@ -628,7 +629,7 @@ const route=async(req,res)=>{
  if(masterRoute&&origin&&!portalOrigin&&origin!=='https://nexus.annaone.com.br'&&origin!=='https://anna-nexus-dev.onrender.com')
   bad('Origem administrativa não autorizada.',403);
  if(p==='/health/directory'&&req.method==='GET')return reply(res,200,{directory:await directoryHealth()});
- if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.1.89',check:'liveness'});
+ if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.1.90',check:'liveness'});
  if(!p.startsWith('/api/')){
   if(req.method!=='GET')return reply(res,405,{error:'Método não permitido'});
   const file=p==='/'?'/index.html':p;
@@ -1170,6 +1171,7 @@ const route=async(req,res)=>{
  }
  if(await handleSchedule({req,res,p,org,subject,role,sql,reply,json,canManageProject,validId}))return;
  if(await handleReuse({req,res,p,org,subject,role,sql,reply,json,canManageProject,validId,centralMembers,today:todayInFortaleza()}))return;
+ if(await handleCapacity({req,res,p,url,org,subject,role,sql,reply,json,validId,centralMembers,today:todayInFortaleza()}))return;
  if(p==='/api/organization'&&req.method==='PATCH'){
   if(role!=='admin')bad('Apenas administradores podem personalizar a organização.',403);
   const b=await json(req,120000);

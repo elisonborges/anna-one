@@ -7,6 +7,7 @@ import {neon} from '@neondatabase/serverless';
 import {createRemoteJWKSet,decodeJwt} from 'jose';
 import {readBearer,verifyPortalIdentity,masterStatusError} from './portal-auth.mjs';
 import {handleProduction} from './production.mjs';
+import {handleSchedule} from './schedule.mjs';
 import {createDirectoryClient,hashEmail,validSubject,centralRole,withinCentralRole,cappedDirectoryRole} from './directory-client.mjs';
 import {PORTAL_ORIGINS,NEXUS_ORIGIN,cookieAssertion,portalCookie,clearCookie,institutionScope,effectiveRole,centralResolver} from './nexus-access.mjs';
 
@@ -626,7 +627,7 @@ const route=async(req,res)=>{
  if(masterRoute&&origin&&!portalOrigin&&origin!=='https://nexus.annaone.com.br'&&origin!=='https://anna-nexus-dev.onrender.com')
   bad('Origem administrativa não autorizada.',403);
  if(p==='/health/directory'&&req.method==='GET')return reply(res,200,{directory:await directoryHealth()});
- if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.1.87',check:'liveness'});
+ if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.1.88',check:'liveness'});
  if(!p.startsWith('/api/')){
   if(req.method!=='GET')return reply(res,405,{error:'Método não permitido'});
   const file=p==='/'?'/index.html':p;
@@ -1166,6 +1167,7 @@ const route=async(req,res)=>{
     if(statusRows[0]?.completion_status!=='active')bad('Projeto aguardando validação ou concluído. Solicite devolução ou reabertura para editar.',409);
    }
  }
+ if(await handleSchedule({req,res,p,org,subject,role,sql,reply,json,canManageProject,validId}))return;
  if(p==='/api/organization'&&req.method==='PATCH'){
   if(role!=='admin')bad('Apenas administradores podem personalizar a organização.',403);
   const b=await json(req,120000);
@@ -2107,6 +2109,7 @@ const route=async(req,res)=>{
   }
   if(req.method==='POST'){
    await requireProjectManagement(proj.id);const b=await json(req),title=String(b.title||'').trim();
+   const labels=parseTaskLabels(b.labels===undefined?[]:b.labels);
    if(title.length<2||title.length>240)bad('Título entre 2 e 240 caracteres.');
    const priority=b.priority||'medium';
    if(!['low','medium','high'].includes(priority))bad('Prioridade inválida.');

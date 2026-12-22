@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0c2646"><script src="./theme.js?v=0.1.74"></script><meta name="description" content="AnnA Nexus — gestão colaborativa de projetos e equipes em testes operacionais">
-<title>AnnA Nexus | AnnA One</title><link rel="stylesheet" href="./styles.css?v=0.1.87"><link rel="manifest" href="./manifest.webmanifest"></head>
+<title>AnnA Nexus | AnnA One</title><link rel="stylesheet" href="./styles.css?v=0.1.88"><link rel="manifest" href="./manifest.webmanifest"></head>
 <body>
-<header class="top"><button id="mobile-menu-toggle" class="icon mobile-menu-toggle" type="button" aria-label="Abrir menu de navegação" aria-controls="nexus-sidebar" aria-expanded="false">☰</button><div class="brand"><img class="logo" src="./anna-symbol.svg" alt="Símbolo AnnA One"><div><strong>AnnA <em>One</em></strong><small>TECNOLOGIA E EDUCAÇÃO JUNTAS</small></div></div><div class="top-actions"><span class="version-tag" title="AnnA Nexus — versão em testes operacionais">v0.1.87</span><button id="notify-header" class="icon notify-header" type="button" aria-label="Abrir notificações">Avisos<span id="notify-header-count" hidden>0</span></button><button id="theme" class="icon" aria-label="Alternar tema">◐</button><span id="account">Verificando sessão…</span><a id="portal" href="https://annaone.com.br/app/login-neon.html">Portal</a><button id="logout" class="nexus-logout" type="button">Sair</button></div></header>
+<header class="top"><button id="mobile-menu-toggle" class="icon mobile-menu-toggle" type="button" aria-label="Abrir menu de navegação" aria-controls="nexus-sidebar" aria-expanded="false">☰</button><div class="brand"><img class="logo" src="./anna-symbol.svg" alt="Símbolo AnnA One"><div><strong>AnnA <em>One</em></strong><small>TECNOLOGIA E EDUCAÇÃO JUNTAS</small></div></div><div class="top-actions"><span class="version-tag" title="AnnA Nexus — versão em testes operacionais">v0.1.88</span><button id="notify-header" class="icon notify-header" type="button" aria-label="Abrir notificações">Avisos<span id="notify-header-count" hidden>0</span></button><button id="theme" class="icon" aria-label="Alternar tema">◐</button><span id="account">Verificando sessão…</span><a id="portal" href="https://annaone.com.br/app/login-neon.html">Portal</a><button id="logout" class="nexus-logout" type="button">Sair</button></div></header>
 <div id="status" role="status" aria-live="polite"></div>
 <section id="signin" class="signin" hidden>
  <div class="signin-card">
@@ -136,7 +136,7 @@ Noite,22:00,06:00</textarea>
 
  <div id="approval-queue-panel" class="panel approval-queue" hidden><div class="section-head"><h2>Fila de validação</h2><span class="muted" id="approval-queue-count"></span></div><div id="approval-queue-list" class="data-container"></div></div></section>
  <section id="board" hidden>
- <div class="section-head board-actions-head"><div class="project-toolbar"><span id="project-pause-status"></span><button id="project-validation" class="secondary" type="button">Conferir conclusão</button><button id="project-pause" class="secondary" type="button">Pausar projeto</button><button id="board-archived-toggle" class="secondary" type="button" hidden>Tarefas arquivadas</button><button id="new-task" class="primary">+ Nova tarefa</button></div></div><div class="board-overview-grid"><div class="board-overview-main"><p id="board-description" class="muted"></p>
+ <div class="section-head board-actions-head"><div class="project-toolbar"><span id="project-pause-status"></span><button id="project-validation" class="secondary" type="button">Conferir conclusão</button><button id="project-pause" class="secondary" type="button">Pausar projeto</button><button id="board-archived-toggle" class="secondary" type="button" hidden>Tarefas arquivadas</button><button id="schedule-toggle" type="button" class="secondary" aria-expanded="false" aria-controls="project-schedule">Cronograma Gantt</button><button id="new-task" class="primary">+ Nova tarefa</button></div></div><div class="board-overview-grid"><div class="board-overview-main"><p id="board-description" class="muted"></p>
  <div id="standard-card-team" class="panel" hidden>
  <h3>Equipe deste card</h3>
  <p id="standard-card-team-status" class="muted"></p>
@@ -235,6 +235,28 @@ Noite,22:00,06:00</textarea>
   <div id="production-team"></div>
  </div>
 </div>
+<section id="project-schedule" class="panel project-schedule" hidden aria-labelledby="schedule-title">
+ <div class="section-head"><div><h2 id="schedule-title">Cronograma Gantt</h2><p class="muted">Planeje datas, marcos e relações término–início sem alterar os prazos operacionais das tarefas.</p></div><button id="schedule-refresh" class="secondary" type="button">Atualizar</button></div>
+ <p id="schedule-feedback" role="status" aria-live="polite"></p>
+ <div id="schedule-content" hidden>
+  <div id="schedule-summary" class="schedule-summary" aria-live="polite"></div>
+  <p class="schedule-legend muted"><span class="schedule-key critical"></span> Caminho crítico <span class="schedule-key milestone"></span> Marco <span class="schedule-key conflict"></span> Conflito de datas</p>
+  <div id="schedule-chart" class="schedule-chart" aria-label="Gráfico de Gantt"></div>
+  <div id="schedule-unscheduled" class="muted"></div>
+  <form id="schedule-form" hidden>
+   <h3>Planejar atividade existente</h3>
+   <div class="schedule-fields">
+    <label>Atividade<select id="schedule-task" required></select></label>
+    <label>Início planejado<input id="schedule-start" type="date" min="2000-01-01" max="2100-12-31" required></label>
+    <label>Fim planejado<input id="schedule-end" type="date" min="2000-01-01" max="2100-12-31" required></label>
+    <label class="schedule-check"><input id="schedule-milestone" type="checkbox"> Marco (uma data)</label>
+   </div>
+   <fieldset class="schedule-predecessors"><legend>Predecessoras planejadas (término–início)</legend><div id="schedule-predecessors"></div></fieldset>
+   <div class="schedule-buttons"><button id="schedule-save" class="primary" type="submit">Salvar planejamento</button><button id="schedule-remove" class="secondary" type="button">Retirar do cronograma</button></div>
+  </form>
+  <p class="muted schedule-explain">Caminho crítico estimado pela duração em dias corridos e sequência das dependências; marcos têm duração zero. Os avisos são informativos e não bloqueiam a execução nem modificam as datas reais.</p>
+ </div>
+</section>
 <div id="board-filter-panel" hidden><div class="board-toolbar"><label for="filter-treatment">Filtrar tratamento</label><select id="filter-treatment"><option value="all">Todas as situações</option><option value="pending">Pendente</option><option value="analysis">Em análise</option><option value="executing">Em execução</option><option value="waiting">Aguardando retorno</option><option value="blocked">Bloqueada</option><option value="resolved">Resolvida</option></select><label for="filter-priority">Prioridade</label><select id="filter-priority"><option value="all">Todas</option><option value="high">Alta</option><option value="medium">Média</option><option value="low">Baixa</option></select><label for="filter-label">Etiqueta</label><select id="filter-label"><option value="all">Todas</option><option value="Urgente">Urgente</option><option value="Cliente">Cliente</option><option value="Revisão">Revisão</option><option value="Bug">Bug</option><option value="Melhoria">Melhoria</option><option value="Aprovação">Aprovação</option></select><label for="filter-due">Prazo</label><select id="filter-due"><option value="all">Todos</option><option value="overdue">Atrasadas</option><option value="week">Próximos 7 dias</option><option value="none">Sem prazo</option></select><label for="filter-search">Pesquisar</label><input id="filter-search" type="search" placeholder="Título ou descrição"><button id="clear-filters" type="button" class="secondary">Limpar</button><span id="filter-count" class="muted"></span></div></div>
  <p id="task-order-hint" class="task-order-hint muted" aria-live="polite"></p>
  <div class="board" id="board-columns">
@@ -364,7 +386,7 @@ Noite,22:00,06:00</textarea>
  </main>
  <nav class="bottom" aria-label="Navegação móvel"><button data-view="overview"><svg aria-hidden="true" class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Início</span></button><button data-view="projects"><svg aria-hidden="true" class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h7l2 2h9v11H3zM3 7V4h8l2 2h8v3"/></svg><span>Projetos</span></button><button data-view="mytasks"><svg aria-hidden="true" class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="m8 12 3 3 5-6"/></svg><span>Tarefas</span></button><button data-view="calendar"><svg aria-hidden="true" class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg><span>Agenda</span></button><button data-view="reports"><svg aria-hidden="true" class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3v17h17M8 15v-4m5 4V6m5 9v-7"/></svg><span>Relatórios</span></button><button data-view="team"><svg aria-hidden="true" class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m3-15a3 3 0 0 1 0 6m1 3a5 5 0 0 1 2 4v2"/></svg><span>Minha equipe</span></button></nav>
 </div>
-<footer class="nexus-footer"><span>AnnA One · Tecnologia e Educação Juntas</span><span>AnnA Nexus · v0.1.87</span></footer>
+<footer class="nexus-footer"><span>AnnA One · Tecnologia e Educação Juntas</span><span>AnnA Nexus · v0.1.88</span></footer>
 <dialog id="approval-dialog" class="approval-dialog"><div class="approval-content">
  <div class="section-head"><h2 id="approval-title">Validação do projeto</h2><button type="button" class="secondary" id="approval-close">Fechar</button></div>
  <p class="muted" id="approval-description"></p>
@@ -421,4 +443,4 @@ Noite,22:00,06:00</textarea>
  <button id="attachment-upload" type="button" class="secondary">Enviar anexo</button></div>
 </section>
 <div class="modal-actions"><button type="button" class="secondary" id="cancel">Cancelar</button><button class="primary" type="submit" id="save">Salvar</button></div></form></dialog>
-<script type="module" src="./app.js?v=0.1.87"></script></body></html>
+<script type="module" src="./app.js?v=0.1.88"></script></body></html>

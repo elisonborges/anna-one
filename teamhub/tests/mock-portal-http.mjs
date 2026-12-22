@@ -6,6 +6,7 @@ const a='00000000-0000-4000-8000-000000000001',b='00000000-0000-4000-8000-000000
 const oa='10000000-0000-4000-8000-000000000001',ob='10000000-0000-4000-8000-000000000002',oc='10000000-0000-4000-8000-000000000003';
 const member='20000000-0000-4000-8000-000000000001',master='20000000-0000-4000-8000-000000000002';
 const revoked='20000000-0000-4000-8000-000000000003',newMember='20000000-0000-4000-8000-000000000004';
+const cardB='40000000-0000-4000-8000-000000000002',scheduleTask='60000000-0000-4000-8000-000000000001';
 const hash=email=>createHash('sha256').update(email).digest('hex');
 const directoryRows=[{user_id:member,role:'manager',email:'staff@example.test',display_name:'Staff',email_hash:hash('staff@example.test')},{user_id:newMember,role:'teacher',email:'new@example.test',display_name:'New',email_hash:hash('new@example.test')}];
 let createdNotice=false;const cardId='40000000-0000-4000-8000-000000000001',noticeId='50000000-0000-4000-8000-000000000001';
@@ -30,6 +31,14 @@ globalThis.fetch=async(input,options)=>{
  if(url==='https://api.invalid/sql'){
   const {query,params}=JSON.parse(options.body);
   const subject=params.find(x=>x===member||x===master);
+  if(query.includes('SELECT p.id FROM teamhub.projects p WHERE'))return result([{id:params.includes(oa)?cardId:cardB}]);
+  if(query.includes('SELECT 1 FROM teamhub.projects')&&query.includes('archived_at IS NULL')){
+   const match=(params.includes(oa)&&params.includes(cardId))||(params.includes(ob)&&params.includes(cardB));return result(match?[{id:1}]:[]);
+  }
+  if(query.includes('SELECT id,card_type,completion_status,paused_at FROM teamhub.projects'))return result([{id:params.includes(oa)?cardId:cardB,card_type:'project',completion_status:'active',paused_at:null}]);
+  if(query.includes('SELECT id,title,status,due_at FROM teamhub.tasks'))return result([{id:scheduleTask,title:'Scheduled task',status:'todo',due_at:null}]);
+  if(query.includes('SELECT revision,plan FROM teamhub.project_schedules'))return result([]);
+  if(query.includes('WITH eligible AS')&&query.includes('teamhub.project_schedules'))return result([{revision:1}]);
   if(query.includes('SELECT id,name,access_mode,card_type FROM teamhub.projects'))return result([{id:cardId,name:'Synthetic card',access_mode:'restricted',card_type:'project'}]);
   if(query.includes('SELECT m.auth_subject,m.active FROM teamhub.memberships m JOIN teamhub.member_profiles'))return result([{auth_subject:params.includes('revoked@example.test')?revoked:member,active:true}]);
   if(query.includes('INSERT INTO teamhub.project_members'))return result([{auth_subject:member}]);

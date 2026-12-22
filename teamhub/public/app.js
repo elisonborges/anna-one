@@ -1786,6 +1786,7 @@ $('board-archived-toggle').addEventListener('click',async()=>{
 });
 $('board-archived-close').addEventListener('click',()=>{$('board-archived-panel').hidden=true});
 async function openProject(p){
+ resetSchedule();
  state.project=p;
  $('board-archived-toggle').hidden=!canManageUI(p);
  $('board-archived-panel').hidden=true;
@@ -1814,6 +1815,107 @@ async function openProject(p){
  renderTasks();show('board');
  if(canManageUI(p))await loadStandardCardTeam();
 }
+
+// Gantt planning is scoped to the currently selected project and institution.
+let scheduleData=null,scheduleRequest=0,scheduleBusy=false;
+const scheduleNode=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
+const scheduleDate=v=>v?String(v).slice(0,10):'';
+const readableDate=v=>v?String(v).slice(0,10).split('-').reverse().join('/'):'—';
+const scheduleDay=v=>Date.parse(v+'T00:00:00Z')/86400000;
+const scheduleStatus={todo:'A fazer',doing:'Em andamento',done:'Concluída'};
+function resetSchedule(){
+ scheduleRequest++;scheduleData=null;scheduleBusy=false;$('schedule-save').disabled=false;
+ $('project-schedule').hidden=true;$('schedule-toggle').setAttribute('aria-expanded','false');
+ $('schedule-toggle').textContent='Cronograma Gantt';$('schedule-content').hidden=true;
+ $('schedule-feedback').textContent='';$('schedule-chart').replaceChildren();$('schedule-task').replaceChildren();
+}
+function renderSchedule(data,selected){
+ scheduleData=data;const chart=$('schedule-chart');chart.replaceChildren();
+ $('schedule-content').hidden=false;
+ const tasks=new Map(data.tasks.map(t=>[t.id,t])),planned=new Map(data.plan.map(t=>[t.task_id,t]));
+ const items=data.items||[],summary=$('schedule-summary');summary.replaceChildren();
+ for(const [label,value] of [['Planejadas',items.length+'/'+data.tasks.length],['Marcos',items.filter(x=>x.milestone).length],['Caminho crítico',data.duration_days+' dias'],['Conflitos',items.filter(x=>x.date_conflict).length]]){
+  const card=scheduleNode('div','schedule-kpi');card.append(scheduleNode('span','',label),scheduleNode('strong','',value));summary.append(card);
+ }
+ if(!items.length)chart.append(scheduleNode('p','muted','Nenhuma atividade com datas planejadas. Selecione uma tarefa para começar.'));
+ else{
+  const start=Math.min(...items.map(x=>scheduleDay(x.start))),end=Math.max(...items.map(x=>scheduleDay(x.end))),span=Math.max(1,end-start+1);
+  const axis=scheduleNode('div','schedule-axis');axis.append(scheduleNode('span','',readableDate(new Date(start*86400000).toISOString())),scheduleNode('span','',readableDate(new Date(end*86400000).toISOString())));chart.append(axis);
+  for(const item of [...items].sort((a,b)=>a.start.localeCompare(b.start)||a.end.localeCompare(b.end))){
+   const task=tasks.get(item.task_id);if(!task)continue;
+   const row=scheduleNode('article','schedule-row');
+   const details=scheduleNode('div','schedule-detail');
+   const title=scheduleNode('button','schedule-task-link',task.title);title.type='button';title.disabled=!data.editable;
+   title.addEventListener('click',()=>{$('schedule-task').value=item.task_id;fillScheduleForm();$('schedule-task').focus()});
+   details.append(title,scheduleNode('small','muted',readableDate(item.start)+' – '+readableDate(item.end)+' · '+(scheduleStatus[task.status]||task.status)));
+   if(item.predecessors.length)details.append(scheduleNode('small','muted','Após: '+item.predecessors.map(x=>tasks.get(x)?.title||'Atividade').join(', ')));
+   const tags=scheduleNode('div','schedule-tags');if(item.critical)tags.append(scheduleNode('span','critical','Crítica · folga 0d'));else tags.append(scheduleNode('span','','Folga '+item.slack_days+'d'));
+   if(item.milestone)tags.append(scheduleNode('span','','Marco'));
+   if(item.date_conflict)tags.append(scheduleNode('span','conflict','Conflito de datas'));
+   if(item.waiting)tags.append(scheduleNode('span','','Predecessora pendente'));
+   details.append(tags);
+   const rail=scheduleNode('div','schedule-rail'),bar=scheduleNode('div','schedule-bar'+(item.critical?' critical':'')+(item.milestone?' milestone':'')+(item.date_conflict?' conflict':''));
+   bar.style.left=((scheduleDay(item.start)-start)/span*100)+'%';bar.style.width=(item.milestone?0:Math.max(1,(scheduleDay(item.end)-scheduleDay(item.start)+1)/span*100))+'%';
+   bar.setAttribute('aria-hidden','true');rail.append(bar);row.append(details,rail);chart.append(row);
+  }
+ }
+ const unplanned=data.tasks.filter(t=>!planned.has(t.id));
+ $('schedule-unscheduled').textContent=unplanned.length?unplanned.length+' atividade(s) sem planejamento: '+unplanned.map(t=>t.title).join(', '):'';
+ $('schedule-form').hidden=!data.editable||!data.tasks.length;
+ const select=$('schedule-task');select.replaceChildren();
+ for(const task of data.tasks){const opt=scheduleNode('option','',task.title+(planned.has(task.id)?' · planejada':''));opt.value=task.id;select.append(opt)}
+ if(tasks.has(selected))select.value=selected;
+ fillScheduleForm();
+}
+function fillScheduleForm(){
+ if(!scheduleData)return;
+ const id=$('schedule-task').value,p=scheduleData.plan.find(x=>x.task_id===id),task=scheduleData.tasks.find(t=>t.id===id);
+ $('schedule-start').value=p?.start||scheduleDate(task?.due_at)||todayInFortaleza();
+ $('schedule-end').value=p?.end||scheduleDate(task?.due_at)||todayInFortaleza();
+ $('schedule-milestone').checked=!!p?.milestone;$('schedule-end').disabled=!!p?.milestone;
+ const host=$('schedule-predecessors');host.replaceChildren();
+ for(const other of scheduleData.plan.filter(x=>x.task_id!==id)){
+  const l=scheduleNode('label','schedule-check'),check=document.createElement('input');check.type='checkbox';check.value=other.task_id;check.checked=!!p?.predecessors.includes(other.task_id);
+  l.append(check,scheduleNode('span','',scheduleData.tasks.find(t=>t.id===other.task_id)?.title||'Atividade'));host.append(l);
+ }
+ if(!host.childElementCount)host.append(scheduleNode('small','muted','Planeje outra atividade primeiro para criar uma dependência.'));
+ $('schedule-remove').disabled=!p;
+}
+async function loadSchedule(){
+ if(!state.project||state.project.card_type==='production')return;
+ const request=++scheduleRequest,id=state.project.id,epoch=state.workspaceEpoch;
+ $('schedule-feedback').textContent='Carregando cronograma…';$('schedule-content').hidden=true;
+ try{
+  const selected=$('schedule-task').value,data=await api('/api/projects/'+id+'/schedule'+qs());
+  if(request!==scheduleRequest||epoch!==state.workspaceEpoch||state.project?.id!==id)return;
+  renderSchedule(data,selected);$('schedule-feedback').textContent=data.editable?'':'Consulta disponível; somente o gestor responsável ou administrador pode editar projetos ativos.';
+ }catch(error){if(request===scheduleRequest&&epoch===state.workspaceEpoch)$('schedule-feedback').textContent=error.message;}
+}
+$('schedule-toggle').addEventListener('click',()=>{
+ const open=$('project-schedule').hidden;
+ if(!open){resetSchedule();return}
+ $('project-schedule').hidden=false;$('schedule-toggle').setAttribute('aria-expanded','true');$('schedule-toggle').textContent='Ocultar cronograma';loadSchedule();
+});
+$('schedule-refresh').addEventListener('click',()=>{if(!scheduleBusy)loadSchedule()});
+$('schedule-task').addEventListener('change',fillScheduleForm);
+$('schedule-milestone').addEventListener('change',()=>{if($('schedule-milestone').checked)$('schedule-end').value=$('schedule-start').value;$('schedule-end').disabled=$('schedule-milestone').checked});
+$('schedule-start').addEventListener('change',()=>{if($('schedule-milestone').checked)$('schedule-end').value=$('schedule-start').value});
+async function saveSchedule(remove=false){
+ if(scheduleBusy||!scheduleData?.editable||!state.project)return;
+ const id=state.project.id,epoch=state.workspaceEpoch,request=++scheduleRequest,taskId=$('schedule-task').value;
+ const plan=scheduleData.plan.filter(x=>x.task_id!==taskId);
+ if(remove){if(plan.some(x=>x.predecessors.includes(taskId))){$('schedule-feedback').textContent='Retire primeiro as dependências que utilizam esta atividade.';return}}
+ else{const milestone=$('schedule-milestone').checked;plan.push({task_id:taskId,start:$('schedule-start').value,end:milestone?$('schedule-start').value:$('schedule-end').value,milestone,predecessors:[...$('schedule-predecessors').querySelectorAll('input:checked')].map(x=>x.value)});}
+ scheduleBusy=true;$('schedule-save').disabled=true;$('schedule-remove').disabled=true;
+ try{
+  const data=await api('/api/projects/'+id+'/schedule'+qs(),{method:'PUT',body:JSON.stringify({revision:scheduleData.revision,plan})});
+  if(request===scheduleRequest&&epoch===state.workspaceEpoch&&state.project?.id===id){renderSchedule(data,taskId);$('schedule-feedback').textContent=remove?'Planejamento retirado; tarefa preservada.':'Cronograma salvo.';}
+ }catch(error){if(request===scheduleRequest&&epoch===state.workspaceEpoch)$('schedule-feedback').textContent=error.message;}
+ finally{if(request===scheduleRequest&&epoch===state.workspaceEpoch){scheduleBusy=false;$('schedule-save').disabled=false;$('schedule-remove').disabled=!scheduleData?.plan.some(x=>x.task_id===$('schedule-task').value)}}
+}
+$('schedule-form').addEventListener('submit',e=>{e.preventDefault();saveSchedule()});
+$('schedule-remove').addEventListener('click',()=>saveSchedule(true));
+
 const taskFilterMatches=t=>{
  const treatment=$('filter-treatment').value,priority=$('filter-priority').value,label=$('filter-label').value,due=$('filter-due').value,search=$('filter-search').value.trim().toLocaleLowerCase('pt-BR');
  const today=todayInFortaleza(),date=t.due_at?String(t.due_at).slice(0,10):null;
@@ -1934,7 +2036,7 @@ async function moveTaskTo(taskId,status){
  if(state.project?.completion_status!=='active')throw Error('Projeto em validação ou concluído: reabra antes de editar.');
  if(task.paused_at)throw Error('Retome a tarefa antes de mudar sua etapa.');
  await api('/api/tasks/'+task.id+qs(),{method:'PATCH',body:JSON.stringify({status})});
- task.status=status;renderTasks();await refreshProjects();message('Etapa atualizada.');
+ task.status=status;renderTasks();await refreshProjects();if(!$('project-schedule').hidden)loadSchedule().catch(()=>{});message('Etapa atualizada.');
 }
 function renderTasks(){
  const board=$('board-columns');

@@ -37,6 +37,18 @@ test('real HTTP server: verified Portal bridge, scoped workspaces, denied cross-
   const preview=await fetch(base+'/api/invitations/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:'a'.repeat(64)})});assert.equal(preview.status,403);assert.ok(!(await preview.text()).includes('revoked@example.test'));
   const card='40000000-0000-4000-8000-000000000001';
   assert.equal((await mutate('/api/cards/'+card+'/assign',{email:'revoked@example.test'})).status,403);
+  // Schedule routes reuse central workspace access and project visibility.
+  const otherCard='40000000-0000-4000-8000-000000000002';
+  const scheduleTask='60000000-0000-4000-8000-000000000001';
+  const schedule=(org,project,auth,method='GET',body)=>fetch(base+'/api/projects/'+project+'/schedule?org='+org,{method,headers:{Cookie:auth,Origin:'https://nexus.annaone.com.br','Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+  const schedulePlan=[{task_id:scheduleTask,start:'2027-01-01',end:'2027-01-02',milestone:false,predecessors:[]}];
+  const readSchedule=await schedule(oa,card,cookie);assert.equal(readSchedule.status,200,await readSchedule.clone().text());assert.equal((await readSchedule.json()).editable,true);
+  const putSchedule=await schedule(oa,card,cookie,'PUT',{revision:0,plan:schedulePlan});assert.equal(putSchedule.status,200,await putSchedule.clone().text());assert.equal((await putSchedule.json()).revision,1);
+  assert.equal((await schedule(oa,otherCard,cookie)).status,404);
+  assert.equal((await schedule(oc,card,cookie)).status,403);
+  const readOnly=await schedule('10000000-0000-4000-8000-000000000002',otherCard,cookie);assert.equal(readOnly.status,200);assert.equal((await readOnly.json()).editable,false);
+  assert.equal((await schedule('10000000-0000-4000-8000-000000000002',otherCard,cookie,'PUT',{revision:0,plan:schedulePlan})).status,403);
+  assert.equal((await schedule(oa,card,mc)).status,200);
   // Recipient was initially authorized, but its verified e-mail changed between assignment and delivery.
   // No actual external provider is available in the fixture. A provider call rather than an authorization block would return failed, not blocked.
   const guarded=await mutate('/api/cards/'+card+'/assign',{email:'staff@example.test'});

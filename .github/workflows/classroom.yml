@@ -40,12 +40,13 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f database/003_central_access.sql
           psql -X -v ON_ERROR_STOP=1 -f database/003_central_access.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/central-assertions.sql
-          (cd api && npm install --no-save --no-package-lock && node --test teacher-scope.test.mjs)
+          (cd api && npm install --no-save --no-package-lock && node --test --test-concurrency=1 teacher-scope.test.mjs student-scope.test.mjs)
           npm install --no-save --no-package-lock playwright
           npx playwright install --with-deps chromium
           python3 -m http.server 8080 --bind 127.0.0.1 >/tmp/classroom-http.log 2>&1 &
           node tests/central-access-ui.mjs
           node tests/teacher-scope-ui.mjs
+          node tests/student-scope-ui.mjs
   publish:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: validate
@@ -68,4 +69,16 @@ jobs:
           npx --yes wrangler@4 deploy
       - name: Conferir versão publicada
         run: |
-          curl --fail --retry 4 --silent --show-error 'https://anna-classroom.elisonborg.workers.dev/' | grep -F 'classroom-v031-20261222'
+          BASE='https://anna-classroom.elisonborg.workers.dev'
+          for attempt in $(seq 1 15); do
+            if curl --fail --silent --show-error "$BASE/" | grep -Fq 'classroom-v032-20261222' &&
+               curl --fail --silent --show-error "$BASE/app.js?v=classroom-v032-20261222" -o /tmp/classroom-published.js &&
+               cmp -s /tmp/classroom-published.js modules/anna-classroom/public/app.js &&
+               curl --fail --silent --show-error "$BASE/styles.css?v=classroom-v032-20261222" -o /tmp/classroom-published.css &&
+               cmp -s /tmp/classroom-published.css modules/anna-classroom/public/styles.css; then
+              echo "Classroom v0.3.2: versão e assets confirmados."
+              exit 0
+            fi
+            sleep 4
+          done
+          echo "Versão ainda não propagada"; exit 1

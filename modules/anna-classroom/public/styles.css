@@ -316,3 +316,6 @@
 #classroom-app .classroom-teacher-list li strong,#classroom-app .classroom-teacher-list li span{grid-column:1}
 #classroom-app .classroom-teacher-list li button{grid-column:2;grid-row:1 / span 2;align-self:center;white-space:normal}
 @media(max-width:500px){#classroom-app .classroom-teacher-list li{grid-template-columns:1fr}#classroom-app .classroom-teacher-list li button{grid-column:1;grid-row:auto}}
+
+#classroom-app .classroom-confirm{display:flex;align-items:flex-start;gap:8px;font-size:13px;color:#24486e}
+#classroom-app .classroom-confirm input{width:auto;min-height:0;margin-top:3px;accent-color:#086cf3}

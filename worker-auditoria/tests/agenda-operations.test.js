@@ -23,3 +23,20 @@ test("redirecionamento upstream não é seguido nem tratado como aceite",async()
  const f=globalThis.fetch;let n=0;globalThis.fetch=async(u,o)=>{n++;assert.equal(o.redirect,"manual");return {ok:false,status:302}};
  try{const r=await handleAgendaOperations(request("POST",{action:"resend-test",confirm:true}),sql,who,{},env);assert.equal(r.status,502);assert.equal((await r.json()).provider_status,302);assert.equal(n,1)}finally{globalThis.fetch=f}
 });
+
+test("diagnóstico sanitizado: credencial inválida não dispara e erros não expõem segredos",async()=>{
+ const f=globalThis.fetch;let n=0;
+ try{
+  globalThis.fetch=async()=>{n++;throw new TypeError("fake-email-key secret internal detail")};
+  let r=await handleAgendaOperations(request("POST",{action:"resend-test",confirm:true}),sql,who,{},{...env,RESEND_API_KEY:"bad key"});
+  assert.equal(r.status,503);assert.equal((await r.json()).diagnostic_code,"invalid_config");assert.equal(n,0);
+  r=await handleAgendaOperations(request("POST",{action:"resend-test",confirm:true}),sql,who,{},env);
+  assert.equal(r.status,502);let body=await r.json();assert.equal(body.diagnostic_code,"network_error");assert.ok(!JSON.stringify(body).includes("fake-email-key"));
+  globalThis.fetch=async()=>({ok:true,json:async()=>{throw Error("private details")}});
+  r=await handleAgendaOperations(request("POST",{action:"resend-test",confirm:true}),sql,who,{},env);
+  assert.equal((await r.json()).diagnostic_code,"invalid_response");
+  globalThis.fetch=async()=>({ok:false,status:401});
+  r=await handleAgendaOperations(request("POST",{action:"resend-test",confirm:true}),sql,who,{},env);
+  body=await r.json();assert.equal(body.provider_status,401);assert.match(body.error,/HTTP 401/);
+ }finally{globalThis.fetch=f}
+});

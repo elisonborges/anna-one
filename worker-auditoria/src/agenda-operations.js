@@ -22,10 +22,27 @@ export async function handleAgendaOperations(request,sql,{institution,user,maste
  const row=(await sql`SELECT email FROM public.app_users WHERE id=${user}::uuid AND email IS NOT NULL`)[0];
  if(!row?.email||!/^\S+@\S+\.\S+$/.test(row.email))return send({error:"E-mail da própria conta Master indisponível"},409,cors);
  const day=new Date().toISOString().slice(0,10);
+ const key=typeof env.RESEND_API_KEY==="string"?env.RESEND_API_KEY.trim():"";
+ const from=typeof env.RESEND_FROM_EMAIL==="string"?env.RESEND_FROM_EMAIL.trim():"";
+ if(!key||/[^\x21-\x7e]/.test(key)||!/^\S+@\S+\.\S+$/.test(from)){
+  return send({error:"Configuração Resend inválida (verifique chave e remetente); nenhuma solicitação enviada",diagnostic_code:"invalid_config"},503,cors);
+ }
+ // Use an explicit timer instead of AbortSignal.timeout for older Worker compatibility dates.
+ let timer,phase="setup";
  try{
-  const r=await fetch("https://api.resend.com/emails",{method:"POST",redirect:"manual",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json","Idempotency-Key":"agenda-diagnostic-"+user+"-"+day},body:JSON.stringify({from:env.RESEND_FROM_EMAIL,to:[row.email],subject:"AnnA Agenda — teste técnico",text:"Mensagem sintética de teste solicitada pelo Master. Nenhum dado pedagógico ou pessoal de terceiros foi incluído. Confirme o recebimento na caixa de entrada."})});
-  if(!r.ok)return send({error:"Resend não aceitou o teste",provider_status:r.status},502,cors);
-  const result=await r.json();if(!result.id)return send({error:"Resend não retornou protocolo de aceitação"},502,cors);
+  const controller=new AbortController();
+  timer=setTimeout(()=>controller.abort(),15000);
+  phase="request";
+  const r=await fetch("https://api.resend.com/emails",{method:"POST",redirect:"manual",signal:controller.signal,headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":"agenda-diagnostic-"+user+"-"+day},body:JSON.stringify({from,to:[row.email],subject:"AnnA Agenda — teste técnico",text:"Mensagem sintética de teste solicitada pelo Master. Nenhum dado pedagógico ou pessoal de terceiros foi incluído. Confirme o recebimento na caixa de entrada."})});
+  if(!r.ok){console.warn("agenda_resend_diagnostic upstream_rejected",r.status);return send({error:"Resend não aceitou o teste (HTTP "+r.status+")",provider_status:r.status,diagnostic_code:"upstream_rejected"},502,cors);}
+  phase="response";
+  const result=await r.json();if(typeof result?.id!=="string"||!result.id)return send({error:"Resend não retornou protocolo de aceitação",diagnostic_code:"missing_receipt"},502,cors);
   return send({accepted:true,message_id:result.id,delivery_confirmed:false,synthetic:true},200,cors)
- }catch{return send({error:"Não foi possível confirmar a aceitação; confira a entrega antes de repetir"},502,cors)}
+ }catch(e){
+  // Never emit the raw exception, token, headers or recipient.
+  const code=phase==="setup"?"runtime_setup":phase==="response"?"invalid_response":e?.name==="AbortError"||e?.name==="TimeoutError"?"timeout":"network_error";
+  console.warn("agenda_resend_diagnostic",code);
+  const explanation={runtime_setup:"falha ao preparar a solicitação",invalid_response:"resposta inválida",timeout:"tempo limite excedido",network_error:"falha de conexão"}[code];
+  return send({error:"Não foi possível confirmar a aceitação ("+explanation+"); confira a entrega antes de repetir",diagnostic_code:code},502,cors)
+ }finally{if(timer!==undefined)clearTimeout(timer)}
 }

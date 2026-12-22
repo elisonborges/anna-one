@@ -23,6 +23,7 @@ test('fluxo HTTP autenticado: atribuições, aulas, atividades e revogação por
  GRANT USAGE ON SCHEMA anna_classroom TO classroom_api_service; GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA anna_classroom TO classroom_api_service;`);
  await owner.query(await load('database/003_central_access.sql'));
  const migration=await load('database/004_teacher_assignments.sql');await owner.query(migration);await owner.query(migration);
+ await owner.query(await load("database/005_student_access.sql"));
  const uuid=(prefix,end)=>prefix+'0000000-0000-4000-8000-00000000000'+end;
  const a=uuid('1','1'),b=uuid('1','2'),master=uuid('0','1'),manager=uuid('0','2'),teacher=uuid('0','3'),other=uuid('0','6'),agenda=uuid('2','1'),labpc=uuid('2','2');
  await owner.query('INSERT INTO neon_auth."user" VALUES($1,true,false)',[other]);

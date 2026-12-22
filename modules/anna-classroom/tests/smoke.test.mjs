@@ -87,3 +87,16 @@ test('origem do Portal e conexão legada verificam origem, janela e nonce',()=>{
  assert.doesNotMatch(bridge,/localStorage|sessionStorage/);
  assert.match(read('../../app/classroom-acesso.html'),/https:\/\/annaone\.com\.br\/modules\/anna-classroom\/public\//);
 });
+
+test('estudante usa exclusivamente atividade própria e publicação controlada',()=>{
+ assert.match(api,/current_student\(\$1::uuid,\$2::uuid\)/);
+ assert.match(api,/studentRoute\?access\?\.student!==true/);
+ assert.match(api,/submit_student_activity\(\$1,\$2,\$3,\$4,\$5::integer\[\]\)/);
+ assert.match(frontend,/institution\.student===true/);
+ assert.match(frontend,/disponibilizada/);
+ const sql=read('database/005_student_access.sql');
+ assert.match(sql,/student_visible boolean NOT NULL DEFAULT false/);
+ assert.match(sql,/jsonb_build_object\('prompt',q\.value->>'prompt','type',q\.value->>'type','options',q\.value->'options'\)/);
+ assert.match(sql,/ON CONFLICT\(assignment_id,student_id\) DO NOTHING/);
+ assert.match(sql,/REVOKE INSERT,UPDATE,DELETE ON TABLE anna_classroom\.assignments,anna_classroom\.submissions/);
+});

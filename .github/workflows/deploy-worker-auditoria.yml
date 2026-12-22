@@ -28,7 +28,7 @@ jobs:
       - name: Obter código corrigido do Worker
         uses: actions/checkout@v4
         with:
-          ref: 2368cca36cdced2b97ff82fe94fcbd0fa869d90b
+          ref: 100f1a297d55cf2293f5337719c43b1a8527c4d2
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
@@ -73,6 +73,8 @@ jobs:
           curl --fail --silent --show-error --retry 3 "$BASE/health" >/dev/null
           status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$BASE/v1/admin/institutions/00000000-0000-4000-8000-000000000000/commercial-sources")
           test "$status" = 401 || { echo "Master commercial-sources: HTTP $status (esperado 401)"; exit 1; }
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$BASE/v1/flow/context")
+          test "$status" = 401 || { echo "Flow context: HTTP $status (esperado 401)"; exit 1; }
           for route in organization-users organization-audit anna-storage; do
             status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$BASE/v1/admin/$route")
             test "$status" = 401 || { echo "Rota $route: HTTP $status (esperado 401)"; exit 1; }

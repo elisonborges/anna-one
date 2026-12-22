@@ -8,7 +8,7 @@ test('real HTTP server: verified Portal bridge, scoped workspaces, denied cross-
  const a='00000000-0000-4000-8000-000000000001',b='00000000-0000-4000-8000-000000000002',c='00000000-0000-4000-8000-000000000003';
  const oa='10000000-0000-4000-8000-000000000001',oc='10000000-0000-4000-8000-000000000003';
  const listener=net.createServer();listener.listen(0,'127.0.0.1');await once(listener,'listening');const port=listener.address().port;listener.close();await once(listener,'close');
- const child=spawn(process.execPath,['--import','./tests/mock-portal-http.mjs','server.mjs'],{env:{...process.env,DATABASE_URL:'postgresql://synthetic:synthetic@no-database.invalid/test',AUTH_JWKS_URL:'https://no-auth.invalid/jwks',AUTH_ISSUER:issuer,NEXUS_TEST_JWK:JSON.stringify(jwk),PORT:String(port)},stdio:['ignore','pipe','pipe']});
+ const child=spawn(process.execPath,['--import','./tests/mock-portal-http.mjs','server.mjs'],{env:{...process.env,DATABASE_URL:'postgresql://synthetic:synthetic@no-database.invalid/test',AUTH_JWKS_URL:'https://no-auth.invalid/jwks',AUTH_ISSUER:issuer,NEXUS_TEST_JWK:JSON.stringify(jwk),NEXUS_DIRECTORY_SERVICE_KEY:'ns_'+'a'.repeat(64),NEXUS_EMAIL_ENABLED:'true',RESEND_API_KEY:'re_synthetic_only',NEXUS_EMAIL_FROM:'test@example.test',PORT:String(port)},stdio:['ignore','pipe','pipe']});
  const base='http://127.0.0.1:'+port;let errors='';child.stderr.on('data',v=>errors+=v);
  try{
   let ready=false;for(let i=0;i<50;i++){try{if((await fetch(base+'/health')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,100))}assert.ok(ready,errors);
@@ -26,6 +26,23 @@ test('real HTTP server: verified Portal bridge, scoped workspaces, denied cross-
   assert.equal((await bridge(master,'https://nexus.annaone.com.br',cookie)).status,403);
   const m=await bridge(master);assert.equal(m.status,200);const mc=m.headers.get('set-cookie').split(';')[0];
   const ml=await fetch(base+'/api/me',{headers:{Cookie:mc}});assert.equal(ml.status,200);assert.deepEqual((await ml.json()).organizations.map(x=>x.role),['admin','admin','admin']);
+  const directoryHealth=await fetch(base+'/health/directory');assert.deepEqual(await directoryHealth.json(),{directory:'connected'});
+  const team=await fetch(base+'/api/members?org='+oa,{headers:{Cookie:mc}});assert.equal(team.status,200,await team.clone().text());
+  const people=(await team.json()).members;assert.deepEqual(people.map(m=>[m.auth_subject,m.role,m.active,m.portal_access]),[[member,'manager',true,'authorized'],[denied,'member',false,'blocked']]);
+  const mutate=(path,body,method='POST')=>fetch(base+path+'?org='+oa,{method,headers:{Cookie:mc,Origin:'https://nexus.annaone.com.br','Content-Type':'application/json'},body:JSON.stringify(body)});
+  const sync=await mutate('/api/members/sync',{});assert.equal(sync.status,200,await sync.clone().text());assert.equal((await sync.json()).created,1);
+  assert.equal((await mutate('/api/members/'+denied,{active:true},'PATCH')).status,403);
+  assert.equal((await mutate('/api/members/'+member,{role:'admin'},'PATCH')).status,403);
+  assert.equal((await mutate('/api/invitations',{email:'revoked@example.test',role:'member'})).status,403);
+  const preview=await fetch(base+'/api/invitations/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:'a'.repeat(64)})});assert.equal(preview.status,403);assert.ok(!(await preview.text()).includes('revoked@example.test'));
+  const card='40000000-0000-4000-8000-000000000001';
+  assert.equal((await mutate('/api/cards/'+card+'/assign',{email:'revoked@example.test'})).status,403);
+  // Recipient was initially authorized, but its verified e-mail changed between assignment and delivery.
+  // No actual external provider is available in the fixture. A provider call rather than an authorization block would return failed, not blocked.
+  const guarded=await mutate('/api/cards/'+card+'/assign',{email:'staff@example.test'});
+  assert.equal(guarded.status,201,await guarded.clone().text());assert.equal((await guarded.json()).email_status,'blocked');
+
+
   assert.equal((await fetch(base+'/api/session/logout',{method:'POST',headers:{Origin:'https://evil.example',Cookie:cookie}})).status,403);
   const logout=await fetch(base+'/api/session/logout',{method:'POST',headers:{Origin:'https://nexus.annaone.com.br',Cookie:cookie}});assert.equal(logout.status,200);assert.match(logout.headers.get('set-cookie'),/Max-Age=0/);
  }finally{child.kill();await once(child,'exit')}

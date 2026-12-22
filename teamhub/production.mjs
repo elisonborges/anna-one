@@ -4,7 +4,7 @@ const amount=(x,z=false)=>{if(typeof x!=='number'||!Number.isFinite(x)||x<0||(!z
 const day=x=>{if(typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x)||!Number.isFinite(Date.parse(x+'T12:00:00Z'))||new Date(x+'T12:00:00Z').toISOString().slice(0,10)!==x)fail('Data inválida.');return x};
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function handleProduction(c){
- const {req,res,p,org,subject,role,sql,reply,json,canManageProject,notifyDirectCardAssignment,dispatchInvitationEmail,sendEmail,inviterInstitution,NEXUS_INVITE_URL}=c;
+ const {req,res,p,org,subject,role,sql,reply,json,canManageProject,notifyDirectCardAssignment,dispatchInvitationEmail,sendEmail,inviterInstitution,assertCentralMembers,assertCentralRecipient,assertCentralManager,assertInviteTarget,NEXUS_INVITE_URL}=c;
  const m=/^\/api\/production\/([0-9a-f-]+)(?:\/(.*))?$/.exec(p);
  if(p!=='/api/production'&&!m)return false;
  if(p==='/api/production'){
@@ -17,6 +17,7 @@ export async function handleProduction(c){
    const manager=await sql`SELECT 1 FROM teamhub.memberships WHERE organization_id=${org}
     AND auth_subject=${requestedManager} AND active=true AND role IN ('admin','manager')`;
    if(!manager.length)fail('Responsável inválido ou não pertence à organização.',403);
+   await assertCentralManager(org,requestedManager);
    assignedManager=requestedManager;
   }
   const target=amount(b.target),due=day(b.due_date);
@@ -257,6 +258,7 @@ export async function handleProduction(c){
   if(persons.length){
    if(!persons[0].active)fail('Funcionário inativo: solicite reativação.',409);
    const worker=persons[0].auth_subject;
+   await assertCentralRecipient(org,worker,email);
    const inserted=await sql`INSERT INTO teamhub.production_assignments(organization_id,project_id,auth_subject,production_role,individual_target)
     VALUES(${org},${id},${worker},${productionRole},${individual}) ON CONFLICT DO NOTHING RETURNING auth_subject`;
    if(!inserted.length)fail('Funcionário já atribuído.',409);
@@ -280,6 +282,7 @@ export async function handleProduction(c){
    }
    reply(res,201,{assignment:'existing',email_status:emailStatus});return true;
   }
+  await assertInviteTarget(org,email,'member');
   const pending=await sql`SELECT id FROM teamhub.invitations WHERE organization_id=${org} AND email=${email} AND status='pending' AND expires_at>now()`;
   if(pending.length)fail('Já existe convite pendente para este e-mail.',409);
   const token=randomBytes(32).toString('hex'),hash=createHash('sha256').update(token).digest('hex');

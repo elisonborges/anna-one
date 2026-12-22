@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
-  "catalog_version": "0.4.0",
-  "updated_on": "2026-11-30",
+  "catalog_version": "0.4.1",
+  "updated_on": "2026-12-22",
   "scope": "Metadados de arquitetura sem segredos; nao equivale a disponibilidade",
   "evidence_legend": {
     "verified": "Estrutura ou codigo verificado por conector",
@@ -192,6 +192,30 @@
       "state": "historical",
       "environment": "cloud",
       "notes": "Worker e D1 para recebimento e deduplicacao de emails"
+    },
+    {
+      "id": "nexus",
+      "name": "AnnA Nexus",
+      "kind": "application",
+      "state": "verified",
+      "environment": "web",
+      "notes": "Gestao de projetos e producoes; identidade e escopo central por Portal, catalogo consultivo Master sem escrita."
+    },
+    {
+      "id": "business",
+      "name": "AnnA Business",
+      "kind": "application",
+      "state": "verified",
+      "environment": "web",
+      "notes": "Worker com consulta de projetos Nexus sob autorizacao central e concessao operacional."
+    },
+    {
+      "id": "analytics",
+      "name": "AnnA Analytics",
+      "kind": "application",
+      "state": "verified",
+      "environment": "web",
+      "notes": "SDK piloto; propriedade habilitada e consentimento obrigatorios. Nenhuma coleta Nexus ligada por esta entrega."
     }
   ],
   "connections": [
@@ -355,6 +379,42 @@
       "type": "authorized_tools",
       "state": "planned",
       "evidence": "Consultas da IA dependem de autorização por ação",
+      "verified_operation": false
+    },
+    {
+      "id": "c19",
+      "from": "nexus",
+      "to": "hub",
+      "type": "authorization",
+      "state": "verified",
+      "evidence": "Identidade Portal, concessao institucional, workspace local e papel efetivo verificados nas rotas Nexus",
+      "verified_operation": false
+    },
+    {
+      "id": "c20",
+      "from": "business",
+      "to": "nexus",
+      "type": "authorized_read_only",
+      "state": "verified",
+      "evidence": "Contrato v1 dedicado GET /api/integrations/v1/business/organizations e /projects, Master verificado; Business mantem concessao operacional propria",
+      "verified_operation": false
+    },
+    {
+      "id": "c21",
+      "from": "connect",
+      "to": "nexus",
+      "type": "catalog_metadata",
+      "state": "verified",
+      "evidence": "Registro arquitetural sem dados, credenciais ou ocorrencias automaticas",
+      "verified_operation": false
+    },
+    {
+      "id": "c22",
+      "from": "nexus",
+      "to": "analytics",
+      "type": "consented_usage_collection",
+      "state": "planned",
+      "evidence": "SDK piloto /v1/events aceita somente pageview/active/conversion; nao ha propriedade Nexus autorizada nem contrato para metricas operacionais",
       "verified_operation": false
     }
   ]

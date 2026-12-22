@@ -1,3 +1,4 @@
+import {handleAgendaDisplay} from "./agenda-display.js";
 import { runAgendaDistribution } from "./agenda-distribution-job.js";
 import { runAgendaNotifications } from "./agenda-notification-job.js";
 import {handleAgendaPeople} from "./agenda-people.js";
@@ -104,6 +105,7 @@ export default {
         return json({ authorized: rows.length > 0, institutions: rows, modules }, 200, cors);
       } catch { return json({ authorized: false, error: "Consulta institucional indisponivel" }, 503, cors); }
     }
+    if (url.pathname === "/v1/agenda/display") return handleAgendaDisplay(request,env,cors,url);
     if (url.pathname === "/v1/agenda/people") return handleAgendaPeople(request,env,cors,url);
     if (url.pathname === "/v1/admin/organization-users") return handleOrganizationUsers(request,env,cors,url);
     if (url.pathname === "/v1/admin/anna-storage") return handleAnnaStorage(request,env,cors,url);

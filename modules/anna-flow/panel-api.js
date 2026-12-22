@@ -10,7 +10,7 @@ async function handle(req,res,{pool,send,deviceApi}){
  const row=p.rows[0];
  const guarded=await pool.query("SELECT id FROM flow_devices WHERE panel_id=$1 AND kind='tv' LIMIT 1",[row.id]);
  let linked=null;
- if(guarded.rowCount){linked=await deviceApi.device(req,pool);if(!linked||linked.kind!=='tv'||Number(linked.panel_id)!==Number(row.id))return send(res,403,{error:'Painel vinculado a dispositivo autorizado'});await pool.query('UPDATE flow_devices SET last_seen=now() WHERE id=$1',[linked.id])}
+ if(guarded.rowCount){linked=await deviceApi.device(req,pool);if(!linked||linked.kind!=='tv'||Number(linked.panel_id)!==Number(row.id))return send(res,403,{error:'Painel vinculado a dispositivo autorizado'});await require('./device-api').touch(pool,linked.id)}
  const links=await pool.query('SELECT s.id,s.name FROM flow_panel_service_links l JOIN flow_client_services s ON s.id=l.service_id WHERE l.panel_id=$1 AND s.unit_id=$2 AND s.active=true ORDER BY s.name',[row.id,row.unit_id]);
  const media=await pool.query('SELECT video_url,enabled FROM flow_signage_media WHERE panel_id=$1',[row.id]);
  const shared=linked?await require('./center-sharing').deviceServices(pool,linked.id):[];

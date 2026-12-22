@@ -8,6 +8,7 @@ async function read(req){let s='';for await(const c of req){s+=c;if(s.length>409
 const scopes={tv:['tv'],totem:['totem'],recepcao:['recepcao'],terminal:['terminal']};
 const requestRates=new Map();
 async function device(req,pool){const token=req.headers['x-flow-device']||'';if(!tokenOk(token))return null;const q=await pool.query("SELECT d.id,d.client_id,d.unit_id,d.kind,d.panel_id,d.destination_id FROM flow_devices d JOIN flow_clients c ON c.id=d.client_id JOIN flow_client_units u ON u.id=d.unit_id AND u.client_id=d.client_id WHERE d.credential_hash=$1 AND d.active=true AND d.revoked_at IS NULL AND c.active=true AND u.active=true",[hash(token)]);return q.rows[0]||null}
+async function touch(db,deviceId){return db.query("UPDATE flow_devices SET last_seen=now() WHERE id=$1 AND active AND revoked_at IS NULL AND (last_seen IS NULL OR last_seen<now()-interval '30 seconds')",[deviceId])}
 async function handle(req,res,{pool,auth,send,userAuth}){
 const url=new URL(req.url,'http://localhost');const action=url.pathname;
 try{
@@ -24,8 +25,8 @@ if(row.id)return send(res,200,{status:'active',kind:row.kind,unitId:row.unit_id,
 if(new Date(row.expires_at)<new Date())return send(res,410,{status:'expired'});
 return send(res,200,{status:'pending'});
 }
-if(action==='/api/device/catalog'&&req.method==='GET'){const d=await device(req,pool);if(!d||!['totem','recepcao','terminal'].includes(d.kind))return send(res,403,{error:'Dispositivo não autorizado'});const q=await pool.query('SELECT id,name FROM flow_client_services WHERE unit_id=$1 AND client_id=$2 AND active=true ORDER BY name',[d.unit_id,d.client_id]);const ds=await pool.query('SELECT id,name FROM flow_client_destinations WHERE unit_id=$1 AND client_id=$2 AND active=true ORDER BY name',[d.unit_id,d.client_id]);await pool.query('UPDATE flow_devices SET last_seen=now() WHERE id=$1',[d.id]);const grants=['totem','recepcao'].includes(d.kind)?await require('./center-sharing').deviceServices(pool,d.id):[];return send(res,200,{kind:d.kind,unitId:d.unit_id,destinationId:d.destination_id,services:q.rows,destinations:ds.rows,sharedServices:grants})}
-if(action==='/api/device/me'&&req.method==='GET'){const d=await device(req,pool);if(!d)return send(res,401,{error:'Dispositivo sem autorização'});await pool.query('UPDATE flow_devices SET last_seen=now() WHERE id=$1',[d.id]);return send(res,200,{device:d})}
+if(action==='/api/device/catalog'&&req.method==='GET'){const d=await device(req,pool);if(!d||!['totem','recepcao','terminal'].includes(d.kind))return send(res,403,{error:'Dispositivo não autorizado'});const q=await pool.query('SELECT id,name FROM flow_client_services WHERE unit_id=$1 AND client_id=$2 AND active=true ORDER BY name',[d.unit_id,d.client_id]);const ds=await pool.query('SELECT id,name FROM flow_client_destinations WHERE unit_id=$1 AND client_id=$2 AND active=true ORDER BY name',[d.unit_id,d.client_id]);await touch(pool,d.id);const grants=['totem','recepcao'].includes(d.kind)?await require('./center-sharing').deviceServices(pool,d.id):[];return send(res,200,{kind:d.kind,unitId:d.unit_id,destinationId:d.destination_id,services:q.rows,destinations:ds.rows,sharedServices:grants})}
+if(action==='/api/device/me'&&req.method==='GET'){const d=await device(req,pool);if(!d)return send(res,401,{error:'Dispositivo sem autorização'});await touch(pool,d.id);return send(res,200,{device:d})}
 const user=await userAuth.session(req,pool);const central=await auth(req);
 if(action==='/api/device/options'&&req.method==='GET'){if(!central&&(!user||user.role!=='admin'))return send(res,403,{error:'Administrador necessário'});const client=central?id(url.searchParams.get('client')):Number(user.client_id);const scope=central?null:await pool.query('SELECT unit_id FROM flow_user_units WHERE user_id=$1 AND client_id=$2',[user.id,client]);const allowed=scope?scope.rows.map(x=>Number(x.unit_id)):null;const [us,ps,ds]=await Promise.all([pool.query('SELECT id,name FROM flow_client_units WHERE client_id=$1 AND active=true ORDER BY name',[client]),pool.query('SELECT id,unit_id,name FROM flow_signage_profiles WHERE client_id=$1 AND active=true ORDER BY name',[client]),pool.query('SELECT id,unit_id,name FROM flow_client_destinations WHERE client_id=$1 AND active=true ORDER BY name',[client])]);const filter=x=>allowed===null?x:x.filter(r=>allowed.includes(Number(r.unit_id||r.id)));return send(res,200,{clientId:client,units:filter(us.rows),panels:filter(ps.rows),destinations:filter(ds.rows)})}
 if(action==='/api/device/list'&&req.method==='GET'){
@@ -66,4 +67,4 @@ return send(res,200,{revoked:true});
 return send(res,405,{error:'Operação não permitida'});
 }catch(e){return send(res,400,{error:e.message||'Erro de dispositivo'})}
 }
-module.exports={handle,device};
+module.exports={handle,device,touch};

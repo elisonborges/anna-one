@@ -32,7 +32,7 @@ export function validateSchedule(c,year){
 export function calculateDiaryPlan(calendar,schedule,entries,today){
  if(!calendar||!schedule)return {configured:false,rows:[],totals:null};
  const global=new Map(calendar.exceptions.map(e=>[e.date,e])),weekly=new Map(schedule.weekly.map(e=>[e.weekday,e.slots])),specific=new Map(schedule.exceptions.map(e=>[e.date,e])),actual=new Map(entries.map(e=>[e.agenda_date,e]));
- const totals={expected_lessons:0,expected_minutes:0,elapsed_lessons:0,confirmed_lessons:0,missing_dates:0,unconfirmed_dates:0,partial_dates:0,extra_dates:0},rows=[];
+ const totals={expected_lessons:0,expected_minutes:0,elapsed_lessons:0,confirmed_lessons:0,missing_dates:0,unconfirmed_dates:0,partial_dates:0,extra_dates:0,unplanned_dates:0,changed_dates:0},rows=[];
  for(let d=new Date(calendar.start+"T00:00:00Z"),end=new Date(calendar.end+"T00:00:00Z");d<=end;d.setUTCDate(d.getUTCDate()+1)){
   const date=d.toISOString().slice(0,10),g=global.get(date),s=specific.get(date),wd=g?.kind==="replacement"?g.weekday:(d.getUTCDay()||7);
   const slots=g?.kind==="closed"?[]:(s?.slots??weekly.get(wd)??[]),planned=slots.length,expected_minutes=slots.reduce((n,x)=>n+minutes(x.end)-minutes(x.start),0),e=actual.get(date),confirmed=e?.confirmed_at?Number(e.lesson_count):0;
@@ -43,23 +43,25 @@ export function calculateDiaryPlan(calendar,schedule,entries,today){
    totals.elapsed_lessons+=planned;
    if(planned&&!e){status="missing";totals.missing_dates++}
    else if(planned&&!e.confirmed_at){status="unconfirmed";totals.unconfirmed_dates++}
+   else if(e&&e.confirmed_at&&e.source_changed){status="changed";totals.changed_dates++;if(confirmed<planned)totals.partial_dates++;else if(confirmed>planned)totals.extra_dates++}
    else if(planned&&confirmed<planned){status="partial";totals.partial_dates++}
    else if(confirmed>planned){status="extra";totals.extra_dates++}
    else if(planned)status="complete";
-   else if(e)status=e.confirmed_at?"extra":"unplanned";
+   else if(e){status=e.confirmed_at?"extra":"unplanned";if(!e.confirmed_at)totals.unplanned_dates++}
   }
-  if(planned||g||s||e)rows.push({date,planned,expected_minutes,confirmed,has_entry:!!e,status,reason:[g?.reason,s?.reason].filter(Boolean).join(" · "),slots});
+  if(planned||g||s||e)rows.push({date,planned,expected_minutes,confirmed,has_entry:!!e,source_changed:!!e?.source_changed,status,reason:[g?.reason,s?.reason].filter(Boolean).join(" · "),slots});
   actual.delete(date);
  }
- for(const [date,e] of actual){const confirmed=e.confirmed_at?Number(e.lesson_count):0;totals.confirmed_lessons+=confirmed;if(confirmed)totals.extra_dates++;rows.push({date,planned:0,expected_minutes:0,confirmed,has_entry:true,status:confirmed?"extra":"unplanned",reason:"Fora do período letivo",slots:[]})}
+ for(const [date,e] of actual){const confirmed=e.confirmed_at?Number(e.lesson_count):0;totals.confirmed_lessons+=confirmed;let status="future";if(date<=today){if(confirmed)totals.extra_dates++;else totals.unplanned_dates++;if(confirmed&&e.source_changed){totals.changed_dates++;status="changed"}else status=confirmed?"extra":"unplanned"}rows.push({date,planned:0,expected_minutes:0,confirmed,has_entry:true,source_changed:!!e.source_changed,status,reason:"Fora do período letivo",slots:[]})}
  return {configured:true,rows:rows.sort((a,b)=>a.date.localeCompare(b.date)),totals};
 }
 export async function handleDiaryCalendar(request,url,sql,{institution,user,manager,teacher,name},cors,clock){
  if(!manager&&!teacher)return reply({error:"Acesso restrito à gestão e docentes"},403,cors);
  const raw=url.searchParams.get("year"),assignment=url.searchParams.get("assignment_id");
  if(!validDiaryYear(raw)||assignment&&!uuid(assignment))return reply({error:"Ano letivo ou atribuição inválida"},400,cors);
- const year=Number(raw),today=diaryToday(clock);
- const assignments=await sql`SELECT a.id,a.grade,a.classroom,a.subject,a.active,a.teacher_user_id,COALESCE(NULLIF(u.display_name,''),'Docente') AS teacher_name FROM public.agenda_teaching_assignments a JOIN public.app_users u ON u.id=a.teacher_user_id WHERE a.institution_id=${institution}::uuid AND a.academic_year=${year} AND (${manager} OR a.teacher_user_id=${user}::uuid) ORDER BY a.grade,a.classroom,a.subject,u.display_name,a.id`;
+ const year=Number(raw),today=diaryToday(clock),summaryOnly=request.method==="GET"&&url.searchParams.get("summary")==="1";
+ if(summaryOnly&&!assignment)return reply({error:"Selecione uma atribuição"},400,cors);
+ const assignments=await sql`SELECT a.id,a.grade,a.classroom,a.subject,a.active,a.teacher_user_id,COALESCE(NULLIF(u.display_name,''),'Docente') AS teacher_name FROM public.agenda_teaching_assignments a JOIN public.app_users u ON u.id=a.teacher_user_id WHERE a.institution_id=${institution}::uuid AND a.academic_year=${year} AND (${manager} OR a.teacher_user_id=${user}::uuid) AND (NOT ${summaryOnly}::boolean OR a.id=${assignment||null}::uuid) ORDER BY a.grade,a.classroom,a.subject,u.display_name,a.id`;
  const selected=assignment?assignments.find(a=>a.id===assignment):null;
  if(assignment&&!selected)return reply({error:"Atribuição não autorizada"},403,cors);
  if(request.method==="GET"){
@@ -67,9 +69,14 @@ export async function handleDiaryCalendar(request,url,sql,{institution,user,mana
   const calendar=cal[0]?.config??null;
   const schedules=selected?await sql`SELECT config,updated_at FROM public.agenda_class_schedules WHERE assignment_id=${assignment}::uuid`:[];
   const schedule=schedules[0]?.config??null;
-  const entries=selected?await sql`SELECT e.agenda_date,d.lesson_count,d.confirmed_at FROM public.agenda_daily_entries e LEFT JOIN public.agenda_class_diary d ON d.entry_id=e.id WHERE e.assignment_id=${assignment}::uuid AND e.agenda_date>=make_date(${year},1,1) AND e.agenda_date<make_date(${year}+1,1,1)`:[];
+  const entries=selected?await sql`SELECT e.agenda_date,d.lesson_count,d.confirmed_at,COALESCE(e.updated_at>d.source_updated_at,false) AS source_changed FROM public.agenda_daily_entries e LEFT JOIN public.agenda_class_diary d ON d.entry_id=e.id WHERE e.assignment_id=${assignment}::uuid AND e.agenda_date>=make_date(${year},1,1) AND e.agenda_date<make_date(${year}+1,1,1)`:[];
   const normalized=entries.map(e=>({...e,agenda_date:e.agenda_date instanceof Date?e.agenda_date.toISOString().slice(0,10):String(e.agenda_date).slice(0,10)}));
-  return reply({institution:{id:institution,name},year,today,manager,assignments,selected,calendar,schedule,plan:calculateDiaryPlan(calendar,schedule,normalized,today)},200,cors);
+  const plan=calculateDiaryPlan(calendar,schedule,normalized,today);
+  if(summaryOnly){
+   if(!selected)return reply({error:"Selecione uma atribuição"},400,cors);
+   return reply({institution:{id:institution,name},year,today,selected:{id:selected.id},calendar_configured:!!calendar,schedule_configured:!!schedule,plan:{configured:plan.configured,totals:plan.totals??null}},200,cors);
+  }
+  return reply({institution:{id:institution,name},year,today,manager,assignments,selected,calendar,schedule,plan},200,cors);
  }
  if(request.method!=="PUT")return reply({error:"Método não permitido"},405,cors);
  if(!manager)return reply({error:"Somente a gestão configura calendário e horários"},403,cors);

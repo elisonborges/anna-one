@@ -1,3 +1,4 @@
+import {agendaPendingTasks} from "../src/agenda-pending-tasks.js";
 import {handleAgendaPeople} from "../src/agenda-people.js";
 import {handleAnnaStorage} from "../src/anna-storage.js";
 import {handleOrganizationAudit,auditFilters} from "../src/organization-audit.js";
@@ -520,6 +521,10 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await q("INSERT INTO agenda_teaching_assignments(id,institution_id,teacher_user_id,academic_year,grade,classroom,subject) VALUES($1,$2,$3,2027,'5º','A','Ciências')",newAssignment,a,teacher);
  await q("INSERT INTO agenda_daily_entries(id,assignment_id,author_id,agenda_date,content) VALUES($1,$2,$3,'2027-01-15',$4::jsonb)",diaryEntry,newAssignment,teacher,JSON.stringify(text));
  const params={year:"2027",assignment_id:newAssignment};
+ const tasksFor=(actor,managerRole,teacherRole,printerRole=false)=>agendaPendingTasks(adapter(),a,actor,managerRole,teacherRole,printerRole,{limit:200,offset:0,paged:false},"2027-12-31");
+ const tBefore=await tasksFor(teacher,false,true);assert.ok(tBefore.tasks.some(t=>t.kind==="diary"&&t.category==="diary_confirm"&&t.target.entry_id===diaryEntry));
+ assert.ok(!(await tasksFor(other,false,true)).tasks.some(t=>t.kind==="diary"&&t.id===diaryEntry));
+ assert.ok(!(await tasksFor(printer,false,false,true)).tasks.some(t=>t.kind.startsWith("diary")));
  const before=await call(teacher,"/class-diary","GET",null,200,a,params);
  assert.equal(before.entries.length,1);assert.equal(before.entries[0].lesson_count,null);
  await call(other,"/class-diary","GET",null,403,a,params);
@@ -542,6 +547,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  assert.equal(Number((await q("SELECT count(*) AS n FROM agenda_class_diary_history WHERE entry_id=$1",diaryEntry)).rows[0].n),2);
  await q("UPDATE agenda_daily_entries SET updated_at=now()+interval '1 second' WHERE id=$1",diaryEntry);
  assert.equal((await call(teacher,"/class-diary","GET",null,200,a,params)).entries[0].source_changed,true);
+ assert.ok((await tasksFor(teacher,false,true)).tasks.some(t=>t.category==="diary_changed"&&t.id===diaryEntry));
  const importPayload={assignment_id:newAssignment,year:"2027",source:"csv",confirmed:true,rows:[{date:"2027-01-13",lesson_count:2,taught_content:"Registro importado"},{date:"2027-01-15",lesson_count:1,taught_content:"Não sobrescrever"}]};
  await runDiary(other,"teacher","POST",importPayload,403,fixed);
  await runDiary(teacher,"teacher","POST",{...importPayload,confirmed:false},400,fixed);
@@ -565,10 +571,17 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await call(manager,"/class-diary/calendar","PUT",{kind:"schedule",config:scheduleConfig},200,a,params);
  await call(other,"/class-diary/calendar","GET",null,403,a,params);
  await call(foreign,"/class-diary/calendar","GET",null,403,a,params);
+ const scheduledMissing=await call(manager,"/daily-entries/compile","GET",null,200,a,{day:"2027-01-11",grade:"5º",classroom:"A"});
+ assert.deepEqual(scheduledMissing.scheduled_missing_subjects,["Ciências"]);
+ const holidayMissing=await call(manager,"/daily-entries/compile","GET",null,200,a,{day:"2027-01-14",grade:"5º",classroom:"A"});
+ assert.deepEqual(holidayMissing.scheduled_missing_subjects,[]);
  const calendarRead=await call(teacher,"/class-diary/calendar","GET",null,200,a,params);
  assert.equal(calendarRead.plan.configured,true);assert.equal(calendarRead.plan.totals.expected_lessons,9);assert.equal(calendarRead.plan.totals.expected_minutes,450);
  assert.equal(calendarRead.plan.rows.find(x=>x.date==="2027-01-14").planned,0);
  assert.equal(calendarRead.plan.rows.find(x=>x.date==="2027-01-16").planned,2);
+ const summary=await call(teacher,"/class-diary/calendar","GET",null,200,a,{...params,summary:"1"});
+ assert.equal(summary.plan.configured,true);assert.equal(summary.plan.totals.expected_lessons,9);assert.equal(summary.plan.rows,undefined);assert.equal(summary.assignments,undefined);
+ await call(other,"/class-diary/calendar","GET",null,403,a,{...params,summary:"1"});
  assert.equal((await call(foreign,"/class-diary/calendar","GET",null,200,b,{year:"2027"})).calendar,null);
  assert.equal(Number((await q("SELECT count(*) AS n FROM agenda_calendar_history WHERE institution_id=$1",a)).rows[0].n),2);
  const targetA=randomUUID(),targetB=randomUUID(),wrongSubject=randomUUID(),otherAssignment=randomUUID(),foreignAssignment=randomUUID();
@@ -636,6 +649,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await q("INSERT INTO agenda_teaching_assignments(id,institution_id,teacher_user_id,academic_year,grade,classroom,subject) VALUES($1,$2,$3,2028,'7º','A','História')",previousYearAssignment,a,teacher);
  const next=await call(teacher,"/class-diary/curriculum","GET",null,200,a,{year:"2028",assignment_id:previousYearAssignment});assert.equal(next.prior[0].id,planItem.id);
  const submitted=await closure(teacher,"POST",{action:"submit",confirmed:true},200);
+ assert.ok((await tasksFor(manager,true,false)).tasks.some(t=>t.kind==="diary_closure"&&t.target.assignment_id===closeAssignment));
  assert.equal(submitted.closure.snapshot.entries[0].curriculum_items[0].id,planItem.id);
  assert.equal(submitted.closure.snapshot.curriculum_plan.length,1);
  await curriculum(teacher,{...linkBody,item_ids:[]},409);
@@ -649,6 +663,8 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await closure(teacher,"POST",{action:"close",confirmed:true},403);
  await closure(manager,"POST",{action:"return",confirmed:true},400);
  await closure(manager,"POST",{action:"return",confirmed:true,note:"Revisar conteúdo"},200);
+ assert.ok((await tasksFor(teacher,false,true)).tasks.some(t=>t.kind==="diary_closure"&&t.target.assignment_id===closeAssignment));
+ assert.ok(!(await tasksFor(manager,true,false)).tasks.some(t=>t.kind==="diary_closure"&&t.target.assignment_id===closeAssignment));
  await runDiary(teacher,"teacher","PATCH",{entry_id:entry.entry_id,lesson_count:1,taught_content:"Conteúdo corrigido",confirmed:true},200,fixed);
  const secondSubmit=await closure(teacher,"POST",{action:"submit",confirmed:true},200);assert.equal(secondSubmit.closure.revision,2);
  const approved=await closure(manager,"POST",{action:"close",confirmed:true},200);assert.equal(approved.closure.snapshot.entries[0].content,"Conteúdo corrigido");
@@ -706,3 +722,5 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
 test("Normalização de profissionais não aceita elevação de perfil ou e-mails repetidos",()=>{const r={name:"Nome Teste",email:"  TESTE@example.invalid ",role:"manager"};assert.equal(normalizeIntake([r])[0].email,"teste@example.invalid");assert.equal(normalizeIntake([r,{...r,email:"teste@example.invalid"}]),null);assert.equal(normalizeIntake([{...r,role:"institution_admin"}]),null);assert.equal(normalizeIntake([{...r,department:"a".repeat(121)}]),null);assert.equal(normalizeIntake(Array(501).fill(r)),null)});
 
 test("Convite usa segredo aleatório de 256 bits e hash",async()=>{const a=newInviteToken(),b=newInviteToken();assert.match(a,/^[a-f0-9]{64}$/);assert.notEqual(a,b);assert.notEqual(await inviteHash(a),a);assert.equal(await inviteHash(a),await inviteHash(a))});
+
+test("Calendário sinaliza origem alterada e lançamento sem previsão",()=>{const cal={start:"2027-01-11",end:"2027-01-16",exceptions:[]},schedule={weekly:[{weekday:1,slots:[{start:"07:00",end:"07:50"}]}],exceptions:[]};const p=calculateDiaryPlan(cal,schedule,[{agenda_date:"2027-01-11",lesson_count:1,confirmed_at:"yes",source_changed:true},{agenda_date:"2027-01-13",confirmed_at:null}], "2027-01-16");assert.equal(p.totals.changed_dates,1);assert.equal(p.totals.unplanned_dates,1);assert.equal(p.rows.find(r=>r.date==="2027-01-11").status,"changed");assert.equal(p.rows.find(r=>r.date==="2027-01-13").status,"unplanned")});

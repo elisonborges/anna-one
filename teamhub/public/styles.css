@@ -1784,3 +1784,18 @@ body:has(#signin:not([hidden])) #signin-feedback:empty{display:none}
 
 .capacity-person.readonly{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 @media(max-width:460px){.capacity-person.readonly{grid-template-columns:minmax(0,1fr)}}
+
+/* v0.1.91 — indicadores de qualidade, política e fila de retrabalho */
+#production-quality-panel{min-width:0;border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0;background:var(--surface)}
+#production-quality-panel[hidden],#quality-content[hidden],#quality-rework-queue[hidden],#quality-rework-form[hidden]{display:none!important}
+#production-quality-panel .section-head{gap:8px;flex-wrap:wrap;margin-bottom:8px}#production-quality-panel h3{font-size:17px;margin:0 0 4px}#production-quality-panel h4{font-size:14px;margin:7px 0}#production-quality-panel p{font-size:12px;line-height:1.5;margin:5px 0}
+.quality-actions{display:flex;align-items:end;gap:7px;flex-wrap:wrap}.quality-actions label{margin:0;min-width:110px}.quality-actions select{display:block;width:100%;min-width:0;min-height:42px;margin-top:4px;padding:8px}.quality-actions button{min-height:42px}
+.quality-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:8px 0}.quality-kpi{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere;border:1px solid var(--line);background:var(--tint);padding:9px;border-radius:9px}.quality-kpi small{font-size:11px;color:var(--muted);font-weight:700}.quality-kpi strong{font-size:18px;color:var(--ink)}
+.quality-alert-section{margin:10px 0}.quality-alert{border:1px solid #e3a8ae;border-left:4px solid #c14451;border-radius:8px;padding:8px 10px;margin:5px 0;display:grid;gap:3px;background:var(--surface);color:var(--ink)}.quality-alert strong{font-size:13px}.quality-alert small{font-size:11px;color:var(--muted)}
+#quality-policy-details{border:1px solid var(--line);border-radius:10px;padding:10px;margin:10px 0}#quality-policy-details summary{font-weight:800;font-size:13px;cursor:pointer}
+.quality-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:end;margin:6px 0}.quality-fields label{margin:0;min-width:0}.quality-fields :is(input,select),#quality-rework-note{display:block;width:100%;min-width:0;min-height:44px;padding:7px;margin-top:4px}.quality-check{display:flex;align-items:center;gap:7px;min-height:36px}.quality-check input{width:18px!important;height:18px;min-height:0!important}
+#quality-rework-form{border:1px solid var(--line);background:var(--tint);border-radius:10px;padding:10px;margin:10px 0}#quality-rework-form h4{margin-top:0}#quality-rework-form button,#quality-policy-form button{margin-top:6px}
+.quality-row{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:8px 0;flex-wrap:wrap}.quality-info{display:grid;gap:3px;min-width:0;flex:1 1 200px}.quality-info strong{font-size:13px}.quality-info small{font-size:11px}
+.quality-overview{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between}.quality-overview small{font-size:11px}.quality-overview button{min-height:36px;padding:6px 9px;font-size:11px}
+#quality-feedback:empty{display:none}.quality-note{font-size:11px!important}
+@media(max-width:750px){.quality-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.quality-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.quality-fields label:first-child{grid-column:1/-1}.quality-row button{min-height:44px}.quality-actions button{min-height:44px}}

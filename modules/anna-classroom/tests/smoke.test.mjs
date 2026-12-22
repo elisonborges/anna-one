@@ -23,10 +23,14 @@ test('arquivos espelhados permanecem idênticos ao frontend do Worker',()=>{
  }
 });
 
-test('o layout aprovado e os campos do login permanecem presentes',()=>{
- for(const id of ['auth-gate','classroom-login-form','classroom-email','classroom-password','classroom-signout','module-cards']){
+test('o layout aprovado e o acesso exclusivamente pelo Portal permanecem presentes',()=>{
+ for(const id of ['auth-gate','auth-portal-link','classroom-retry','classroom-institution','classroom-signout','module-cards']){
   assert.match(index,new RegExp('id="'+id+'"'));
  }
+ assert.doesNotMatch(index,/type="password"/);
+ assert.doesNotMatch(frontend,/signIn\.email/);
+ assert.match(frontend,/login-neon\.html\?next=classroom/);
+ assert.match(frontend,/institutionSelect\.addEventListener/);
  assert.match(styles,/#classroom-app \.sidebar \.brand img/);
  assert.match(styles,/#classroom-app\.layout/);
 });

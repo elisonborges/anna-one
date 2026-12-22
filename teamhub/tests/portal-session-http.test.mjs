@@ -56,6 +56,12 @@ test('real HTTP server: verified Portal bridge, scoped workspaces, denied cross-
   const capacity=await fetch(base+'/api/team/capacity?org='+oa,{headers:{Cookie:cookie}});assert.equal(capacity.status,200,await capacity.clone().text());assert.equal((await capacity.json()).scope,'managed_projects');
   assert.equal((await fetch(base+'/api/team/capacity?org=10000000-0000-4000-8000-000000000002',{headers:{Cookie:cookie}})).status,403);
   const globalCapacity=await fetch(base+'/api/team/capacity?org='+oa,{headers:{Cookie:mc}});assert.equal(globalCapacity.status,200);assert.equal((await globalCapacity.json()).can_configure,true);
+  const exp=(org,fmt,project='',auth=cookie)=>fetch(base+'/api/reports/export?org='+org+'&format='+fmt+'&days=30&project='+project,{headers:{Cookie:auth}});
+  const pdf=await exp(oa,'pdf',card);assert.equal(pdf.status,200,await pdf.clone().text());assert.equal(pdf.headers.get('content-type'),'application/pdf');assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0,4).toString(),'%PDF');
+  const excel=await exp(oa,'xlsx',card);assert.equal(excel.status,200);assert.equal(Buffer.from(await excel.arrayBuffer()).subarray(0,2).toString(),'PK');
+  assert.equal((await exp(oa,'xlsx',otherCard)).status,403);
+  assert.equal((await exp('10000000-0000-4000-8000-000000000002','pdf')).status,403);
+  assert.equal((await exp(oa,'zip')).status,400);
   // Recipient was initially authorized, but its verified e-mail changed between assignment and delivery.
   // No actual external provider is available in the fixture. A provider call rather than an authorization block would return failed, not blocked.
   const guarded=await mutate('/api/cards/'+card+'/assign',{email:'staff@example.test'});

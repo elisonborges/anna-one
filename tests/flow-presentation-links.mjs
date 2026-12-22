@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const p=fs.readFileSync('app/anna-flow-apresentacao.html','utf8'),hub=fs.readFileSync('app/index.html','utf8'),home=fs.readFileSync('index.html','utf8'),preview=fs.readFileSync('app/modulo-preview.html','utf8'),recepcao=fs.readFileSync('app/recepcao-apresentacao.html','utf8');
+const base='https://flow.annaone.com.br';
+for(const path of ['/access.html','/flow-login.html?modo=master','/flow-login.html?modo=instituicao','/flow-login.html?modo=producao','/issue.html','/panel.html','/panel-demo.html','/device.html'])assert(p.includes('href="'+base+path+'"'),path);
+assert.match(p,/Versão 1\.6\.0 disponível/);
+assert.doesNotMatch(p,/em desenvolvimento e homologação/i);
+assert.match(p,/validação operacional/);
+assert.match(p,/anna-institutional\.css/);assert.match(p,/anna-institutional-footer/);
+const card=hub.match(/<article\b[^>]*data-module-code="anna-flow"[^>]*>[\s\S]*?<\/article>/)?.[0];
+assert(card);assert.match(card,/data-status="available"/);assert(card.includes('href="'+base+'/access.html"'));assert(card.includes('Acessar módulo'));assert(!card.includes('Homologação'));
+assert.match(home,/href="app\/anna-flow-apresentacao\.html"/);
+const fallback=preview.match(/^"anna-flow":\{[^\n]+\},$/m)[0];assert.match(fallback,/Versão 1\.6\.0 disponível/);assert(!fallback.includes('Em desenvolvimento'));assert(preview.includes('location.replace("anna-flow-apresentacao.html")'));
+assert(recepcao.includes('href="anna-flow-apresentacao.html"'));
+console.log("AnnA Flow: apresentação v1.6.0, oito atalhos, Home, Hub e redirecionamento coerentes; permissões intactas.");

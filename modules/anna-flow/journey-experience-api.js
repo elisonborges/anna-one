@@ -12,7 +12,7 @@ const statuses={issue:'em_espera',call:'chamada',recall:'chamada',transfer:'enca
 const id=v=>/^\d+$/.test(String(v??''))&&Number.isSafeInteger(Number(v))&&Number(v)>0;
 async function read(req){let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>2048)throw invalid(413,'Solicitação muito grande.')}try{return JSON.parse(raw)}catch{throw invalid(400,'Solicitação inválida.')}}
 function normalizePolicy(a){if(!a||keys.some(k=>typeof a[k]!=='boolean'))throw invalid(400,'Política inválida.');return Object.fromEntries(keys.map(k=>[k,a[k]]))}
-async function policy(db,unit,lock=false){const q=await db.query('SELECT '+keys.join(',')+' FROM flow_experience_policies WHERE unit_id=$1'+(lock?' FOR SHARE':''),[unit]);return q.rows[0]||defaults}
+async function policy(db,unit,lock=false,raw=false){const q=await db.query('SELECT '+keys.join(',')+' FROM flow_experience_policies WHERE unit_id=$1'+(raw?'':" AND flow_feature_allowed(unit_id,'experience')")+(lock?' FOR SHARE':''),[unit]);return q.rows[0]||defaults}
 const ticketSQL='SELECT journey_id,client_id,origin_unit_id,code,priority,token_hash,expires_at FROM flow_digital_tickets WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now() AND EXISTS(SELECT 1 FROM flow_client_units u JOIN flow_clients c ON c.id=u.client_id WHERE u.id=flow_digital_tickets.origin_unit_id AND u.client_id=flow_digital_tickets.client_id AND u.active AND c.active)';
 const latestSQL="SELECT kind,CASE WHEN kind='transfer' THEN COALESCE(target_unit_id,unit_id) ELSE unit_id END AS unit_id,CASE WHEN kind='transfer' THEN COALESCE(target_service_id,service_id) ELSE service_id END AS service_id,occurred_at FROM flow_journey_events WHERE journey_id=$1 ORDER BY id DESC LIMIT 1";
 const same=(a,b)=>String(a)===String(b);
@@ -138,7 +138,7 @@ async function publicEndpoint(req,res,{pool,send}){
    }
    await db.query('COMMIT');return send(res,200,result);
   }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e}finally{db.release()}
- }catch(e){return send(res,e.status||503,{error:e.status?e.message:'Experiência digital temporariamente indisponível.'})}
+ }catch(e){if(e.code==='P1530')return send(res,403,{error:'Recurso não disponibilizado pelo Master para esta unidade.'});return send(res,e.status||503,{error:e.status?e.message:'Experiência digital temporariamente indisponível.'})}
 }
 async function settings(req,res,{pool,send}){
  try{
@@ -151,7 +151,7 @@ async function settings(req,res,{pool,send}){
   const allowed=async db=>(await db.query(scope+' AND un.id=$3',[u.id,u.client_id,unit])).rowCount;
   if(!await allowed(pool))throw invalid(403,'Unidade não autorizada.');
   if(req.method==='GET'){
-   const p=await policy(pool,unit),q=await pool.query("SELECT kind,count(*)::int AS count,CASE WHEN kind='survey' AND count(*)>=5 THEN round(avg(rating),1)::float ELSE NULL END AS average FROM flow_experience_actions WHERE unit_id=$1 AND created_at>now()-interval '30 days' GROUP BY kind",[unit]);
+   const p=await policy(pool,unit,false,true),q=await pool.query("SELECT kind,count(*)::int AS count,CASE WHEN kind='survey' AND count(*)>=5 THEN round(avg(rating),1)::float ELSE NULL END AS average FROM flow_experience_actions WHERE unit_id=$1 AND created_at>now()-interval '30 days' GROUP BY kind",[unit]);
    return send(res,200,{policy:p,indicators:q.rows})
   }
   if(req.method!=='POST')throw invalid(405,'Método inválido.');
@@ -163,6 +163,6 @@ async function settings(req,res,{pool,send}){
    await db.query('INSERT INTO flow_admin_audit(action,client_id,unit_id,details) VALUES($1,$2,$3,$4::jsonb)',['experience_policy',u.client_id,unit,JSON.stringify({actorId:u.id,...p})]);
    await db.query('COMMIT');return send(res,200,{policy:p});
   }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e}finally{db.release()}
- }catch(e){return send(res,e.status||503,{error:e.status?e.message:'Configuração indisponível.'})}
+ }catch(e){if(e.code==='P1530')return send(res,403,{error:'Recurso não disponibilizado pelo Master para esta unidade.'});return send(res,e.status||503,{error:e.status?e.message:'Configuração indisponível.'})}
 }
 module.exports={publicEndpoint,settings,normalizePolicy,defaults,queuePosition,estimateRange,locate,owner};

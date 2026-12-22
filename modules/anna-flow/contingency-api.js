@@ -48,9 +48,9 @@ async function deviceEndpoint(req,res,{pool,send}){
  const d=await device.device(req,pool);if(!d||!['recepcao','totem'].includes(d.kind))fail(403,'Equipamento de emissão vinculado necessário.');
  const unit=d.unit_id,s=await scope(pool,unit);
  if(req.method==='GET'){
-  const p=await policy(pool,unit),r=(await pool.query("SELECT state->'coverageOptions' AS options FROM flow_client_runtime WHERE unit_id=$1",[unit])).rows[0];
+  const p=await policy(pool,unit),allowed=(await pool.query("SELECT flow_feature_allowed($1,'contingency') AS allowed",[unit])).rows[0]?.allowed===true,r=(await pool.query("SELECT state->'coverageOptions' AS options FROM flow_client_runtime WHERE unit_id=$1",[unit])).rows[0];
   const ss=coverage.normalized(r?.options).enabled?[]:(await services(pool,unit)).filter(eligible);
-  return send(res,200,{deviceId:d.id,unitName:s.name,institution:s.institution_name,policy:p,services:ss.map(x=>({id:x.id,name:x.name,priority_enabled:x.priority_enabled}))})
+  return send(res,200,{deviceId:d.id,unitName:s.name,institution:s.institution_name,policy:{...p,enabled:p.enabled&&allowed},services:ss.map(x=>({id:x.id,name:x.name,priority_enabled:x.priority_enabled}))})
  }
  if(req.method!=='POST')fail(405,'Método inválido.');
  const a=await read(req);
@@ -74,7 +74,7 @@ async function deviceEndpoint(req,res,{pool,send}){
   if(!q.rowCount)fail(404,'Reserva não pertence ao equipamento.');
   return {grant:await settle(db,s,q.rows[0],a,'device:'+d.id)}
  });return send(res,200,result)
- }catch(e){return send(res,e.status||503,{error:e.status?e.message:'Contingência indisponível. Preserve os comprovantes e tente novamente.'})}
+ }catch(e){if(e.code==='P1530')return send(res,403,{error:'Recurso não disponibilizado pelo Master para esta unidade.'});return send(res,e.status||503,{error:e.status?e.message:'Contingência indisponível. Preserve os comprovantes e tente novamente.'})}
 }
 function checksum(data){return crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex')}
 async function configSnapshot(db,s){
@@ -114,6 +114,6 @@ async function adminEndpoint(req,res,{pool,send}){
   const q=await db.query(grantSQL+' WHERE g.id=$1 AND g.unit_id=$2 FOR UPDATE OF g',[a.grantId,unit]);if(!q.rowCount)fail(404,'Reserva não encontrada.');
   return {grant:await settle(db,s,q.rows[0],a,actor.ref,true)}
  });return send(res,200,result)
- }catch(e){return send(res,e.status||503,{error:e.status?e.message:'Operação de continuidade indisponível.'})}
+ }catch(e){if(e.code==='P1530')return send(res,403,{error:'Recurso não disponibilizado pelo Master para esta unidade.'});return send(res,e.status||503,{error:e.status?e.message:'Operação de continuidade indisponível.'})}
 }
 module.exports={deviceEndpoint,adminEndpoint,code,canUse,localTime,checksum,compareBackup,settle};

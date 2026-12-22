@@ -40,7 +40,7 @@ async function rawSnapshot(db,units){
   db.query('SELECT id,unit_id,name,kind,active,last_seen,created_at,revoked_at FROM flow_devices WHERE unit_id=ANY($1::bigint[]) AND active AND revoked_at IS NULL ORDER BY unit_id,kind,name',[ids]),
   db.query("SELECT r.unit_id,r.current_service_id,r.entered_at,v.definition FROM flow_workflow_runs r JOIN flow_workflow_versions v ON v.id=r.version_id WHERE r.unit_id=ANY($1::bigint[]) AND r.status='running'",[ids]),
   db.query("SELECT p.id,p.unit_id,EXISTS(SELECT 1 FROM flow_devices d WHERE d.panel_id=p.id AND d.kind='tv' AND d.active AND d.revoked_at IS NULL) AS monitored FROM flow_signage_profiles p WHERE p.unit_id=ANY($1::bigint[]) AND p.active",[ids]),
-  db.query('SELECT * FROM flow_supervision_policies WHERE unit_id=ANY($1::bigint[])',[ids])
+  db.query("SELECT * FROM flow_supervision_policies WHERE unit_id=ANY($1::bigint[]) AND flow_feature_allowed(unit_id,'supervision')",[ids])
  ]);const [services,runtime,destinations,devices,workflow,panels,policies]=qs.map(x=>x.rows);return {units,services,runtime,destinations,devices,workflow,panels,policies}
 }
 // Historical events are counted at the source for cross-organ transfers. Wait and service
@@ -111,7 +111,9 @@ async function handle(req,res,{pool,send}){
   const db=await pool.connect();
   try{
    await db.query(req.method==='GET'?'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY':'BEGIN');
-   const sc=await resolveScope(db,actor,url),ids=sc.selected.map(x=>x.id);
+   const sc=await resolveScope(db,actor,url);
+   if(!actor.master&&actor.kind==='institution'&&sc.selected.length&&!['policy','acknowledge'].includes(a?.action)){const allow=(await db.query("SELECT id FROM flow_client_units WHERE id=ANY($1::bigint[]) AND flow_feature_allowed(id,'supervision')",[sc.selected.map(x=>x.id)])).rows;sc.selected=sc.selected.filter(x=>allow.some(y=>same(y.id,x.id)));if(!sc.selected.length)fail(403,'Supervisão não disponibilizada pelo Master para esta unidade.')}
+   const ids=sc.selected.map(x=>x.id);
    if(sc.selectionRequired||!ids.length){if(a)fail(400,'Selecione unidades autorizadas.');await db.query('COMMIT');return send(res,200,{...sc,services:[],destinations:[]})}
    let result;
    if(a?.action==='policy'){
@@ -137,6 +139,6 @@ async function handle(req,res,{pool,send}){
    }
    await db.query('COMMIT');return send(res,200,result)
   }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e}finally{db.release()}
- }catch(e){return send(res,e.status||503,{error:e.status?e.message:'Supervisão temporariamente indisponível.'})}
+ }catch(e){if(e.code==='P1530')return send(res,403,{error:'Recurso não disponibilizado pelo Master para esta unidade.'});return send(res,e.status||503,{error:e.status?e.message:'Supervisão temporariamente indisponível.'})}
 }
 module.exports={handle,resolveScope,historySQL,history,reconcile,supplements,rawSnapshot};

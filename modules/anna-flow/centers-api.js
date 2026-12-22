@@ -47,6 +47,6 @@ async function handle(req,res,{pool,send}){
    await cx.query('INSERT INTO flow_admin_audit(action,client_id,details) VALUES($1,$2,$3::jsonb)',['center_registry',cid,JSON.stringify(detail)]);
    await cx.query('COMMIT');return send(res,200,{saved:q.rows[0]});
   }catch(e){await cx.query('ROLLBACK').catch(()=>{});throw e}finally{cx.release()}
- }catch(e){return send(res,e.status|| (e.code==='23505'?409:503),{error:e.status?e.message:e.code==='23505'?'Nome já cadastrado nesta central ou instituição':'Não foi possível concluir o cadastro'})}
+ }catch(e){if(e.code==='P1530')return send(res,403,{error:'Recurso não disponibilizado pelo Master para esta unidade.'});return send(res,e.status|| (e.code==='23505'?409:503),{error:e.status?e.message:e.code==='23505'?'Nome já cadastrado nesta central ou instituição':'Não foi possível concluir o cadastro'})}
 }
 module.exports={handle};

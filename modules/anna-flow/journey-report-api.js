@@ -120,7 +120,7 @@ async function publicEndpoint(req,res,{pool,send,mailer=mail}){
   if(a.action==='verify')return send(res,200,await verify(a,pool,mailer));
   if(a.action==='download')return send(res,200,await download(a,pool));
   fail(400,'Ação inválida.');
- }catch(e){return send(res,e.status||503,{error:e.status?e.message:'Não foi possível confirmar a solicitação. Tente novamente na mesma página.'})}
+ }catch(e){if(e.code==='P1530')return send(res,403,{error:'Recurso não disponibilizado pelo Master para esta unidade.'});return send(res,e.status||503,{error:e.status?e.message:'Não foi possível confirmar a solicitação. Tente novamente na mesma página.'})}
 }
 async function settings(req,res,{pool,send,mailer=mail}){
  try{
@@ -156,6 +156,6 @@ async function settings(req,res,{pool,send,mailer=mail}){
   await audit(db,{client_id:u.client_id,origin_unit_id:unit,journey_id:q.rows[0].journey_id},'journey_report_revoked',a.requestId,{actorId:u.id});return {revoked:true}
  });
  return send(res,200,result)
- }catch(e){return send(res,e.status||503,{error:e.status?e.message:'Configuração de relatório indisponível.'})}
+ }catch(e){if(e.code==='P1530')return send(res,403,{error:'Recurso não disponibilizado pelo Master para esta unidade.'});return send(res,e.status||503,{error:e.status?e.message:'Configuração de relatório indisponível.'})}
 }
 module.exports={publicEndpoint,settings,normalizePolicy,emailHash,verificationCode,verificationHash,downloadToken};

@@ -109,6 +109,7 @@ async function handle(req,res,{pool,send}){
   }else return send(res,400,{error:'Operação inválida'});
   return send(res,201,{created:result.rows[0]});
  }catch(e){
+  if(e.code==='P1531')return send(res,403,{error:e.message});
   return send(res,e.code==='23505'?409:e.code==='23503'?400:503,{error:e.code==='23505'?'Cadastro já existente':e.code==='23503'?'Unidade inválida':'Não foi possível concluir o cadastro'});
  }
 }

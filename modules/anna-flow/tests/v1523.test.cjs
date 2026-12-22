@@ -62,7 +62,8 @@ function fixture(policy=base,serviceOverrides={},countOverrides={}){
  return {pool,db,state,calls,payload,requests,get revision(){return revision}};
 }
 const secret='secret-test-only-not-production-123456';
-test('emissão web usa fila real, numeração compartilhada, auditoria sem tokens e repetição idempotente',async()=>{
+test('emissão web usa fila real, numeração compartilhada, auditoria sem tokens e repetição idempotente',async(t)=>{
+ t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-21T15:00:00Z')});
  const old=process.env.FLOW_WEB_ENTRY_KEY;process.env.FLOW_WEB_ENTRY_KEY=secret;
  try{const f=fixture();f.state.counters['3:normal']=4;
   const a=await web.publicEndpoint(req({...f.payload,unit:999,reception:{name:'NÃO COLETAR'}}),{},{pool:f.pool,send});
@@ -73,7 +74,8 @@ test('emissão web usa fila real, numeração compartilhada, auditoria sem token
   assert.ok(f.calls.some(([s])=>s.includes('flow_client_runtime WHERE unit_id=$1 FOR UPDATE')));
  }finally{if(old===undefined)delete process.env.FLOW_WEB_ENTRY_KEY;else process.env.FLOW_WEB_ENTRY_KEY=old}
 });
-test('QR presencial exige confirmação e limites impedem nova emissão',async()=>{
+test('QR presencial exige confirmação e limites impedem nova emissão',async(t)=>{
+ t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-21T15:00:00Z')});
  for(const [f,changes,status] of [[fixture(),{present:false},400],[fixture(base,{}, {device_count:1}),{},409],[fixture({...base,daily_limit:1},{},{total:1}),{},409],[fixture({...base,waiting_limit:1}),{},409],[fixture(base,{name_mode:'required'}),{},403],[fixture(base,{priority_enabled:false}),{priority:'preferencial'},400]]){
   const p=await f.db.query('SELECT enabled,mode');
   if(p.rows[0].waiting_limit===1)f.state.queue.push({code:'A-3-001',serviceId:3,priority:'normal'});
@@ -81,7 +83,8 @@ test('QR presencial exige confirmação e limites impedem nova emissão',async()
   assert.equal(out.status,status,JSON.stringify(out.body));assert.equal(f.state.queue.length,initial);assert.equal(f.revision,0);
  }
 });
-test('recuperação após resposta perdida não depende do QR ativo e valida o navegador',async()=>{
+test('recuperação após resposta perdida não depende do QR ativo e valida o navegador',async(t)=>{
+ t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-21T15:00:00Z')});
  const old=process.env.FLOW_WEB_ENTRY_KEY;process.env.FLOW_WEB_ENTRY_KEY=secret;
  try{const f=fixture();const first=await web.publicEndpoint(req(f.payload),{},{pool:f.pool,send});assert.equal(first.status,201);
   const recover={action:'recover',requestId:f.payload.requestId,deviceId:f.payload.deviceId};
@@ -91,7 +94,8 @@ test('recuperação após resposta perdida não depende do QR ativo e valida o n
   const revoked=await web.publicEndpoint(req(recover),{},{pool:f.pool,send});assert.equal(revoked.status,200);assert.equal(revoked.body.digitalTicket,null);assert.equal(f.state.queue.length,1)
  }finally{if(old===undefined)delete process.env.FLOW_WEB_ENTRY_KEY;else process.env.FLOW_WEB_ENTRY_KEY=old}
 });
-test('catálogo resolve unidade pelo QR, nunca devolve estado completo da fila',async()=>{
+test('catálogo resolve unidade pelo QR, nunca devolve estado completo da fila',async(t)=>{
+ t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-21T15:00:00Z')});
  const f=fixture();f.state.queue.push({code:'OUTRA-SENHA',journeyId:jid});const out=await web.publicEndpoint(req({action:'catalog',entryToken:f.payload.entryToken,unit:999}),{},{pool:f.pool,send});
  assert.equal(out.status,200);assert.equal(out.body.unit,'Unidade');assert.equal(out.body.services[0].id,3);assert.doesNotMatch(JSON.stringify(out.body),/OUTRA-SENHA|journeyId|client_id|token_hash/)
 });

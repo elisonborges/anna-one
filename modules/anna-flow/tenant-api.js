@@ -1,6 +1,7 @@
 'use strict';
 const journey=require('./journey-events');
 const sharing=require('./center-sharing');
+const reception=require('./reception-api');
 const id=v=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<1)throw Error('Identificador inválido');return n};
 const safe=(v,n=100)=>typeof v==='string'?v.trim().slice(0,n):'';
 const read=async req=>{let body='';for await(const c of req){body+=c;if(body.length>10000)throw Error('Corpo muito grande')}return JSON.parse(body)};
@@ -85,6 +86,8 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  switch(a.type){
  case 'issue':{
  const serviceId=id(a.serviceId);if(!serviceIds.has(serviceId))throw Error('Serviço não pertence à unidade');
+ const receptionPolicy=await reception.policy(client,serviceId);
+ const person=reception.prepare(receptionPolicy,a.reception,user,unit,serviceId);
  const priority=a.priority==='preferencial'?'preferencial':'normal';const key=serviceId+':'+priority;
  const options=require('./coverage-api').normalized(state.coverageOptions);
  let paymentType=null,providerName=null;
@@ -99,7 +102,7 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  const reserved=await client.query('SELECT code FROM flow_center_open_tickets WHERE origin_unit_id=$1',[unit]);
  const issuedAt=new Date(),numbering=nextTicketNumber(state,key,issuedAt,reserved.rows);
  const code=(priority==='preferencial'?'P':'A')+'-'+serviceId+'-'+String(numbering.number).padStart(3,'0');
- eventTicket={code,serviceId,priority,issuedAt:issuedAt.toISOString(),...(paymentType?{paymentType,providerName}: {})};journey.ensure(eventTicket);state.queue.push(eventTicket);result={code,paymentType,providerName,issuedAt:issuedAt.toISOString(),serviceName:serviceResult.rows.find(s=>Number(s.id)===serviceId)?.name||'',unitName:unitResult.rows[0].name,institutionName:unitResult.rows[0].institution_name,serviceStartLocal:numbering.openingTime?numbering.day+'T'+numbering.openingTime:null,timeZone:numbering.zone,paperWidth:['58','80','a4'].includes(state.ticketSettings?.paperWidth)?state.ticketSettings.paperWidth:'58'};break}
+ eventTicket={code,serviceId,priority,issuedAt:issuedAt.toISOString(),...(paymentType?{paymentType,providerName}: {})};journey.ensure(eventTicket);await reception.save(client,person,user,unit,serviceId,eventTicket,state);state.queue.push(eventTicket);result={code,paymentType,providerName,issuedAt:issuedAt.toISOString(),serviceName:serviceResult.rows.find(s=>Number(s.id)===serviceId)?.name||'',unitName:unitResult.rows[0].name,institutionName:unitResult.rows[0].institution_name,serviceStartLocal:numbering.openingTime?numbering.day+'T'+numbering.openingTime:null,timeZone:numbering.zone,paperWidth:['58','80','a4'].includes(state.ticketSettings?.paperWidth)?state.ticketSettings.paperWidth:'58'};break}
  case 'call':{
  if(active(state,id(a.destinationId)))throw Error('Conclua o atendimento deste guichê antes de chamar outra senha');
  const serviceId=id(a.serviceId);if(!serviceIds.has(serviceId))throw Error('Serviço não pertence à unidade');
@@ -192,7 +195,7 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  await client.query('UPDATE flow_client_runtime SET state=$2::jsonb,revision=$3,updated_at=now() WHERE unit_id=$1',[unit,JSON.stringify(state),revision]);
  await client.query('INSERT INTO flow_admin_audit(action,client_id,unit_id,details) VALUES($1,$2,$3,$4::jsonb)',[a.type,unitResult.rows[0].client_id,unit,JSON.stringify(result)]);
  await client.query('COMMIT');return send(res,200,linked&&['totem','recepcao'].includes(linked.kind)?{revision,result}:{revision,state:visibleState(state),result});
- }catch(e){await client.query('ROLLBACK').catch(()=>{});return send(res,400,{error:e.message})}finally{client.release()}
+ }catch(e){await client.query('ROLLBACK').catch(()=>{});return send(res,400,{error:e.code?'Operação não concluída; procure a administração':e.message})}finally{client.release()}
  }catch(e){return send(res,400,{error:e.message})}
 }
 module.exports=handle;

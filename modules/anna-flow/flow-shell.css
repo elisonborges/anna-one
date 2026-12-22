@@ -1,0 +1,23 @@
+/* Official AnnA One shell for the existing, specialized Flow screens.
+   Do not change TV/demo or printed receipt layouts. */
+body.flow-shell{font-family:Inter,"Segoe UI",Arial,sans-serif;min-height:100dvh}
+body.flow-shell .anna-menu{width:auto!important;margin:0!important}
+body.flow-shell .anna-institutional-footer{margin-top:auto}
+body.flow-shell .anna-institutional-header .anna-brand small{color:#e0ebff!important}
+body.flow-shell :focus-visible{outline:3px solid #198dff;outline-offset:3px}
+body.issue-shell,body.media-shell,body.login-shell{display:flex;flex-direction:column}
+body.issue-shell main{width:min(100%,780px);margin:14px auto;padding:12px;flex:1}
+body.issue-shell .card{padding:18px}
+body.issue-shell #issueRecovery{border:1px solid #668bad;border-radius:10px;padding:12px;margin:10px 0;background:#102842}
+body.issue-shell #issueRecovery button{width:auto;min-width:0;margin:4px 4px 4px 0}
+body.issue-shell .receipt{font-family:system-ui}
+body.login-shell{display:flex!important;align-items:stretch;padding:0!important}
+body.login-shell main.card{margin:14px auto;max-width:calc(100% - 24px);flex:0 0 auto}
+body.access-shell .layout,body.device-shell .layout,body.admin-shell .admin-layout{min-height:calc(100dvh - 150px)}
+body.media-shell main{width:min(100%,1000px);flex:1}
+body.flow-shell .anna-institutional-footer{font-family:Inter,"Segoe UI",Arial,sans-serif}
+@media(max-width:640px){body.issue-shell main{margin:6px auto;padding:8px}body.issue-shell .card{padding:14px}body.issue-shell #issueRecovery button{width:100%}}
+@media print{body.issue-shell .anna-institutional-header,body.issue-shell .anna-institutional-footer{display:none!important}body.issue-shell main{width:100%!important;margin:0!important;padding:0!important}.receipt{box-shadow:none!important}}
+body.media-shell main,body.media-shell .card,body.media-shell input,body.media-shell select,body.media-shell button{box-sizing:border-box;max-width:100%}
+body.media-shell main{width:min(100%,1000px)}
+body.media-shell label{min-width:0}

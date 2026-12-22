@@ -26,7 +26,7 @@ async function handle(req,res,{pool,send,deviceApi}){
   const user=await auth.session(req,pool)||await auth.adminPageSession(req,pool);
   if(!user||!['admin','atendente'].includes(user.role))fail(403,'Funcionário autorizado necessário.');
   const url=new URL(req.url,'http://localhost'),unit=url.searchParams.get('unit'),jid=url.searchParams.get('journey');
-  const linked=await deviceApi.device(req,pool);
+  const linked=await deviceApi.device(req,pool);if(req.headers['x-flow-device']&&!linked)fail(403,'Vínculo do equipamento inválido ou revogado.');
   if(linked&&linked.kind!=='terminal')fail(403,'Equipamento não autorizado.');
   if(!unit&&req.method==='GET'){const q=await pool.query(scopeSQL+' ORDER BY u.name',[user.id,user.client_id]);return send(res,200,{role:user.role,units:linked?q.rows.filter(x=>same(x.id,linked.unit_id)):q.rows})}
   if(!id(unit)||linked&&!same(linked.unit_id,unit))fail(403,'Unidade não autorizada.');

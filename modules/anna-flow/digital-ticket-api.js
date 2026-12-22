@@ -66,7 +66,7 @@ async function publicLookup(req,res,{pool,send}){
   const cx=await pool.connect();
   try{
    await cx.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-   const q=await cx.query('SELECT journey_id,code,priority,created_at,expires_at FROM flow_digital_tickets WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now()',[digest]);
+   const q=await cx.query('SELECT journey_id,code,priority,created_at,expires_at FROM flow_digital_tickets WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now() AND EXISTS(SELECT 1 FROM flow_client_units u JOIN flow_clients c ON c.id=u.client_id WHERE u.id=flow_digital_tickets.origin_unit_id AND u.client_id=flow_digital_tickets.client_id AND u.active AND c.active)',[digest]);
    if(!q.rowCount)throw invalid(404,noTicket);
    const ticket=q.rows[0],events=await cx.query(eventSQL,[ticket.journey_id]);
    const result=project(ticket,events.rows.slice(0,100));result.timelineLimited=events.rows.length>100;

@@ -4,6 +4,7 @@ const sharing=require('./center-sharing');
 const reception=require('./reception-api');
 const digital=require('./digital-ticket-api');
 const workflow=require('./workflow-core');
+const issuance=require('./issue-idempotency');
 const id=v=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<1)throw Error('Identificador inválido');return n};
 const safe=(v,n=100)=>typeof v==='string'?v.trim().slice(0,n):'';
 const read=async req=>{let body='';for await(const c of req){body+=c;if(body.length>10000)throw Error('Corpo muito grande')}return JSON.parse(body)};
@@ -51,7 +52,7 @@ async function issueTicket(client,{state,unit,scope,services,user,a,digitalToken
  const serviceIds=new Set(services.map(s=>Number(s.id)));const serviceId=id(a.serviceId);if(!serviceIds.has(serviceId))throw Error('Serviço não pertence à unidade');
  const receptionPolicy=await reception.policy(client,serviceId);
  const person=reception.prepare(receptionPolicy,a.reception,user,unit,serviceId);
- const priority=a.priority==='preferencial'?'preferencial':'normal';const key=serviceId+':'+priority;
+ const priority=a.priority==='preferencial'?'preferencial':'normal';if(priority==='preferencial'&&services.find(s=>Number(s.id)===serviceId)?.priority_enabled===false)throw Error('Prioridade indisponível neste serviço');const key=serviceId+':'+priority;
  const options=require('./coverage-api').normalized(state.coverageOptions);
  let paymentType=null,providerName=null;
  if(options.enabled){
@@ -70,15 +71,18 @@ async function issueTicket(client,{state,unit,scope,services,user,a,digitalToken
 }
 
 async function handle(req,res,{pool,auth,send,deviceApi}){
+ try{
  const user=await require('./auth-api').session(req,pool);
  const linked=await deviceApi.device(req,pool);
- if(!user&&!(await auth(req))&&!linked)return send(res,401,{error:'Autorização necessária'});
- try{
- const u=new URL(req.url,'http://localhost');const unit=id(u.searchParams.get('unit'));
+ if(req.headers['x-flow-device']&&!linked)return send(res,403,{error:'Vínculo do equipamento inválido ou revogado.'});
+ const master=!user&&!linked&&await auth(req);
+ if(!user&&!master&&!linked)return send(res,401,{error:'Autorização necessária'});
+ const u=new URL(req.url,'http://localhost');let unit;try{unit=id(u.searchParams.get('unit'))}catch(e){return send(res,400,{error:e.message})}
  if(user){if(!['admin','atendente'].includes(user.role))return send(res,403,{error:'Perfil sem permissão operacional'});const access=await pool.query('SELECT 1 FROM flow_user_units a JOIN flow_client_units u ON u.id=a.unit_id JOIN flow_clients c ON c.id=u.client_id WHERE a.user_id=$1 AND a.client_id=$2 AND a.unit_id=$3 AND u.active=true AND c.active=true',[user.id,user.client_id,unit]);if(!access.rowCount)return send(res,403,{error:'Unidade não autorizada ou inativa'})}
  const remoteDevice=linked&&Number(linked.unit_id)!==unit;
  if(remoteDevice&&(user||req.method!=='POST'||!['totem','recepcao'].includes(linked.kind)))return send(res,403,{error:'Equipamento de outra unidade'});
  if(req.method==='GET'){
+ if(linked&&(!user||linked.kind!=='terminal'))return send(res,403,{error:'Equipamento sem permissão para ler filas internas; utilize o painel ou emissão autorizada.'});
  const q=await pool.query('SELECT r.revision,r.state FROM flow_client_runtime r JOIN flow_client_units u ON u.id=r.unit_id WHERE u.id=$1',[unit]);
  if(q.rowCount)return send(res,200,{...q.rows[0],state:visibleState(migrate(q.rows[0].state))});
  const valid=await pool.query('SELECT id FROM flow_client_units WHERE id=$1 AND active=true',[unit]);
@@ -86,17 +90,36 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  }
  if(req.method!=='POST')return send(res,405,{error:'Método não permitido'});
  const a=await read(req);
- if(linked){if(linked.kind==='tv')return send(res,403,{error:'TV somente leitura'});if(linked.kind==='terminal'){if(!user||!['admin','atendente'].includes(user.role))return send(res,403,{error:'Atendente precisa entrar com sua conta'});if(!['call','finish','transfer','recall','no_show','return_queue'].includes(a.type))return send(res,403,{error:'Operação não autorizada ao terminal'});if(a.type==='call'&&Number(a.destinationId)!==Number(linked.destination_id))return send(res,403,{error:'Guichê diferente do equipamento vinculado'})}else if(!['totem','recepcao'].includes(linked.kind)||a.type!=='issue')return send(res,403,{error:'Dispositivo permite somente emissão'});}else if(!user&&!(await auth(req)))return send(res,401,{error:'Vincule o dispositivo ou faça login'});
+ const issuing=['issue','recover_issue','abandon_issue'].includes(a.type);
+ if(issuing&&!issuance.uuid(a.requestId))return send(res,400,{error:'Identificador de emissão necessário. Atualize a página.'});
+ if(linked){if(linked.kind==='tv')return send(res,403,{error:'TV somente leitura'});if(linked.kind==='terminal'){if(!user||!['admin','atendente'].includes(user.role))return send(res,403,{error:'Atendente precisa entrar com sua conta'});if(!['call','finish','transfer','recall','no_show','return_queue'].includes(a.type))return send(res,403,{error:'Operação não autorizada ao terminal'});if(a.type==='call'&&Number(a.destinationId)!==Number(linked.destination_id))return send(res,403,{error:'Guichê diferente do equipamento vinculado'})}else if(!['totem','recepcao'].includes(linked.kind)||!issuing)return send(res,403,{error:'Dispositivo permite somente emissão'});}else if(!user&&!master)return send(res,401,{error:'Vincule o dispositivo ou faça login'});
  const client=await pool.connect();
  try{
  await client.query('BEGIN');
- if(remoteDevice&&(a.type!=='issue'||!await sharing.hasDeviceService(client,linked.id,unit,id(a.serviceId),true)))throw Error('Serviço não autorizado ao equipamento');
+ if(linked&&!(await client.query('SELECT id FROM flow_devices WHERE id=$1 AND active AND revoked_at IS NULL FOR SHARE',[linked.id])).rowCount)throw Object.assign(Error('Equipamento revogado.'),{status:403});
+ if(remoteDevice){
+  const existing=a.type!=='issue'&&(await client.query('SELECT 1 FROM flow_issue_requests WHERE unit_id=$1 AND request_id=$2 AND actor_ref=$3',[unit,a.requestId,'device:'+linked.id])).rowCount;
+  if(!issuing||!existing&&!await sharing.hasDeviceService(client,linked.id,unit,id(a.serviceId),true))throw Error('Serviço não autorizado ao equipamento');
+ }
  const unitResult=await client.query('SELECT u.id,u.client_id,u.name,c.name AS institution_name FROM flow_client_units u JOIN flow_clients c ON c.id=u.client_id WHERE u.id=$1 AND u.active=true AND c.active=true',[unit]);
  if(!unitResult.rowCount)throw Error('Unidade inexistente');
- const serviceResult=await client.query('SELECT id,name FROM flow_client_services WHERE unit_id=$1 AND active=true ORDER BY id',[unit]);
+ const serviceResult=await client.query('SELECT id,name,priority_enabled FROM flow_client_services WHERE unit_id=$1 AND active=true ORDER BY id',[unit]);
  await client.query('INSERT INTO flow_client_runtime(unit_id) VALUES($1) ON CONFLICT DO NOTHING',[unit]);
  const current=await client.query('SELECT revision,state FROM flow_client_runtime WHERE unit_id=$1 FOR UPDATE',[unit]);
  const state=migrate(current.rows[0].state),serviceIds=new Set(serviceResult.rows.map(s=>Number(s.id)));
+ const ref=issuing?issuance.actor(req,user,linked):null;
+ if(issuing&&a.type!=='issue'){
+  const recovered=await issuance.recover(client,unit,ref,a);await client.query('COMMIT');
+  return send(res,200,{revision:Number(current.rows[0].revision),...recovered});
+ }
+ if(a.type==='issue'){
+  const prior=await issuance.get(client,unit,a.requestId,ref);
+  if(prior){
+   if(prior.status!=='issued'||prior.request_hash!==issuance.requestHash(unit,ref,a))throw Object.assign(Error('Solicitação já processada ou encerrada. Confira o comprovante.'),{status:409});
+   const receipt=await issuance.replay(client,unit,ref,a.requestId,prior);await client.query('COMMIT');
+   return send(res,200,linked&&['totem','recepcao'].includes(linked.kind)?{revision:Number(current.rows[0].revision),result:receipt,replayed:true}:{revision:Number(current.rows[0].revision),state:visibleState(state),result:receipt,replayed:true});
+  }
+ }
  if(!Array.isArray(state.noShows))state.noShows=[];
  const deskActions=['recall','no_show','finish','transfer'];
  const destId=deskActions.includes(a.type)?id(linked?.kind==='terminal'?linked.destination_id:a.destinationId):null;
@@ -104,11 +127,12 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  if(destId){
   const d=await client.query('SELECT id FROM flow_client_destinations WHERE id=$1 AND unit_id=$2 AND active=true',[destId,unit]);
   if(!d.rowCount)throw Error('Guichê não autorizado');
+  issuance.assertExpected(active(state,destId),a);
  }
 
  let result,eventTicket,digitalReceipt;
  switch(a.type){
- case 'issue':{({result,eventTicket,digitalReceipt}=await issueTicket(client,{state,unit,scope:unitResult.rows[0],services:serviceResult.rows,user,a}));break}
+ case 'issue':{const issued=await issueTicket(client,{state,unit,scope:unitResult.rows[0],services:serviceResult.rows,user,a,digitalToken:issuance.derivedToken(unit,ref,a.requestId)});({result,eventTicket,digitalReceipt}=issued);await issuance.save(client,unit,ref,a,issued);break}
  case 'call':{
  if(active(state,id(a.destinationId)))throw Error('Conclua o atendimento deste guichê antes de chamar outra senha');
  const serviceId=id(a.serviceId);if(!serviceIds.has(serviceId))throw Error('Serviço não pertence à unidade');
@@ -149,7 +173,7 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
   const code=safe(a.code,60);
   const index=state.noShows.findIndex(x=>x.code===code);
   if(index<0)throw Error('Senha não encontrada na lista de não comparecimento');
-  const c=state.noShows[index];journey.ensure(c);eventTicket=c;
+  const c=state.noShows[index];if(!(typeof a.expectedNoShowAt==='string'||a.expectedNoShowAt===null)||a.expectedNoShowAt!==(c.noShowAt??null)||a.expectedJourneyId&&a.expectedJourneyId!==c.journeyId)throw Object.assign(Error('Registro de falta mudou. Atualize a tela.'),{status:409});journey.ensure(c);eventTicket=c;
   if(linked?.kind==='terminal'&&Number(c.destinationId)!==Number(linked.destination_id))throw Error('Senha de outro guichê');
   if(!serviceIds.has(Number(c.serviceId)))throw Error('Serviço original não está ativo');
   if(Object.values(state.currents).some(x=>x.code===code)||state.queue.some(x=>x.code===code))throw Error('Senha já está em atendimento ou na fila');
@@ -205,8 +229,8 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  await client.query('UPDATE flow_client_runtime SET state=$2::jsonb,revision=$3,updated_at=now() WHERE unit_id=$1',[unit,JSON.stringify(state),revision]);
  await client.query('INSERT INTO flow_admin_audit(action,client_id,unit_id,details) VALUES($1,$2,$3,$4::jsonb)',[a.type,unitResult.rows[0].client_id,unit,JSON.stringify(result)]);
  await client.query('COMMIT');const responseResult=digitalReceipt?{...result,digitalTicket:digitalReceipt}:result;return send(res,200,linked&&['totem','recepcao'].includes(linked.kind)?{revision,result:responseResult}:{revision,state:visibleState(state),result:responseResult});
- }catch(e){await client.query('ROLLBACK').catch(()=>{});return send(res,400,{error:e.code==='P0001'&&/^Guichê (compartilhado|físico)/.test(e.message)?e.message:e.code?'Operação não concluída; procure a administração':e.message})}finally{client.release()}
- }catch(e){return send(res,400,{error:e.message})}
+ }catch(e){await client.query('ROLLBACK').catch(()=>{});return send(res,e.status||400,{error:e.status?e.message:e.code==='P0001'&&/^Guichê (compartilhado|físico)/.test(e.message)?e.message:e.code?'Operação não concluída; procure a administração':e.message})}finally{client.release()}
+ }catch(e){return send(res,e.status||503,{error:e.status?e.message:'Operação temporariamente indisponível.'})}
 }
 module.exports=handle;
 module.exports.issueTicket=issueTicket;

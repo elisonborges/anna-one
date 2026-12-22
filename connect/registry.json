@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "catalog_version": "0.4.1",
+  "catalog_version": "0.4.2",
   "updated_on": "2026-12-22",
   "scope": "Metadados de arquitetura sem segredos; nao equivale a disponibilidade",
   "evidence_legend": {
@@ -216,6 +216,14 @@
       "state": "verified",
       "environment": "web",
       "notes": "SDK piloto; propriedade habilitada e consentimento obrigatorios. Nenhuma coleta Nexus ligada por esta entrega."
+    },
+    {
+      "id": "display",
+      "name": "AnnA Display",
+      "kind": "application",
+      "state": "verified",
+      "environment": "web",
+      "notes": "Studio/Player empresariais; escopo de tela autenticada e aviso institucional pelo Worker central, sem persistencia de feed na tela."
     }
   ],
   "connections": [
@@ -415,6 +423,24 @@
       "type": "consented_usage_collection",
       "state": "planned",
       "evidence": "SDK piloto /v1/events aceita somente pageview/active/conversion; nao ha propriedade Nexus autorizada nem contrato para metricas operacionais",
+      "verified_operation": false
+    },
+    {
+      "id": "c23",
+      "from": "agenda",
+      "to": "connect",
+      "type": "authorized_institutional_notice",
+      "state": "verified",
+      "evidence": "Etapa 13: política Master por unidade, modelos fixos, publicação auditada e revogação; PostgreSQL isolado e migração aditiva confirmados; nenhuma política ativada.",
+      "verified_operation": false
+    },
+    {
+      "id": "c24",
+      "from": "connect",
+      "to": "display",
+      "type": "private_screen_feed",
+      "state": "verified",
+      "evidence": "RPC displayScreenEntitlementV1 opcional, identidade derivada da tela no servidor Display e validade máxima de 20 s; 6 testes Display aprovados e código publicado. Homologação de tela real pendente.",
       "verified_operation": false
     }
   ]

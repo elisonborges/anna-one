@@ -1,6 +1,6 @@
 -- Run on isolated validation branch only. Roll back every synthetic record.
 DO $test$
-DECLARE a bigint; b bigint; ua bigint; ua2 bigint; ub bigint; sa bigint; sb bigint; desk bigint; dev uuid; center_id bigint; organ_id bigint; group_id bigint; j uuid:=gen_random_uuid();  v bigint; slot bigint; book uuid; cred uuid; rejected boolean; statement text;
+DECLARE a bigint; b bigint; ua bigint; ua2 bigint; ub bigint; sa bigint; sb bigint; desk bigint; dev uuid; center_id bigint; organ_id bigint; group_id bigint; j uuid:=gen_random_uuid();  v bigint; slot bigint; book uuid; cred uuid; rejected boolean; statement text; cursor_ids text[];
 BEGIN
  BEGIN
   INSERT INTO flow_clients(name,segment) VALUES('TESTE recursos A','outro') RETURNING id INTO a;
@@ -23,6 +23,9 @@ BEGIN
   -- Existing local settings must survive central restriction.
   INSERT INTO flow_digital_ticket_policies(unit_id,enabled) VALUES(ua,true);
   INSERT INTO flow_digital_tickets(journey_id,client_id,origin_unit_id,code,priority,token_hash,expires_at) VALUES(j,a,ua,'A-1-001','normal',repeat('b',64),now()+interval '1 hour');
+  INSERT INTO flow_journey_events(journey_id,client_id,unit_id,kind,service_id) SELECT j,a,ua,'issue',sa FROM generate_series(1,12);
+  SELECT array_agg(id) INTO cursor_ids FROM (SELECT e.id::text AS id FROM flow_journey_events e WHERE e.unit_id=ua ORDER BY e.id LIMIT 12) t;
+  IF cardinality(cursor_ids)<>12 OR EXISTS(SELECT 1 FROM generate_subscripts(cursor_ids,1) i WHERE i>1 AND cursor_ids[i]::bigint<=cursor_ids[i-1]::bigint) THEN RAISE EXCEPTION 'cursor order invalid'; END IF;
   INSERT INTO flow_journey_protocols(journey_id,protocol_code,completed_at) VALUES(j,'FL-'||upper(substr(replace(gen_random_uuid()::text,'-',''),1,20)),now());
   INSERT INTO flow_appointment_policies(service_id,unit_id,enabled) VALUES(sa,ua,true);
   INSERT INTO flow_appointment_slots(unit_id,service_id,starts_at,ends_at,capacity,early_minutes,late_minutes) VALUES(ua,sa,now()+interval '1 hour',now()+interval '2 hours',2,15,10) RETURNING id INTO slot;

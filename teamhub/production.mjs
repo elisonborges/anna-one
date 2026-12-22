@@ -1,4 +1,5 @@
 import {randomBytes,createHash} from 'node:crypto';
+import {productionQualitySummaries,productionQualityQueue,validateQualityPolicy,saveQualityPolicy,recordRework} from './production-quality.mjs';
 const fail=(s,n=400)=>{throw Object.assign(Error(s),{status:n})};
 const amount=(x,z=false)=>{if(typeof x!=='number'||!Number.isFinite(x)||x<0||(!z&&x===0)||x>1e9||Math.abs(x*1000-Math.round(x*1000))>0.0001)fail('Quantidade inválida.');return x};
 const day=x=>{if(typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x)||!Number.isFinite(Date.parse(x+'T12:00:00Z'))||new Date(x+'T12:00:00Z').toISOString().slice(0,10)!==x)fail('Data inválida.');return x};
@@ -47,8 +48,8 @@ export async function handleProduction(c){
  const permission=mine[0]?.production_role;
  if(!manager&&!permission)fail('Card não atribuído à sua conta.',403);
  if(req.method==='GET'&&!action){
-  const entries=await sql`SELECT e.*,COALESCE((SELECT SUM(r.approved) FROM teamhub.production_rework r WHERE r.entry_id=e.id),0) AS rework_approved,
-   COALESCE((SELECT SUM(r.rejected) FROM teamhub.production_rework r WHERE r.entry_id=e.id),0) AS rework_rejected
+  const entries=await sql`SELECT e.*,COALESCE((SELECT SUM(r.approved) FROM teamhub.production_rework r WHERE r.entry_id=e.id AND r.organization_id=e.organization_id AND r.project_id=e.project_id),0) AS rework_approved,
+   COALESCE((SELECT SUM(r.rejected) FROM teamhub.production_rework r WHERE r.entry_id=e.id AND r.organization_id=e.organization_id AND r.project_id=e.project_id),0) AS rework_rejected
    FROM teamhub.production_entries e WHERE e.organization_id=${org} AND e.project_id=${id} ORDER BY e.created_at DESC LIMIT 300`;
   const assignments=await sql`SELECT a.*,pr.display_name,pr.email FROM teamhub.production_assignments a
    LEFT JOIN teamhub.member_profiles pr ON pr.auth_subject=a.auth_subject
@@ -80,6 +81,20 @@ export async function handleProduction(c){
    ORDER BY b.created_at DESC LIMIT 100`;
   reply(res,200,{summary,card,manager,permission,entries:manager||permission==='inspector'?entries:entries.filter(e=>e.author_subject===subject),
    assignments:manager?assignments:assignments.filter(a=>a.auth_subject===subject),audit,blockers});return true;
+ }
+ if(action==='quality-summary'&&req.method==='GET'){
+  if(!manager)fail('Indicadores de qualidade reservados ao gestor deste card.',403);
+  const days=Number(new URL(req.url,'http://localhost').searchParams.get('days')||30);
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Fortaleza',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const summary=await productionQualitySummaries({sql,org,subject,role,projectId:id,days,today});
+  if(!summary.cards.length)fail('Card indisponível.',404);
+  const queue=card.quality_enabled?await productionQualityQueue(sql,org,id):[];
+  reply(res,200,{...summary.cards[0],range:summary.range,queue});return true;
+ }
+ if(action==='quality-policy'&&req.method==='PUT'){
+  if(!manager)fail('Configuração reservada ao gestor deste card.',403);
+  const policy=validateQualityPolicy(await json(req));
+  reply(res,200,{policy:await saveQualityPolicy(sql,org,id,subject,policy)});return true;
  }
  if(req.method==='GET'&&action==='report'){
   if(!manager)fail('Relatório reservado ao gestor deste card.',403);
@@ -189,7 +204,7 @@ export async function handleProduction(c){
     a=amount(b.approved,true);r=amount(b.rejected,true);w=amount(b.rework,true);
     if(Math.abs(a+r+w-qty)>0.0001)fail('A classificação deve corresponder à quantidade corrigida.');
     const used=await sql`SELECT COALESCE(SUM(approved+rejected),0) AS used
-      FROM teamhub.production_rework WHERE entry_id=${eid}`;
+      FROM teamhub.production_rework WHERE entry_id=${eid} AND organization_id=${org} AND project_id=${id}`;
     if(Number(used[0].used)>w+0.0001)fail('Retrabalho novo menor que a quantidade já finalizada.',409);
    }
    const revised=await sql`WITH previous AS(
@@ -199,6 +214,7 @@ export async function handleProduction(c){
      UPDATE teamhub.production_entries SET quantity=${qty},
       quality_approved=${a},quality_rejected=${r},quality_rework=${w}
      WHERE id IN (SELECT id FROM previous) AND organization_id=${org} AND project_id=${id}
+       AND rework_processed<=COALESCE(${w}::numeric,0) AND status<>'awaiting_quality'
      RETURNING id,quantity,quality_approved,quality_rejected,quality_rework
     ), audit AS(
      INSERT INTO teamhub.production_audit(organization_id,project_id,entry_id,actor_subject,action,details)
@@ -228,10 +244,12 @@ export async function handleProduction(c){
    if(!manager||!card.quality_enabled||e.status!=='approved')fail('Retrabalho não permitido.',403);
    const a=amount(b.approved,true),r=amount(b.rejected,true);
    if(a+r<=0)fail('Informe a quantidade retrabalhada.');
-   const used=await sql`SELECT COALESCE(SUM(approved+rejected),0) AS used FROM teamhub.production_rework WHERE entry_id=${eid}`;
-   if(Number(used[0].used)+a+r>Number(e.quality_rework)+0.0001)fail('Retrabalho excede o saldo.',409);
-   await sql`INSERT INTO teamhub.production_rework(organization_id,project_id,entry_id,approved,rejected,operator_subject)
-    VALUES(${org},${id},${eid},${a},${r},${subject})`;
+   const requestId=b.request_id===undefined?null:b.request_id;
+   if(requestId!==null&&!UUID.test(requestId))fail('Identificador do retrabalho inválido.');
+   const note=typeof b.note==='string'?b.note.trim():'';
+   if(note.length>500)fail('Observação do retrabalho muito longa.');
+   const recorded=await recordRework(sql,{org,id,eid,subject,approved:a,rejected:r,requestId,note});
+   reply(res,200,{ok:true,rework:recorded});return true;
   }
   await sql`INSERT INTO teamhub.production_audit(organization_id,project_id,entry_id,actor_subject,action)
    VALUES(${org},${id},${eid},${subject},${op})`;

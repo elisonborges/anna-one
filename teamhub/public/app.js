@@ -1877,7 +1877,7 @@ $('board-archived-toggle').addEventListener('click',async()=>{
 });
 $('board-archived-close').addEventListener('click',()=>{$('board-archived-panel').hidden=true});
 async function openProject(p){
- resetReuse();resetSchedule();
+ resetQuality();resetReuse();resetSchedule();
  $('reuse-toggle').hidden=p.card_type==='production'||!canManageUI(p);
  state.project=p;
  $('board-archived-toggle').hidden=!canManageUI(p);
@@ -1886,11 +1886,11 @@ async function openProject(p){
  $('production-panel').hidden=p.card_type!=='production';
  $('standard-card-team').hidden=p.card_type==='production'||!canManageUI(p);
  if(p.card_type==='production'){
-  productionTab='operation';
+  productionData=null;productionTab='operation';setProductionTab('operation');$('production-panel').hidden=true;
   $('board-archived-toggle').hidden=true;$('new-task').hidden=true;
   $('project-validation').hidden=true;$('project-pause').hidden=true;
   $('board-description').textContent='Acompanhe a produção, metas e sua equipe.';
-  show('board');await loadProduction();return;
+  show('board');const epoch=state.workspaceEpoch;await loadProduction();if(epoch===state.workspaceEpoch&&state.project?.id===p.id&&productionData?.card.id===p.id)$('production-panel').hidden=false;return;
  }
  const data=await api('/api/projects/'+encodeURIComponent(p.id)+'/tasks'+qs());
  state.tasks=data.tasks;$('board-description').textContent=p.description||'Quadro de tarefas do projeto.';
@@ -2637,7 +2637,7 @@ $('filter-treatment').addEventListener('change',renderTasks);
 async function selectWorkspace(institutionId){
  const choice=state.organizations.find(o=>o.master_institution_id===institutionId);
  if(!choice)throw Error('Instituição não autorizada.');
- const select=$('org');select.disabled=true;state.workspaceEpoch++;resetCapacity();resetReuse();$('template-catalog').hidden=true;$('template-catalog-list').replaceChildren();$('template-catalog-toggle').setAttribute('aria-expanded','false');clearTemplateOptions();state.org=null;state.role=null;
+ const select=$('org');select.disabled=true;state.workspaceEpoch++;resetQuality();resetCapacity();resetReuse();$('template-catalog').hidden=true;$('template-catalog-list').replaceChildren();$('template-catalog-toggle').setAttribute('aria-expanded','false');clearTemplateOptions();state.org=null;state.role=null;
  state.projects=[];state.tasks=[];state.members=[];state.project=null;state.institutionData=null;
  currentApprovalProject=null;centralData={requests:[],projects:[]};teamAssignments={projects:[],tasks:[],subtasks:[]};selectedTeamCard=null;
  logoUploadData=null;notificationInbox=[];calendarItems=[];calendarSelectedDay=null;reportSnapshot=null;dashboardSnapshot=null;
@@ -2899,6 +2899,8 @@ function setProductionTab(tab){
  $('production-history-panel').hidden=tab!=='history';
  $('production-manager-panel').hidden=tab!=='team'||!manager;
  $('production-card-indicators').hidden=tab!=='indicators'||!manager;
+ $('production-quality-panel').hidden=tab!=='indicators'||!manager;
+ if(tab==='indicators'&&manager)loadQuality();
  $('production-report-panel').hidden=tab!=='indicators'||!manager;
  $('production-audit-panel').hidden=tab!=='indicators'||!manager;
 }
@@ -2906,6 +2908,81 @@ for(const [tab,id] of [['operation','production-tab-operation'],['team','product
  ['indicators','production-tab-indicators'],['history','production-tab-history']]){
  $(id).addEventListener('click',()=>setProductionTab(tab));
 }
+
+
+let qualityData=null,qualityRequest=0,qualityBusy=false,qualityResultId=null;
+const qEl=(tag,cls,value)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)el.textContent=value;return el};
+const qPct=value=>value===null||value===undefined?'Sem base':Number(value).toLocaleString('pt-BR',{maximumFractionDigits:2})+'%';
+function resetQuality(){
+ qualityRequest++;qualityData=null;qualityBusy=false;qualityResultId=null;$('production-quality-panel').hidden=true;$('quality-content').hidden=true;$('quality-feedback').textContent='';$('quality-kpis').replaceChildren();$('quality-alerts').replaceChildren();$('quality-rework-list').replaceChildren();$('quality-rework-entry').replaceChildren();$('quality-policy-details').open=false;$('quality-period').value='30';$('quality-policy-save').disabled=false;$('quality-rework-save').disabled=false;
+}
+function renderQuality(data){
+ qualityData=data;$('quality-content').hidden=false;
+ const m=data.metrics,unit=data.unit,host=$('quality-kpis');host.replaceChildren();
+ const values=[['Produção bruta',prodFmt(m.gross)+' '+unit],['Em conferência',prodFmt(m.awaiting_qty)+' '+unit],['Em aprovação',prodFmt(m.pending_qty)+' '+unit],['Rejeitada pelo gestor',prodFmt(m.rejected_entries_qty)+' '+unit]];
+ if(data.quality_enabled)values.push(['Primeira passagem',qPct(m.first_pass_pct)],['Rendimento final',qPct(m.final_yield_pct)],['Rejeição final',qPct(m.reject_pct)],['Taxa de retrabalho',qPct(m.rework_pct)],['Aprovada final',prodFmt(m.final_approved)+' '+unit],['Rejeitada final',prodFmt(m.final_rejected)+' '+unit],['Recuperada',prodFmt(m.rework_recovered)+' '+unit],['Retrabalho em aberto (período)',prodFmt(m.rework_open)+' '+unit]);
+ else values.push(['Controle de qualidade','Não habilitado']);
+ for(const [label,value] of values){const card=qEl('div','quality-kpi');card.append(qEl('small','',label),qEl('strong','',value));host.append(card)}
+ $('quality-period-label').textContent=readableDate(data.range.start)+' a '+readableDate(data.range.end)+' · '+(data.quality_enabled?'Base classificada: '+prodFmt(m.classified)+' '+unit:'Sem classificação de qualidade')+' · Fila geral: '+m.waiting_inspection+' conferência(s), '+m.waiting_approval+' aprovação(ões), '+m.waiting_rework+' retrabalho(s).';
+ const alerts=$('quality-alerts');alerts.replaceChildren();
+ for(const a of data.alerts){const row=qEl('div','quality-alert');row.append(qEl('strong','',a.message),qEl('small','',a.count!==undefined?a.count+' registro(s)'+(a.limit!==undefined?' · limite '+a.limit+' dias':''):'Atual '+qPct(a.value)+' · limite '+qPct(a.limit)));alerts.append(row)}
+ if(!data.alerts.length)alerts.textContent=data.policy.enabled?'Nenhum limite ultrapassado neste momento.':'Alertas configuráveis desativados. Os indicadores continuam disponíveis.';
+ $('quality-enabled').checked=data.policy.enabled;$('quality-reject-limit').value=data.policy.max_reject_pct??'';$('quality-rework-limit').value=data.policy.max_rework_pct??'';$('quality-pending-days').value=data.policy.max_pending_days??'';
+ $('quality-reject-limit').disabled=!data.quality_enabled;$('quality-rework-limit').disabled=!data.quality_enabled;
+ $('quality-rework-queue').hidden=!data.quality_enabled;
+ const queue=$('quality-rework-list'),select=$('quality-rework-entry'),selected=select.value;queue.replaceChildren();select.replaceChildren();
+ for(const e of data.queue){
+  const row=qEl('div','quality-row'),info=qEl('div','quality-info');info.append(qEl('strong','',e.author_name+' · '+readableDate(e.operational_date)),qEl('small','muted',(e.shift_name||'Sem turno')+' · Solicitada '+prodFmt(e.quality_rework)+' · Saldo '+prodFmt(e.remaining)+' '+unit));
+  const act=qEl('button','secondary','Registrar');act.type='button';act.onclick=()=>{select.value=e.id;fillReworkForm();$('quality-rework-approved').focus()};row.append(info,act);queue.append(row);
+  const opt=qEl('option','',e.author_name+' · '+readableDate(e.operational_date)+' · '+prodFmt(e.remaining)+' '+unit);opt.value=e.id;select.append(opt);
+ }
+ if(data.queue.some(e=>e.id===selected))select.value=selected;
+ $('quality-queue-count').textContent=m.waiting_rework+' pendente(s)'+(m.waiting_rework>data.queue.length?' · primeiros '+data.queue.length:'');
+ $('quality-rework-form').hidden=!data.queue.length;
+ if(!data.queue.length)queue.textContent='Nenhum retrabalho pendente.';
+ fillReworkForm();
+}
+function fillReworkForm(){
+ const e=qualityData?.queue.find(x=>x.id===$('quality-rework-entry').value);
+ qualityResultId=null;$('quality-rework-approved').value='0';$('quality-rework-rejected').value='0';$('quality-rework-note').value='';
+ for(const id of ['quality-rework-approved','quality-rework-rejected'])$(id).max=e?String(e.remaining):'0';
+ $('quality-rework-balance').textContent=e?'Saldo disponível: '+prodFmt(e.remaining)+' '+qualityData.unit:'';
+}
+async function loadQuality(){
+ if(!productionData?.manager||!state.project||state.project.card_type!=='production')return false;
+ const id=state.project.id,epoch=state.workspaceEpoch,request=++qualityRequest,days=$('quality-period').value;
+ $('quality-content').hidden=true;$('quality-feedback').textContent='Calculando indicadores…';
+ try{
+  const data=await api('/api/production/'+id+'/quality-summary'+qs()+'&days='+encodeURIComponent(days));
+  if(epoch!==state.workspaceEpoch||request!==qualityRequest||state.project?.id!==id)return false;
+  renderQuality(data);$('quality-feedback').textContent='';return true;
+ }catch(e){if(epoch===state.workspaceEpoch&&request===qualityRequest)$('quality-feedback').textContent=e.message;return false}
+}
+$('quality-period').onchange=loadQuality;$('quality-refresh').onclick=()=>{if(!qualityBusy)loadQuality()};
+$('quality-rework-entry').onchange=fillReworkForm;
+$('quality-policy-form').onsubmit=async e=>{
+ e.preventDefault();if(qualityBusy||!state.project||!productionData?.manager)return;
+ const id=state.project.id,epoch=state.workspaceEpoch,request=qualityRequest,value=f=>$(f).value===''?null:Number($(f).value);
+ const b={enabled:$('quality-enabled').checked,max_reject_pct:value('quality-reject-limit'),max_rework_pct:value('quality-rework-limit'),max_pending_days:value('quality-pending-days')};
+ qualityBusy=true;$('quality-policy-save').disabled=true;
+ try{await api('/api/production/'+id+'/quality-policy'+qs(),{method:'PUT',body:JSON.stringify(b)});if(epoch===state.workspaceEpoch&&request===qualityRequest&&await loadQuality())$('quality-feedback').textContent='Limites salvos.'}
+ catch(error){if(epoch===state.workspaceEpoch&&request===qualityRequest)$('quality-feedback').textContent=error.message}
+ finally{if(epoch===state.workspaceEpoch&&state.project?.id===id){qualityBusy=false;$('quality-policy-save').disabled=false}}
+};
+$('quality-rework-form').onsubmit=async e=>{
+ e.preventDefault();if(qualityBusy||!qualityData||!state.project)return;
+ const project=state.project,epoch=state.workspaceEpoch,request=qualityRequest,target=qualityData.queue.find(x=>x.id===$('quality-rework-entry').value);
+ if(!target)return;
+ const a=Number($('quality-rework-approved').value),r=Number($('quality-rework-rejected').value);
+ if(a+r<=0||a+r>Number(target.remaining)+0.0001){$('quality-feedback').textContent='A soma deve ser positiva e não exceder o saldo.';return}
+ qualityResultId=qualityResultId||crypto.randomUUID();qualityBusy=true;$('quality-rework-save').disabled=true;
+ try{
+  await api('/api/production/'+project.id+'/entries/'+target.id+'/rework'+qs(),{method:'POST',body:JSON.stringify({approved:a,rejected:r,note:$('quality-rework-note').value.trim(),request_id:qualityResultId})});
+  if(epoch!==state.workspaceEpoch||request!==qualityRequest)return;
+  qualityResultId=null;await loadProduction();message('Resultado de retrabalho registrado.');
+ }catch(error){if(epoch===state.workspaceEpoch&&request===qualityRequest)$('quality-feedback').textContent=error.message}
+ finally{if(epoch===state.workspaceEpoch&&state.project?.id===project.id){qualityBusy=false;$('quality-rework-save').disabled=false}}
+};
 
 const prodFmt=n=>Number(n||0).toLocaleString('pt-BR',{maximumFractionDigits:3});
 function productionLine(entry,actions=[]){
@@ -2917,7 +2994,9 @@ function productionLine(entry,actions=[]){
  })[entry.status]||entry.status;
  if(entry.shift_name)status.textContent+=' · '+entry.shift_name;
  if(entry.decision_note)status.textContent+=' · '+entry.decision_note;
- desc.append(title,status);line.append(desc);
+ desc.append(title,status);
+ if(entry.quality_approved!==null&&entry.quality_approved!==undefined)desc.append(qEl('small','muted','Aprovada '+prodFmt(entry.quality_approved)+' · Rejeitada '+prodFmt(entry.quality_rejected)+' · Retrabalho '+prodFmt(entry.quality_rework)+' · Recuperada '+prodFmt(entry.rework_approved)));
+ line.append(desc);
  for(const [text,fn] of actions){
   const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=text;b.onclick=fn;line.append(b);
  }
@@ -3010,14 +3089,18 @@ function renderProductionDashboardCard(list,card){
   track.setAttribute('aria-valuemin','0');track.setAttribute('aria-valuemax','100');track.setAttribute('aria-valuenow',String(Math.round(percent)));
   const fill=document.createElement('span');fill.style.width=percent+'%';track.append(fill);
   const header=document.createElement('div');header.className='production-dashboard-card-heading';header.append(button,status);
-  row.append(header,dueLabel,summary,progressHeading,track);list.append(row);
+  row.append(header,dueLabel,summary,progressHeading,track);
+  if(card.quality){const q=card.quality,box=qEl('div','quality-overview');box.append(qEl('small','muted',(q.quality_enabled?'Rendimento final (30d): '+qPct(q.metrics.final_yield_pct)+' · ':'')+q.metrics.waiting_rework+' retrabalho(s) · '+q.alerts.length+' alerta(s)'));const action=qEl('button','secondary',q.alerts.length?'Ver alertas':'Ver qualidade');action.type='button';action.onclick=async()=>{try{const current=state.projects.find(p=>p.id===card.id);if(current){await openProject(current);setProductionTab('indicators')}}catch(e){message(e.message,true)}};box.append(action);row.append(box)}
+  list.append(row);
 }
 $('production-dashboard-refresh').onclick=async()=>{try{await loadProductionDashboard()}catch(e){message(e.message,true)}};
 async function loadProductionReport(){
  const panel=$('production-report-panel');
  panel.hidden=!productionData?.manager;
  if(panel.hidden)return;
- const data=await api('/api/production/'+productionData.card.id+'/report'+qs());
+ const id=productionData.card.id,epoch=state.workspaceEpoch;
+ const data=await api('/api/production/'+id+'/report'+qs());
+ if(epoch!==state.workspaceEpoch||state.project?.id!==id)return;
  const host=$('production-report-list');host.replaceChildren();
  for(const r of data.rows){
   const row=document.createElement('div');row.className='production-history-row';
@@ -3036,7 +3119,9 @@ $('production-report-refresh').onclick=async()=>{try{await loadProductionReport(
 
 async function loadProduction(){
  if(!state.project||state.project.card_type!=='production')return;
- const data=await api('/api/production/'+state.project.id+qs());
+ const id=state.project.id,epoch=state.workspaceEpoch;
+ const data=await api('/api/production/'+id+qs());
+ if(epoch!==state.workspaceEpoch||state.project?.id!==id)return;
  productionData=data;const cfg=data.card;
  $('production-title').textContent=cfg.name;
  $('production-description').textContent=cfg.description||'Descrição ainda não informada. O gestor pode preencher em Personalizar.';
@@ -3121,11 +3206,11 @@ async function loadProduction(){
   const left=Number(e.quality_rework||0)-Number(e.rework_approved||0)-Number(e.rework_rejected||0);
   if(data.manager&&cfg.quality_enabled&&e.status==='approved'&&left>0){
    actions.push(['Retrabalho',async()=>{
-    const a=Number(prompt('Quantidade aprovada após retrabalho (máximo '+prodFmt(left)+')','0'));
-    if(!Number.isFinite(a))return;
-    const r=Number(prompt('Quantidade rejeitada após retrabalho','0'));
-    if(!Number.isFinite(r)||a+r<=0)return;
-    try{await productionCommand('entries/'+e.id+'/rework',{approved:a,rejected:r});message('Retrabalho registrado.')}
+    const rawA=prompt('Quantidade aprovada após retrabalho (máximo '+prodFmt(left)+')','0');if(rawA===null)return;
+    const rawR=prompt('Quantidade rejeitada após retrabalho','0');if(rawR===null)return;
+    const a=Number(rawA),r=Number(rawR);if(!Number.isFinite(a)||!Number.isFinite(r)||a+r<=0)return;
+    const note=prompt('Observação ou causa (opcional)','');if(note===null)return;
+    try{await productionCommand('entries/'+e.id+'/rework',{approved:a,rejected:r,note,request_id:crypto.randomUUID()});message('Retrabalho registrado.')}
     catch(err){message(err.message,true)}
    }]);
   }
@@ -3204,10 +3289,12 @@ async function loadProduction(){
   const d=log.details||{};
   details.textContent=log.action==='corrected'
    ?'Motivo: '+(d.reason||'—')+' · Antes: '+prodFmt(d.before?.quantity)+' · Depois: '+prodFmt(d.after?.quantity)
+   :log.action==='rework'?'Aprovada: '+prodFmt(d.approved)+' · Rejeitada: '+prodFmt(d.rejected)+(d.note?' · '+d.note:'')
    :'Realizada por: '+(log.actor_subject===state.subject?'Você':memberName(log.actor_subject));
   info.append(title,details);line.append(info);auditHost.append(line);
  }
  try{await loadProductionReport()}catch(e){$('production-report-list').textContent='Relatório indisponível.';}
+ if(epoch!==state.workspaceEpoch||state.project?.id!==id)return;
  $('production-individual-wrap').hidden=cfg.goal_mode!=='individual';
  const team=$('production-team');team.replaceChildren();
  if(data.manager)for(const a of data.assignments){

@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0c2646"><script src="./theme.js?v=0.1.74"></script><meta name="description" content="AnnA Nexus — gestão colaborativa de projetos e equipes em testes operacionais">
-<title>AnnA Nexus | AnnA One</title><link rel="stylesheet" href="./styles.css?v=0.1.90"><link rel="manifest" href="./manifest.webmanifest"></head>
+<title>AnnA Nexus | AnnA One</title><link rel="stylesheet" href="./styles.css?v=0.1.91"><link rel="manifest" href="./manifest.webmanifest"></head>
 <body>
-<header class="top"><button id="mobile-menu-toggle" class="icon mobile-menu-toggle" type="button" aria-label="Abrir menu de navegação" aria-controls="nexus-sidebar" aria-expanded="false">☰</button><div class="brand"><img class="logo" src="./anna-symbol.svg" alt="Símbolo AnnA One"><div><strong>AnnA <em>One</em></strong><small>TECNOLOGIA E EDUCAÇÃO JUNTAS</small></div></div><div class="top-actions"><span class="version-tag" title="AnnA Nexus — versão em testes operacionais">v0.1.90</span><button id="notify-header" class="icon notify-header" type="button" aria-label="Abrir notificações">Avisos<span id="notify-header-count" hidden>0</span></button><button id="theme" class="icon" aria-label="Alternar tema">◐</button><span id="account">Verificando sessão…</span><a id="portal" href="https://annaone.com.br/app/login-neon.html">Portal</a><button id="logout" class="nexus-logout" type="button">Sair</button></div></header>
+<header class="top"><button id="mobile-menu-toggle" class="icon mobile-menu-toggle" type="button" aria-label="Abrir menu de navegação" aria-controls="nexus-sidebar" aria-expanded="false">☰</button><div class="brand"><img class="logo" src="./anna-symbol.svg" alt="Símbolo AnnA One"><div><strong>AnnA <em>One</em></strong><small>TECNOLOGIA E EDUCAÇÃO JUNTAS</small></div></div><div class="top-actions"><span class="version-tag" title="AnnA Nexus — versão em testes operacionais">v0.1.91</span><button id="notify-header" class="icon notify-header" type="button" aria-label="Abrir notificações">Avisos<span id="notify-header-count" hidden>0</span></button><button id="theme" class="icon" aria-label="Alternar tema">◐</button><span id="account">Verificando sessão…</span><a id="portal" href="https://annaone.com.br/app/login-neon.html">Portal</a><button id="logout" class="nexus-logout" type="button">Sair</button></div></header>
 <div id="status" role="status" aria-live="polite"></div>
 <section id="signin" class="signin" hidden>
  <div class="signin-card">
@@ -162,6 +162,22 @@ Noite,22:00,06:00</textarea>
   <button type="button" id="production-tab-history" class="secondary" role="tab" aria-selected="false">Histórico</button>
  </div>
  <div id="production-card-indicators" class="production-card-indicators" hidden></div>
+<section id="production-quality-panel" class="production-quality-panel" hidden aria-labelledby="quality-title">
+ <div class="section-head"><div><h3 id="quality-title">Qualidade e retrabalho</h3><p class="muted">Indicadores por data operacional, calculados apenas neste card.</p></div><div class="quality-actions"><label>Período<select id="quality-period"><option value="7">7 dias</option><option value="30" selected>30 dias</option><option value="90">90 dias</option></select></label><button id="quality-refresh" class="secondary" type="button">Atualizar</button></div></div>
+ <p id="quality-feedback" role="status" aria-live="polite"></p>
+ <div id="quality-content" hidden>
+ <div id="quality-kpis" class="quality-kpis"></div>
+ <p class="muted" id="quality-period-label"></p>
+ <div class="quality-alert-section"><h4>Alertas gerenciais ativos</h4><div id="quality-alerts" aria-live="polite"></div></div>
+ <details id="quality-policy-details"><summary>Configurar limites de alerta</summary><form id="quality-policy-form"><p class="muted">Ative os limites necessários. Os alertas são informativos, exibidos no painel, sem alterar a produção ou enviar e-mails automáticos.</p>
+  <label class="quality-check"><input type="checkbox" id="quality-enabled"> Ativar alertas configuráveis</label>
+  <div class="quality-fields"><label>Rejeição final máxima (%)<input id="quality-reject-limit" type="number" min="0" max="100" step=".01" placeholder="Sem limite"></label><label>Retrabalho máximo (%)<input id="quality-rework-limit" type="number" min="0" max="100" step=".01" placeholder="Sem limite"></label><label>Prazo de pendência (dias)<input id="quality-pending-days" type="number" min="1" max="365" step="1" placeholder="Sem limite"></label></div><button id="quality-policy-save" type="submit" class="primary">Salvar limites</button></form></details>
+ <section id="quality-rework-queue"><div class="section-head"><div><h4>Fila de retrabalho</h4><p class="muted">Pendências aprovadas de todas as datas, independentemente do período dos indicadores.</p></div><span id="quality-queue-count" class="muted"></span></div><div id="quality-rework-list"></div>
+ <form id="quality-rework-form" hidden><h4>Registrar resultado do retrabalho</h4><div class="quality-fields"><label>Lançamento<select id="quality-rework-entry" required></select></label><label>Aprovada<input id="quality-rework-approved" type="number" min="0" step=".001" required value="0"></label><label>Rejeitada<input id="quality-rework-rejected" type="number" min="0" step=".001" required value="0"></label></div><p id="quality-rework-balance" class="muted"></p><label>Observação ou causa (opcional)<input id="quality-rework-note" maxlength="500" placeholder="Providência, motivo do resultado"></label><button id="quality-rework-save" type="submit" class="primary">Registrar resultado</button></form>
+ </section>
+ <p class="muted quality-note">As taxas consideram apenas registros classificados e contabilizados. Primeira passagem = aprovação original; rendimento final inclui a recuperação do retrabalho; a rejeição final inclui rejeição original e do retrabalho. A fila e a idade das pendências consideram todo o histórico. Registros rejeitados pelo gestor e aguardando decisão não são somados ao resultado de qualidade. Sem base classificada, a taxa não é calculada.</p>
+ </div>
+</section>
  <div id="production-goals" class="production-goals">
   <div id="production-stats" class="production-stats"></div>
   <div id="production-progress" class="production-progress"><span id="production-progress-fill"></span></div>
@@ -413,7 +429,7 @@ Noite,22:00,06:00</textarea>
  </main>
  <nav class="bottom" aria-label="Navegação móvel"><button data-view="overview"><svg aria-hidden="true" class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Início</span></button><button data-view="projects"><svg aria-hidden="true" class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h7l2 2h9v11H3zM3 7V4h8l2 2h8v3"/></svg><span>Projetos</span></button><button data-view="mytasks"><svg aria-hidden="true" class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="m8 12 3 3 5-6"/></svg><span>Tarefas</span></button><button data-view="calendar"><svg aria-hidden="true" class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg><span>Agenda</span></button><button data-view="reports"><svg aria-hidden="true" class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3v17h17M8 15v-4m5 4V6m5 9v-7"/></svg><span>Relatórios</span></button><button data-view="team"><svg aria-hidden="true" class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m3-15a3 3 0 0 1 0 6m1 3a5 5 0 0 1 2 4v2"/></svg><span>Minha equipe</span></button></nav>
 </div>
-<footer class="nexus-footer"><span>AnnA One · Tecnologia e Educação Juntas</span><span>AnnA Nexus · v0.1.90</span></footer>
+<footer class="nexus-footer"><span>AnnA One · Tecnologia e Educação Juntas</span><span>AnnA Nexus · v0.1.91</span></footer>
 <dialog id="approval-dialog" class="approval-dialog"><div class="approval-content">
  <div class="section-head"><h2 id="approval-title">Validação do projeto</h2><button type="button" class="secondary" id="approval-close">Fechar</button></div>
  <p class="muted" id="approval-description"></p>
@@ -470,4 +486,4 @@ Noite,22:00,06:00</textarea>
  <button id="attachment-upload" type="button" class="secondary">Enviar anexo</button></div>
 </section>
 <div class="modal-actions"><button type="button" class="secondary" id="cancel">Cancelar</button><button class="primary" type="submit" id="save">Salvar</button></div></form></dialog>
-<script type="module" src="./app.js?v=0.1.90"></script></body></html>
+<script type="module" src="./app.js?v=0.1.91"></script></body></html>

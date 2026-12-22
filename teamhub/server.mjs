@@ -7,6 +7,7 @@ import {neon} from '@neondatabase/serverless';
 import {createRemoteJWKSet,decodeJwt} from 'jose';
 import {readBearer,verifyPortalIdentity,masterStatusError} from './portal-auth.mjs';
 import {handleProduction} from './production.mjs';
+import {productionQualitySummaries} from './production-quality.mjs';
 import {handleSchedule} from './schedule.mjs';
 import {handleCapacity} from './capacity.mjs';
 import {handleReuse,readReusableTemplate,processRecurrences,createProjectFromSpecs} from './recurrence.mjs';
@@ -629,7 +630,7 @@ const route=async(req,res)=>{
  if(masterRoute&&origin&&!portalOrigin&&origin!=='https://nexus.annaone.com.br'&&origin!=='https://anna-nexus-dev.onrender.com')
   bad('Origem administrativa não autorizada.',403);
  if(p==='/health/directory'&&req.method==='GET')return reply(res,200,{directory:await directoryHealth()});
- if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.1.90',check:'liveness'});
+ if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.1.91',check:'liveness'});
  if(!p.startsWith('/api/')){
   if(req.method!=='GET')return reply(res,405,{error:'Método não permitido'});
   const file=p==='/'?'/index.html':p;
@@ -940,7 +941,9 @@ const route=async(req,res)=>{
   WHERE p.organization_id=${org} AND p.archived_at IS NULL
    AND (${role==='admin'} OR p.manager_subject=${subject})
   ORDER BY s.due_date,p.created_at DESC LIMIT 200`;
-  return reply(res,200,{cards:rows});
+  const quality=await productionQualitySummaries({sql,org,subject,role,today:todayInFortaleza(),days:30});
+  const byId=new Map(quality.cards.map(x=>[x.id,x]));
+  return reply(res,200,{cards:rows.map(x=>({...x,quality:byId.get(x.id)||null}))});
  }
 
  // Gestão de participações limitada ao card; nunca modifica login ou perfil global.

@@ -8,6 +8,7 @@ function time(x){try{return new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',t
 function render(x){
  $('ticket').hidden=false;$('history').hidden=false;set('code',x.code);set('priority',x.priority==='preferencial'?'Preferencial':'Normal');set('status',labels[x.status]||'Estado indisponível');$('status').dataset.state=x.status;
  for(const id of ['institution','unit','service','destination'])set(id,x[id]||'A definir');
+ window.flowReportRender?.(x,token);
  set('updated','Última atualização: '+time(x.updatedAt));set('expiry','Acesso válido até '+time(x.expiresAt));
  $('limited').hidden=!x.timelineLimited;
  const rows=x.timeline.map(e=>{const li=document.createElement('li'),title=document.createElement('strong'),when=document.createElement('time'),desc=document.createElement('span');title.textContent=eventLabels[e.kind]||'Evento';when.textContent=time(e.at);desc.textContent=[e.institution,e.unit,e.service,e.destination].filter(Boolean).join(' · ');li.append(title,when,desc);return li}).reverse();
@@ -17,7 +18,7 @@ async function load(){
  if(stopped||request||document.hidden)return;
  clearTimeout(timer);$('refresh').disabled=true;request=new AbortController();const controller=request;const timeout=setTimeout(()=>controller.abort(),12000);let delay=15000;
  try{const r=await fetch('/api/digital-ticket',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',referrerPolicy:'no-referrer',body:JSON.stringify({token}),signal:controller.signal});const j=await r.json();
- if(r.status===404){stopped=true;$('ticket').hidden=$('history').hidden=true;$('timeline').replaceChildren();set('notice',j.error||'Senha digital indisponível.');return}
+ if(r.status===404){stopped=true;$('ticket').hidden=$('history').hidden=true;$('protocolSection').hidden=true;$('timeline').replaceChildren();set('notice',j.error||'Senha digital indisponível.');return}
  if(r.status===429){delay=60000;throw Error(j.error)}
  if(!r.ok)throw Error(j.error||'Consulta indisponível.');
  render(j);if(j.status==='concluida'){delay=60000;}

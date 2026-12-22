@@ -1577,3 +1577,119 @@ body:has(#signin:not([hidden])) #logout{display:none!important}
 .team-member-compact>.team-member-work-body{border-top:1px solid var(--line);padding:10px}
 @media(max-width:900px){.team-member-compact-head{align-items:flex-start;flex-wrap:wrap}.team-member-inline-actions{justify-content:flex-start;width:100%}}
 @media(max-width:450px){.team-member-inline-actions select{max-width:none;flex:1 1 100%}.team-member-inline-actions button{flex:1 1 auto}}
+
+/* Nexus v0.1.87 — identidade AnnA One, densidade e navegação responsiva.
+   Scoped to presentation; no changes to module permissions or operations. */
+.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.top{min-height:64px;padding:8px clamp(12px,2vw,24px);gap:12px}
+.brand{gap:9px;min-width:0;flex-shrink:0}
+.brand .logo{width:36px;height:36px}
+.brand strong{font-size:21px}
+.brand small{font-size:8px;letter-spacing:.07em}
+.top-actions{min-width:0;gap:9px}
+.top-actions #account{max-width:clamp(110px,16vw,240px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top-actions button,.top-actions a{flex-shrink:0}
+.side{top:64px;height:calc(100dvh - 64px);padding:16px 10px;gap:4px}
+.side .nav{padding:10px 12px;border-radius:9px}
+.nav-icon{flex-shrink:0}
+#app{min-height:calc(100dvh - 108px)}
+#app .main{padding:20px clamp(14px,2vw,28px)}
+#app .heading{gap:12px;margin-bottom:14px;align-items:center}
+#app .heading h1{font-size:clamp(22px,2.3vw,30px);margin-bottom:4px}
+#app .heading .eyebrow{margin-bottom:4px;font-size:10px}
+#app .heading #subtitle{font-size:13px;line-height:1.45}
+#app .heading>div:first-child{min-width:0;flex:1 1 260px;overflow-wrap:anywhere}
+#app .heading .org-control{min-width:0;flex:0 1 320px;max-width:100%;position:relative}
+.org-control #org-current{padding:7px 10px;min-width:0;max-width:100%;font-size:13px}
+.org-control:has(#org:not([hidden])) #org-current{position:absolute;width:1px;height:1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.org-control:has(#org:not([hidden])) .org-field-label{display:none}
+.org-control #nexus-org-label:not([hidden]){margin:0 0 4px;color:var(--ink);font-size:12px}
+.org-control #org{width:100%;min-width:0;max-width:100%;padding:8px 10px;font-weight:750}
+#app .main .nexus-banner{min-height:0;padding:12px 18px;margin:0 0 12px;border-radius:12px;gap:14px}
+#app .nexus-banner h2{font-size:25px;line-height:1.2}
+#app .nexus-banner-copy .client-name{font-size:12px;margin:2px 0;line-height:1.3;overflow-wrap:anywhere}
+#app .nexus-banner-copy small{font-size:11px;letter-spacing:0;text-transform:none;line-height:1.4}
+#app .nexus-banner-symbol{width:48px;height:48px;flex-shrink:0}
+#overview:not(.dashboard-presentation):not(:fullscreen) .dash-brand-title{display:none}
+.nexus-dashboard-head{gap:8px;margin-bottom:10px}
+.nexus-dashboard-filters{width:100%;display:flex;align-items:end;gap:8px;flex-wrap:wrap}
+.nexus-dashboard-filters .dash-filter-field{display:grid;gap:4px;flex:1 1 145px;min-width:0;max-width:245px}
+.nexus-dashboard-filters .dash-filter-field select{width:100%;min-width:0;max-width:none}
+.dash-filter-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-left:auto}
+.dash-filter-actions button{white-space:normal}
+#overview .stats{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:8px}
+#overview .stats article{min-height:68px;padding:9px 12px;border-radius:11px}
+#overview .stats strong{font-size:25px}
+.dash-extra-stats{gap:8px;margin-bottom:10px}
+.dash-extra-stats article{padding:8px 11px;min-height:58px}
+.dash-extra-stats strong{font-size:19px;margin-top:3px}
+.dash-visual-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:10px}
+#overview .panel,#team .panel,#mytasks .panel{padding:12px 14px;min-width:0}
+#overview .panel h2,#team .panel h2{font-size:16px;line-height:1.3;margin-bottom:4px}
+#overview .section-head,#team .section-head{gap:8px;margin-bottom:8px;align-items:center;flex-wrap:wrap}
+#overview:not(.dashboard-presentation):not(:fullscreen) .dash-donut{width:132px;height:132px;flex-basis:132px}
+#overview:not(.dashboard-presentation):not(:fullscreen) .dash-donut-core{width:94px;height:94px}
+#overview:not(.dashboard-presentation):not(:fullscreen) .dash-activity-chart{height:139px}
+.dashboard-action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:10px;align-items:start}
+.dashboard-action-grid>.panel{margin:0;min-width:0}
+#overview .data-container,#team .data-container{max-width:100%;min-width:0;overflow-x:auto}
+#projects .section-head{margin-bottom:8px;gap:8px}
+#projects-help{font-size:12px;margin:0}
+.project-cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,242px),1fr));gap:10px}
+.project-card{min-height:200px;gap:7px;padding:0 12px 12px;border-radius:12px}
+.project-card-cover{height:40px;margin:0 -12px}
+.project-card p{min-height:0}
+.project-card-add{min-height:200px;border-radius:12px}
+#team-admin-panel .section-head>div{flex:1 1 250px;min-width:0}
+#team-admin-panel .section-head p{margin:3px 0;font-size:12px}
+#directory-status:empty{display:none}
+#team-project-management .team-project-controls{margin:8px 0}
+.nexus-footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 16px;align-items:center;background:var(--nav);color:#d4e8ff;padding:12px clamp(14px,2vw,28px);font-size:11px;line-height:1.4}
+body:has(#signin:not([hidden])) .nexus-footer{flex:none}
+body:has(#signin:not([hidden])) #signin-feedback:not(:empty){display:block!important;overflow-wrap:anywhere}
+body:has(#signin:not([hidden])) #signin-feedback:empty{display:none}
+@media(max-width:1100px){
+ .dashboard-action-grid{grid-template-columns:minmax(0,1fr)}
+ #overview .stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .dash-filter-actions{margin-left:0}
+}
+@media(max-width:850px){
+ #app .main{padding:12px 12px 18px}
+ #app .heading{flex-direction:row;align-items:center;flex-wrap:wrap;gap:8px}
+ #app .heading>div:first-child,#app .heading .org-control{flex:1 1 240px;max-width:100%}
+ #overview .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .dash-extra-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .dash-visual-grid{grid-template-columns:minmax(0,1fr)}
+ .top{flex-wrap:wrap;justify-content:flex-start;gap:6px 9px}
+ .brand{flex:1 1 auto}
+ .top-actions{flex:1 1 100%;display:flex;justify-content:flex-end;gap:7px}
+ .top-actions #account{display:block;flex:1 1 50px;max-width:none;font-size:11px}
+ .top-actions #portal{font-size:12px}
+ .top .icon,.top .nexus-logout{min-height:40px}
+ .top .mobile-menu-toggle{min-width:44px;min-height:44px}
+ #app .side{height:100dvh}
+ body:has(#app:not([hidden])) .nexus-footer{padding-bottom:calc(74px + env(safe-area-inset-bottom))}
+ .bottom:has(button:nth-child(6)) button{min-height:56px;gap:4px}
+ .bottom:has(button:nth-child(6)) button span{white-space:normal;font-size:10px;line-height:1.15;text-align:center}
+ .nexus-dashboard-filters .dash-filter-field{max-width:none;flex:1 1 40%}
+ .dash-filter-actions{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .nexus-dashboard-filters select,.dash-filter-actions button{min-height:44px}
+ .project-card-actions .table-action{min-height:44px!important}
+}
+@media(max-width:420px){
+ .brand strong{font-size:19px}
+ .brand small{font-size:7.5px;letter-spacing:.03em}
+ .brand .logo{width:32px;height:32px}
+ .top-actions{gap:5px}
+ .top-actions #account{min-width:0}
+ .version-tag{font-size:10px}
+ #app .heading>div:first-child{flex-basis:100%}
+ #app .main .nexus-banner{padding:10px 12px}
+ #app .nexus-banner h2{font-size:22px}
+ #app .nexus-banner-symbol{width:42px;height:42px}
+ #overview .stats article{min-height:62px;padding:8px 10px}
+ #overview .stats strong{font-size:23px}
+ .dash-status-chart{gap:10px}
+ .dash-legend{min-width:108px}
+ .team-member-inline-actions button,.team-member-inline-actions select{min-height:44px}
+}

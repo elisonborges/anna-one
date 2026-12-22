@@ -32,6 +32,27 @@ export async function handleClassDiary(request,url,sql,{institution,user,manager
   const raw=url.searchParams.get("year"),assignment=url.searchParams.get("assignment_id");
   if(!validDiaryYear(raw)||assignment&&!uuid(assignment))return reply({error:"Informe ano letivo a partir de 2027 e atribuição válida"},400,cors);
   const year=Number(raw),compact=url.searchParams.get("compact")==="1"&&!!assignment,window=readMonth(url.searchParams.get("month"),year);if(!window)return reply({error:"Mês inválido para o ano letivo"},400,cors);
+  if(compact){
+    // The selected assignment is constrained in SQL; no cached scope. JSON dates
+    // and UTC ISO timestamps are kept compatible with the ordinary route.
+    const result=await sql`WITH selected AS (SELECT a.id,a.grade,a.classroom,a.subject,a.academic_year,a.active,a.teacher_user_id,(a.active AND a.teacher_user_id=${user}::uuid) AS can_import,COALESCE(NULLIF(u.display_name,''),'Docente') AS teacher_name
+      FROM public.agenda_teaching_assignments a JOIN public.app_users u ON u.id=a.teacher_user_id
+      WHERE a.institution_id=${institution}::uuid AND a.academic_year=${year} AND (${manager} OR a.teacher_user_id=${user}::uuid) AND a.id=${assignment}::uuid),
+      entries AS (SELECT e.id AS entry_id,e.agenda_date,e.status AS editorial_status,
+       CASE WHEN e.author_id=${user}::uuid AND a.teacher_user_id=${user}::uuid THEN CASE WHEN e.status='approved' THEN COALESCE(e.review_content,e.content) ELSE e.content END ELSE NULL END AS source_content,
+       d.lesson_count,d.taught_content,CASE WHEN d.confirmed_at IS NULL THEN NULL ELSE to_char(d.confirmed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') END AS confirmed_at,
+       COALESCE((SELECT l.items FROM public.agenda_curriculum_links l WHERE l.entry_id=e.id),'[]'::jsonb) AS curriculum_items,
+       CASE WHEN d.entry_id IS NOT NULL THEN e.updated_at>d.source_updated_at ELSE false END AS source_changed,
+       locked.value AS locked,(a.active AND e.author_id=${user}::uuid AND a.teacher_user_id=${user}::uuid AND e.agenda_date<=${today}::date AND NOT locked.value) AS can_confirm
+       FROM selected a JOIN public.agenda_daily_entries e ON e.assignment_id=a.id
+       LEFT JOIN public.agenda_class_diary d ON d.entry_id=e.id
+       CROSS JOIN LATERAL (SELECT EXISTS(SELECT 1 FROM public.agenda_diary_closures c WHERE c.assignment_id=a.id AND c.status IN ('submitted','closed') AND e.agenda_date BETWEEN c.period_start AND c.period_end) AS value) locked
+       WHERE e.agenda_date>=COALESCE(${window.from}::date,make_date(${year},1,1)) AND e.agenda_date<COALESCE(${window.to}::date,make_date(${year}+1,1,1))
+       AND (${manager} OR (a.teacher_user_id=${user}::uuid AND e.author_id=${user}::uuid)))
+      SELECT (SELECT row_to_json(selected) FROM selected) AS selected,COALESCE((SELECT json_agg(entries ORDER BY agenda_date,entry_id) FROM entries),'[]'::json) AS entries`;
+    const r=result[0];if(!r?.selected)return reply({error:"Atribuição não autorizada neste ano letivo"},403,cors);
+    return reply({institution:{id:institution,name},year,assignments:[r.selected],selected:r.selected,entries:r.entries,compact:true},200,cors);
+  }
   const assignments=await sql`SELECT a.id,a.grade,a.classroom,a.subject,a.academic_year,a.active,a.teacher_user_id,(a.active AND a.teacher_user_id=${user}::uuid) AS can_import,COALESCE(NULLIF(u.display_name,''),'Docente') AS teacher_name
     FROM public.agenda_teaching_assignments a JOIN public.app_users u ON u.id=a.teacher_user_id
     WHERE a.institution_id=${institution}::uuid AND a.academic_year=${year} AND (${manager} OR a.teacher_user_id=${user}::uuid) AND (NOT ${compact}::boolean OR a.id=${assignment||null}::uuid)

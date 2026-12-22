@@ -5,6 +5,7 @@ const sections={
  atribuicoes:["Atribuições docentes","Turmas e disciplinas"],
  estudantes:["Acesso dos estudantes","Matrículas e contas"],
  "minhas-atividades":["Minhas atividades","Entregas"],
+ "minhas-entregas":["Minhas entregas","Notas e devolutivas"],
  turmas:["Turmas e alunos","Turmas","Matrículas","Alunos"],
  aulas:["Aulas","Planejamento","Materiais"],
  atividades:["Atividades","Criar atividade","Entregas"],
@@ -21,6 +22,7 @@ let activeInstitution=null;
 let authorizedInstitutions=[];
 const institutionSelect=document.querySelector("#classroom-institution");
 let activeRole=null;
+let selectedReview=null;
 let accessToken=null;
 let pendingEduplayQuiz=null;
 const eduplayOrigins=new Set(["https://eduplay.annaone.com.br","https://elisonborges.github.io"]);
@@ -43,6 +45,7 @@ function blocked(text){
  gate.hidden=false;app.hidden=true;message.textContent=text;link.hidden=false;
 }
 function show(institution){
+ if(activeInstitution?.id!==institution.id)selectedReview=null;
  activeInstitution=institution;
  institutionSelect.replaceChildren(...authorizedInstitutions.map(item=>{
   const option=element("option",item.name);option.value=item.id;return option;
@@ -52,7 +55,7 @@ function show(institution){
  document.querySelector(".top small").textContent=(activeRole==='teacher'?'Professor · ':activeRole==='student'?'Estudante · ':'Instituição: ')+institution.name;
  document.querySelectorAll('[data-view]').forEach(button=>{
   const view=button.dataset.view;
-  button.hidden=activeRole==='student'?!['minhas-atividades','configuracoes'].includes(view):view==='minhas-atividades'||(activeRole==='teacher'&&['turmas','estudantes','correcoes'].includes(view));
+  button.hidden=activeRole==='student'?!['minhas-atividades','minhas-entregas','configuracoes'].includes(view):['minhas-atividades','minhas-entregas'].includes(view)||(activeRole==='teacher'&&['turmas','estudantes'].includes(view));
  });
  document.querySelector(".notice").hidden=activeRole==='student';
  document.querySelector(".hero .eyebrow").textContent=activeRole==='student'?"Ambiente do estudante":"Gestão escolar";
@@ -239,9 +242,9 @@ function renderHome(target){
   ["Acesso dos estudantes","Vincule contas do Portal às matrículas.","estudantes"],
   ["Aulas","Planeje aulas vinculadas às turmas.","aulas"],
   ["Atividades","Crie atividades para suas aulas.","atividades"],
-  ["Correções","Avaliações e devolutivas em implantação.","correcoes"]
+  ["Correções","Rubricas, avaliação e devolutivas com liberação institucional.","correcoes"]
  ]){
-  if(activeRole==='teacher'&&['turmas','estudantes','correcoes'].includes(item[2]))continue;
+  if(activeRole==='teacher'&&['turmas','estudantes'].includes(item[2]))continue;
   const card=makeCard(item[0]);
   card.append(element("p",item[1]));
   const action=element("button","Abrir área","classroom-link-button");
@@ -256,7 +259,7 @@ async function renderWorkspace(key,target,version){
  const message=addStatus(status,"Consultando registros autorizados...");
  target.append(status);
  try{
-  const needs=key==="turmas"?["classes","students","enrollments"]:key==="atribuicoes"?(activeRole==="teacher"?["teaching-assignments"]:["classes","teacher-directory","teaching-assignments","teaching-assignments/history"]):key==="estudantes"?["students","enrollments","student-directory","student-accounts","student-accounts/history"]:key==="minhas-atividades"?["student/activities"]:key==="aulas"?["classes","lessons","teaching-assignments"]:key==="atividades"?["lessons","assignments"]:["submissions"];
+  const needs=key==="turmas"?["classes","students","enrollments"]:key==="atribuicoes"?(activeRole==="teacher"?["teaching-assignments"]:["classes","teacher-directory","teaching-assignments","teaching-assignments/history"]):key==="estudantes"?["students","enrollments","student-directory","student-accounts","student-accounts/history"]:key==="minhas-atividades"?["student/activities"]:key==="minhas-entregas"?["student/receipts"]:key==="aulas"?["classes","lessons","teaching-assignments"]:key==="atividades"?["lessons","assignments"]:["rubrics","evaluations"];
   const result=await Promise.all(needs.map(name=>apiRequest("/v1/"+name)));
   if(version!==renderVersion)return;
   status.remove();
@@ -265,6 +268,7 @@ async function renderWorkspace(key,target,version){
   if(key==="atribuicoes")renderTeacherAssignments(target,byName);
   if(key==="estudantes")renderStudentAccounts(target,byName);
   if(key==="minhas-atividades")renderStudentActivities(target,byName["student/activities"]);
+  if(key==="minhas-entregas")renderStudentReceipts(target,byName["student/receipts"]);
   if(key==="aulas")renderAulas(target,byName);
   if(key==="atividades")renderAtividades(target,byName);
   if(key==="correcoes")renderCorrecoes(target,byName);
@@ -544,29 +548,121 @@ function renderAtividades(target,{lessons,assignments}){
  }:null);
  target.append(list);
 }
-function renderCorrecoes(target,{submissions}){
- const notice=makeCard("Entregas e avaliações");
- addStatus(notice,"Consulta de entregas por instituição. As entregas dos estudantes são registradas; edição de notas e devolutivas será implementada na próxima etapa.");
- target.append(notice);
- const pane=makeCard("Entregas recebidas");
- renderList(pane,submissions,x=>[
-  x.student_name+" · "+x.assignment_title,
-  (x.grade===null||x.grade===undefined?"Aguardando avaliação":"Nota: "+x.grade)+(x.feedback?" · Devolutiva: "+x.feedback:"")
- ],"Nenhuma entrega registrada.");
- target.append(pane);
+function renderStudentReceipts(target,items){
+ const pane=makeCard("Histórico das minhas entregas");
+ addStatus(pane,"Aqui aparecem seus recibos e somente as notas e devolutivas já liberadas. Se uma atividade foi retirada, o recibo permanece.");
+ if(!items?.length)addStatus(pane,"Nenhuma entrega registrada.");
+ const list=element("ul",null,"classroom-record-list");
+ for(const item of items||[]){
+  const row=element("li");row.append(element("strong",item.title),element("span","Entregue em "+new Date(item.submitted_at).toLocaleString("pt-BR",{timeZone:"America/Fortaleza"})));
+  row.append(element("span",item.grade===null||item.grade===undefined?"Aguardando avaliação liberada":"Nota: "+Number(item.grade).toLocaleString("pt-BR",{maximumFractionDigits:2})+" / 100"));
+  if(item.feedback)row.append(element("p",item.feedback));list.append(row);
+ }
+ pane.append(list);target.append(pane);
+}
+const reviewLabels={unreviewed:"Aguardando correção",draft:"Rascunho",pending_release:"Aguardando liberação",released:"Liberada"};
+function renderCorrecoes(target,{rubrics,evaluations}){
+ const intro=makeCard("Avaliação e devolutiva");
+ addStatus(intro,"Defina critérios com total de 100 pontos. Corrija somente entregas autorizadas. O estudante recebe a nota e devolutiva apenas após liberação institucional. Uma revisão reaberta mantém a nota oficial anterior até nova aprovação.");
+ target.append(intro);
+ const rubricPane=makeCard("Critérios por atividade");
+ if(!rubrics.length)addStatus(rubricPane,"Nenhuma atividade disponível para configurar critérios.");
+ else{
+  const options=makeSelect("Atividade","assignment_id",rubrics.map(x=>({id:x.assignment_id,label:x.title+" · "+x.lesson_title})),"Selecione atividade");
+  const text=makeField("Critério | pontos (uma linha por critério)","criteria_text","textarea",1500);
+  makeForm(rubricPane,[options,text],"Salvar critérios","/v1/rubrics",data=>{
+   const criteria=data.criteria_text.trim().split(/\r?\n/).filter(Boolean).map(line=>{
+    const parts=line.split("|");if(parts.length!==2||!parts[0].trim()||!/^[0-9]+$/.test(parts[1].trim()))throw Error("Use uma linha por critério no formato Nome | pontos.");
+    return {label:parts[0].trim(),max_points:Number(parts[1].trim())};
+   });
+   if(criteria.length<1||criteria.length>10||criteria.reduce((n,c)=>n+c.max_points,0)!==100)throw Error("Use de 1 a 10 critérios, somando exatamente 100 pontos.");
+   return {assignment_id:data.assignment_id,criteria};
+  },"correcoes");
+  const select=options.querySelector("select"),area=text.querySelector("textarea"),button=rubricPane.querySelector('button[type="submit"]');
+  const hint=addStatus(rubricPane,"Selecione uma atividade. Exemplo: Conteúdo | 60, Organização | 40 (em linhas separadas).");
+  const fill=()=>{
+   const r=rubrics.find(x=>x.assignment_id===select.value);area.value=r?r.criteria.map(c=>c.label+" | "+c.max_points).join("\n"):"";
+   button.disabled=!r||r.locked;area.disabled=!r||r.locked;hint.textContent=r?.locked?"Critérios bloqueados: já existe uma correção iniciada.":"Some 100 pontos. A rubrica padrão é Desempenho na atividade | 100.";
+  };select.addEventListener("change",fill);fill();
+ }target.append(rubricPane);
+ const queue=makeCard("Entregas para avaliação");addStatus(queue,evaluations.length+" entrega(s) carregada(s).");
+ if(!evaluations.length){addStatus(queue,"Nenhuma entrega recebida.");target.append(queue);return;}
+ const selector=makeSelect("Entrega","submission_id",evaluations.map(x=>({id:x.submission_id,label:x.student_name+" · "+x.assignment_title+" · "+(reviewLabels[x.state]||x.state)})),"Selecione uma entrega");
+ queue.append(selector);target.append(queue);
+ const detail=makeCard("Corrigir entrega");target.append(detail);
+ const select=selector.querySelector("select");
+ if(evaluations.some(x=>x.submission_id===selectedReview))select.value=selectedReview;
+ const draw=()=>{
+  selectedReview=select.value;
+  detail.replaceChildren(element("h2","Corrigir entrega"));
+  const entry=evaluations.find(x=>x.submission_id===selectedReview);
+  if(!entry){addStatus(detail,"Selecione uma entrega para consultar a resposta e avaliar.");return;}
+  detail.append(element("p",entry.student_name+" · "+entry.class_name+(entry.subject?" · "+entry.subject:"")+" · "+entry.assignment_title));
+  addStatus(detail,(reviewLabels[entry.state]||entry.state)+" · Entregue em "+new Date(entry.submitted_at).toLocaleString("pt-BR",{timeZone:"America/Fortaleza"}));
+  if(entry.official_grade!==null&&entry.official_grade!==undefined){addStatus(detail,"Nota oficial vigente: "+entry.official_grade+" / 100");if(entry.official_feedback)detail.append(element("p","Devolutiva oficial: "+entry.official_feedback));}
+  if(Array.isArray(entry.quiz_review)){
+   const quiz=element("ul",null,"classroom-record-list");
+   entry.quiz_review.forEach(q=>{const row=element("li");row.append(element("strong",q.prompt),element("span","Resposta: "+q.selected),element("span","Gabarito: "+q.expected+" · "+(q.correct?"Correta":"Incorreta")));quiz.append(row);});
+   detail.append(quiz);addStatus(detail,"Sugestão de nota pelo quiz: "+entry.suggested_grade+" / 100. A nota depende da correção humana.");
+  }else detail.append(element("p",entry.answer||"Sem resposta textual registrada.","classroom-answer"));
+  let dirty=false;
+  const editable=['unreviewed','draft'].includes(entry.state);
+  if(editable){
+   const fields=entry.criteria.map((criterion,i)=>{
+    const field=makeField(criterion.label+" (máx. "+criterion.max_points+")","score"+i,"number");
+    const input=field.querySelector("input");input.min="0";input.max=String(criterion.max_points);input.step="0.01";input.value=entry.scores?.[i]??"";return field;
+   });
+   const feedback=makeField("Devolutiva","feedback","textarea",4000);feedback.querySelector("textarea").value=entry.draft_feedback||"";fields.push(feedback);
+   makeForm(detail,fields,"Salvar correção","/v1/evaluations/save",data=>({submission_id:entry.submission_id,expected_version:entry.version,scores:entry.criteria.map((_,i)=>Number(data["score"+i])),feedback:data.feedback}),"correcoes");
+   const form=detail.querySelector("form");form.addEventListener("input",()=>dirty=true);
+  }else{
+   if(entry.draft_grade!==null&&entry.draft_grade!==undefined)addStatus(detail,"Correção registrada: "+entry.draft_grade+" / 100");
+   if(entry.draft_feedback)detail.append(element("p",entry.draft_feedback));
+  }
+  const actions=[];
+  if(entry.state==="draft")actions.push({id:"submit",label:"Encaminhar para liberação"});
+  if(activeRole==="institution_admin"&&entry.state==="pending_release")actions.push({id:"release",label:"Liberar nota e devolutiva"},{id:"return",label:"Devolver para correção"});
+  if(activeRole==="institution_admin"&&entry.state==="released")actions.push({id:"reopen",label:"Reabrir correção"});
+  if(actions.length){
+   const action=makeSelect("Ação","action",actions,"Selecione ação");
+   const reason=makeField("Motivo (obrigatório ao devolver/reabrir)","reason","textarea",1000);reason.querySelector("textarea").required=false;
+   makeForm(detail,[action,reason,confirmationField("Confirmo a ação selecionada.")],"Executar ação","/v1/evaluations/action",data=>{
+    if(dirty)throw Error("Salve as alterações da correção antes de encaminhar.");
+    if(["return","reopen"].includes(data.action)&&!data.reason.trim())throw Error("Informe o motivo.");
+    return {submission_id:entry.submission_id,expected_version:entry.version,action:data.action,reason:data.reason,confirmed:data.confirmed==="on"};
+   },"correcoes");
+   const choice=action.querySelector("select");
+   const toggle=()=>{reason.hidden=!["return","reopen"].includes(choice.value);reason.querySelector("textarea").required=!reason.hidden;};
+   choice.addEventListener("change",toggle);toggle();
+  }
+  const history=element("button","Consultar histórico","classroom-refresh");history.type="button";const result=element("div");detail.append(history,result);
+  history.addEventListener("click",async()=>{
+   history.disabled=true;result.replaceChildren(element("p","Consultando histórico..."));
+   const inst=activeInstitution?.id;
+   try{const data=await apiRequest("/v1/evaluations/history?submission_id="+encodeURIComponent(entry.submission_id));
+    if(activeInstitution?.id!==inst||selectedReview!==entry.submission_id)return;
+    result.replaceChildren();
+    const labels={saved:"Correção salva",submitted:"Encaminhada",released:"Liberada",returned:"Devolvida",reopened:"Reaberta"};
+    if(!data.items?.length){result.append(element("p","Nenhuma alteração registrada."));return;}
+    const list=element("ul",null,"classroom-record-list");
+    for(const event of data.items){const row=element("li");row.append(element("strong",(labels[event.action]||event.action)+" · v"+event.version),element("span",new Date(event.occurred_at).toLocaleString("pt-BR",{timeZone:"America/Fortaleza"})+" · Nota: "+event.grade));if(event.reason)row.append(element("p","Motivo: "+event.reason));if(event.feedback)row.append(element("p",event.feedback));list.append(row);}
+    result.append(list);
+   }catch(e){result.replaceChildren(element("p",e.message));}finally{history.disabled=false;}
+  });
+ };select.addEventListener("change",draw);draw();
 }
 function display(key){
  let view=sections[key]?key:"inicio";
- if(activeRole==='student'&&!['minhas-atividades','configuracoes'].includes(view))view='minhas-atividades';
- if(activeRole!=='student'&&view==='minhas-atividades')view='inicio';
- if(activeRole==='teacher'&&['turmas','estudantes','correcoes'].includes(view))view='aulas';
+ if(activeRole==='student'&&!['minhas-atividades','minhas-entregas','configuracoes'].includes(view))view='minhas-atividades';
+ if(activeRole!=='student'&&['minhas-atividades','minhas-entregas'].includes(view))view='inicio';
+ if(activeRole==='teacher'&&['turmas','estudantes'].includes(view))view='aulas';
  const d=sections[view];
  const version=++renderVersion;
  document.querySelector("#page-title").textContent=d[0];
  document.querySelector("#page-description").textContent="Ambiente de ensino da AnnA One";
- document.querySelector("#section-title").textContent=view==="inicio"?"Áreas do módulo":view==="turmas"?"Gestão de turmas, alunos e matrículas":view==="atribuicoes"?"Turmas, disciplinas e histórico":view==="estudantes"?"Contas, matrículas e histórico":view==="minhas-atividades"?"Atividades publicadas para suas turmas":view==="aulas"?"Planejamento de aulas":view==="atividades"?"Atividades pedagógicas":"Áreas do módulo";
+ document.querySelector("#section-title").textContent=view==="inicio"?"Áreas do módulo":view==="turmas"?"Gestão de turmas, alunos e matrículas":view==="atribuicoes"?"Turmas, disciplinas e histórico":view==="estudantes"?"Contas, matrículas e histórico":view==="minhas-atividades"?"Atividades publicadas para suas turmas":view==="minhas-entregas"?"Recibos e devolutivas oficiais":view==="aulas"?"Planejamento de aulas":view==="atividades"?"Atividades pedagógicas":"Áreas do módulo";
  const target=document.querySelector("#module-cards");target.replaceChildren();
- if(["inicio","turmas","atribuicoes","estudantes","minhas-atividades","aulas","atividades","correcoes"].includes(view)){
+ if(["inicio","turmas","atribuicoes","estudantes","minhas-atividades","minhas-entregas","aulas","atividades","correcoes"].includes(view)){
   const toolbar=element("div",null,"classroom-view-actions");
   const refresh=element("button","Atualizar dados","classroom-refresh");
   refresh.type="button";
@@ -575,7 +671,7 @@ function display(key){
   target.append(toolbar);
  }
  if(view==="inicio")renderHome(target);
- else if(["turmas","atribuicoes","estudantes","minhas-atividades","aulas","atividades","correcoes"].includes(view))renderWorkspace(view,target,version);
+ else if(["turmas","atribuicoes","estudantes","minhas-atividades","minhas-entregas","aulas","atividades","correcoes"].includes(view))renderWorkspace(view,target,version);
  else{
   const pane=makeCard("Instituição e perfil");
   addStatus(pane,"Instituição: "+(activeInstitution?.name||"não identificada")+". Acesso controlado pelo Master AnnA One.");

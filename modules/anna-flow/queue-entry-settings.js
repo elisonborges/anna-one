@@ -1,0 +1,22 @@
+(()=>{'use strict';
+const $=id=>document.getElementById(id);let data=null,epoch=0,busy=false;
+const note=t=>$('status').textContent=t,path=()=>'?unit='+encodeURIComponent($('unit').value);
+for(const [i,name] of ['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'].entries()){const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.value=i+1;l.append(c,document.createTextNode(' '+name));$('days').append(l)}
+function clear(){$('qrPanel').hidden=true;$('qrLink').removeAttribute('href');$('qr').width=$('qr').height=1}
+async function api(path='',payload){const headers={'Content-Type':'application/json'};try{const t=JSON.parse(sessionStorage.getItem('flowProductionSession')||'null')?.token;if(t)headers.Authorization='Bearer '+t}catch{}const r=await fetch('/api/queue-entry-settings'+path,{method:payload?'POST':'GET',headers,cache:'no-store',body:payload?JSON.stringify(payload):undefined});const j=await r.json();if(!r.ok)throw Error(j.error||'Consulta indisponível');return j}
+function controls(){const digital=data?.digitalEnabled===true;$('enabled').disabled=!digital&&!data?.policy?.enabled;$('generate').disabled=!digital||!data?.policy?.enabled;$('revoke').disabled=!data?.activeCode;$('save').disabled=!data}
+function draw(){
+ const p=data.policy;$('enabled').checked=p.enabled;$('mode').value=p.mode;
+ $('services').replaceChildren(...data.services.map(s=>new Option(s.name,String(s.id),false,p.service_ids.map(String).includes(String(s.id)))));
+ for(const c of $('days').querySelectorAll('input'))c.checked=p.weekdays.map(Number).includes(Number(c.value));
+ for(const [id,key] of [['opens','opens_at'],['closes','closes_at'],['daily','daily_limit'],['device','device_limit'],['waiting','waiting_limit'],['onsiteMinutes','onsite_minutes'],['remoteDays','remote_days']])$(id).value=['opens','closes'].includes(id)?p[key].slice(0,5):p[key];
+ $('digitalStatus').textContent=data.digitalEnabled?'Senha digital individual habilitada.':'Habilite primeiro a senha digital individual.';
+ $('codeStatus').textContent=data.activeCode?'QR '+(data.activeCode.mode==='onsite'?'presencial':'remoto')+' ativo até '+new Date(data.activeCode.expires_at).toLocaleString('pt-BR')+'. Gere novo QR para exibi-lo novamente.':'Nenhum QR válido nesta unidade.';
+ controls()
+}
+async function load(){const n=++epoch;data=null;controls();if(!$('unit').value)return;try{const j=await api(path());if(n!==epoch)return;data=j;draw();note('Configuração atualizada.')}catch(e){if(n===epoch)note(e.message)}}
+function form(){return {action:'policy',enabled:$('enabled').checked,mode:$('mode').value,service_ids:[...$('services').selectedOptions].map(x=>Number(x.value)),weekdays:[...$('days').querySelectorAll('input:checked')].map(x=>Number(x.value)),opens_at:$('opens').value,closes_at:$('closes').value,daily_limit:Number($('daily').value),device_limit:Number($('device').value),waiting_limit:Number($('waiting').value),onsite_minutes:Number($('onsiteMinutes').value),remote_days:Number($('remoteDays').value)}}
+async function action(payload){if(busy||!data)return;if(payload.action==='generate'&&data.activeCode&&!confirm('Gerar novo QR invalida o anterior. Continuar?'))return;if(payload.action==='revoke'&&!confirm('Revogar o QR atual sem alterar as senhas já emitidas?'))return;busy=true;const unit=$('unit').value,n=epoch;clear();try{const j=await api(path(),payload);if(n!==epoch||unit!==$('unit').value)return;await load();if(unit!==$('unit').value)return;if(payload.action==='generate'){const url=flowDigitalQR.entryUrl(j.token,location.origin);$('qrLink').href=url;flowDigitalQR.draw($('qr'),url);$('qrUnit').textContent=$('unit').selectedOptions[0]?.textContent||'Unidade';$('qrMode').textContent=j.mode==='onsite'?'Presencial — QR temporário':'Emissão remota';$('qrExpiry').textContent='Válido até '+new Date(j.expiresAt).toLocaleString('pt-BR');$('qrPanel').hidden=false;note('Novo QR gerado. Imprima ou exiba na unidade.')}else note(payload.action==='revoke'?'QR revogado.':'Política salva.')}catch(e){note(e.message)}finally{busy=false}}
+$('save').onclick=()=>action(form());$('generate').onclick=()=>action({action:'generate'});$('revoke').onclick=()=>action({action:'revoke'});$('print').onclick=()=>window.print();$('hide').onclick=clear;$('unit').onchange=()=>{clear();load()};
+(async()=>{try{const j=await api();$('unit').replaceChildren(...j.units.map(u=>new Option(u.name,u.id)));await load()}catch(e){note(e.message)}})();
+})();

@@ -1,12 +1,14 @@
 (function(root){
  'use strict';
  const valid=/^[A-Za-z0-9_-]{43}$/;
- function url(token,origin){
+ function link(token,origin,page){
   if(!valid.test(token))throw Error('Token inválido');
   const base=new URL(origin);
   if(!['https:','http:'].includes(base.protocol)||base.username||base.password||base.origin!==origin)throw Error('Endereço inválido');
-  return new URL('/digital-ticket.html#'+token,base).href;
+  return new URL('/'+page+'#'+token,base).href;
  }
+ const url=(token,origin)=>link(token,origin,'digital-ticket.html');
+ const entryUrl=(token,origin)=>link(token,origin,'queue-entry.html');
  function matrix(value,generator){
   const q=generator(0,'M');q.addData(value,'Byte');q.make();return q;
  }
@@ -16,6 +18,6 @@
   ctx.fillStyle='#fff';ctx.fillRect(0,0,side,side);ctx.fillStyle='#000';
   for(let r=0;r<count;r++)for(let c=0;c<count;c++)if(qr.isDark(r,c))ctx.fillRect((c+quiet)*scale,(r+quiet)*scale,scale,scale);
  }
- const api={url,matrix,draw};
+ const api={url,entryUrl,matrix,draw};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.flowDigitalQR=api;
 })(typeof window==='undefined'?globalThis:window);

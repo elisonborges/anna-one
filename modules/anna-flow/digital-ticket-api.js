@@ -15,10 +15,11 @@ async function policy(db,unit,lock=false){
  const q=await db.query('SELECT enabled,print_qr,validity_minutes FROM flow_digital_ticket_policies WHERE unit_id=$1'+(lock?' FOR SHARE':''),[unit]);
  return q.rows?.[0]||defaults;
 }
-async function issue(db,scope,ticket){
+async function issue(db,scope,ticket,providedToken){
  const p=await policy(db,scope.id,true);
  if(!p.enabled)return null;
- const token=crypto.randomBytes(32).toString('base64url');
+ const token=providedToken??crypto.randomBytes(32).toString('base64url');
+ if(!tokenPattern.test(token))throw Error('Token digital inválido');
  const q=await db.query(`INSERT INTO flow_digital_tickets(journey_id,client_id,origin_unit_id,code,priority,token_hash,expires_at)
  VALUES($1,$2,$3,$4,$5,$6,now()+make_interval(mins=>$7::integer)) RETURNING expires_at`,
  [ticket.journeyId,scope.client_id,scope.id,ticket.code,ticket.priority,hash(token),p.validity_minutes]);

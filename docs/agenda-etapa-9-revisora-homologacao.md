@@ -1,0 +1,22 @@
+# Etapa 9 — Revisor independente e diagnóstico operacional
+
+## Cadastro, identidade e autorização
+A conta e associação institucional continuam no Portal AnnA One. A função Revisor é **exclusiva do AnnA Agenda**, não um papel global que possa conceder acesso indevido em outros módulos. Na base central, utiliza vínculo técnico ativo e a marcação `user_module_permissions.agenda_reviewer` somente na concessão Agenda. Sem a concessão ativa, o acesso é negado. Não altera o papel central de professores, coordenadores, admins, usuários técnicos existentes ou outras organizações. Nenhum vínculo real recebe a marca automaticamente.
+- Master: cadastro central; em Administração Agenda → Usuários e permissões, escolhe "Revisor (exclusivo Agenda)" e conta central. Administrador institucional pode liberar profissional já vinculado. Para um revisor novo, criar conta/vínculo técnico pelo Portal; o papel operacional exibido na Agenda será Revisor. Não converter docentes ou coordenadores com vínculos existentes.
+- Gateway seleciona Revisora para o papel específico. Master/gestão podem supervisionar a fila. Se o usuário possuir mais de uma escola, só aparecem escolas/roles autorizados; links de contexto inválido falham fechados.
+- API exclusiva /v1/agenda/study-guides/reviewer, com autorização a cada chamada, fila paginada e detalhe sob demanda. Revogação, tentativa de outra escola, papel técnico comum, docente e acessos a outras rotas são bloqueados. Revisor não vê tarefas administrativas ou pedagógicas, diários, publicação, fechamento, distribuição, impressão/reprografia ou dados de rascunho ainda não enviados.
+- Revisão humana ou IA solicitada explicitamente; pode aceitar sem editar, editar, restaurar original ou devolver com justificativa. Aprovação do texto não libera documentos. A comparação de versão impede aprovar registro alterado por outro operador; o SQL de gravação revalida a concessão. Histórico da Agenda existente preservado; adicionadas colunas de histórico editorial em roteiros/comunicados. O exportador anual e o dump integral já usam linhas completas e incluem esses campos.
+- Prévia individual A4 não é liberação nem registro de cópias. Nenhuma aprovação por IA automática.
+
+## Diagnóstico de integrações
+Área administrativa, com estados das flags e configuração de IA e Resend, sem credenciais/valores sensíveis. Testes externos só para o Master e com confirmação explícita:
+1. IA: texto sintético de português com referência numérica; sem dados de alunos; usa somente provedor/modelo configurado e não altera registros. Se a IA estiver desativada/não configurada, não chama provedor.
+2. Resend: mensagem sintética somente ao endereço da própria conta Master, não aceita destinatário escolhido pelo formulário. Uma idempotency key por Master/dia; nunca ativa flag. Protocolo de aceitação não é confirmação de entrega; o Master deve conferir sua caixa de entrada.
+3. A4: folha de teste fictícia com marcador de 100 mm; conferir escala 100%, margens e acentuação na impressora. Cópias não são contabilizadas pelo diagnóstico.
+4. Backup: copiar ano institucional com a chave armazenada separadamente. O dump integral central inclui outros módulos e deve permanecer em destino administrativo protegido, com custódia autorizada. Nada é gravado como backup integral no GitHub/Library; definir meio independente antes de criar backup real. Política de backup diário, pré-migração e teste mensal permanece indicada; sem exclusão automática.
+
+## Alterações de banco
+Migração aditiva `agenda-reviewer-profile.sql`: três colunas com defaults neutros (false e arrays vazios). Sem mudança de enum/check de papel central, sem atualização destrutiva, sem remoção de registros, sem nova tabela ou infraestrutura. Teste em banco descartável antes de aplicar ao Neon; backend publicado somente após a migração. Backups e restore continuam validados no pipeline.
+
+## Desempenho
+Dois ensaios experimentais para combinar autorização e lista resumida numa consulta única passaram na equivalência funcional mas pioraram o P95 com 500 usuários (2,681 → 7,367 s, e 2,829 → 3,129 s no segundo desenho). Foram rejeitados, não publicados. A versão pública preserva a otimização da etapa 8 (25% menos consultas, P95 2,657 s em teste restrito). Meta de 2 s não atingida; não sacrificar autorização ou desempenho para reduzir apenas contagem de consultas. Verificar com carga representativa do piloto, sem utilizar dados reais no teste sintético.

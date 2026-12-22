@@ -123,7 +123,7 @@ export default {
           const institutions=await sql`SELECT id AS institution_id,name AS institution_name,'master' AS role FROM public.institutions WHERE status='active' ORDER BY name`;
           return json({authorized:true,is_master:true,institutions},200,cors);
         }
-        const rows = await sql`SELECT i.id AS institution_id, i.name AS institution_name, mb.role,
+        const rows = await sql`SELECT i.id AS institution_id, i.name AS institution_name, CASE WHEN mb.role='technician' AND up.agenda_reviewer=true THEN 'reviewer' ELSE mb.role END AS role,
           md.code AS module_code
           FROM public.memberships mb
           JOIN public.institutions i ON i.id=mb.institution_id

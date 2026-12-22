@@ -1,3 +1,5 @@
+import {handleAgendaOperations} from "./agenda-operations.js";
+import {handleReviewer} from "./agenda-reviewer.js";
 import {editorialAIProvider,suggestEditorialText} from "./agenda-editorial-ai.js";
 import {agendaArchiveYear} from "./agenda-archive.js";
 import { neon } from "@neondatabase/serverless";
@@ -29,7 +31,7 @@ export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
       if(!uuid(requested))return reply({error:"Instituição não autorizada"},403,cors);
       // All operational links supply a scope. Authorize that one institution in
       // one indexed query; do not enumerate every institution or cache grants.
-      const rows=await sql`SELECT i.id AS institution_id,i.name,CASE WHEN a.is_master THEN 'master' ELSE m.role::text END AS role,a.is_master
+      const rows=await sql`SELECT i.id AS institution_id,i.name,CASE WHEN a.is_master THEN 'master' WHEN m.role='technician' AND up.agenda_reviewer=true THEN 'reviewer' ELSE m.role::text END AS role,a.is_master
        FROM public.institutions i CROSS JOIN (SELECT EXISTS(SELECT 1 FROM public.platform_admins WHERE user_id=${user}::uuid) AS is_master) a
        LEFT JOIN public.memberships m ON m.institution_id=i.id AND m.user_id=${user}::uuid AND m.active=true
        LEFT JOIN public.modules mo ON mo.code='agenda' AND mo.status='available'
@@ -44,7 +46,7 @@ export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
     }else{
     const master=await sql`SELECT EXISTS(SELECT 1 FROM public.platform_admins WHERE user_id=${user}::uuid) AS ok`;
     isMaster=master[0]?.ok===true;
-    grants=isMaster?await sql`SELECT id AS institution_id,name,'master' AS role FROM public.institutions WHERE status='active' ORDER BY name`:await sql`SELECT m.institution_id,m.role,i.name FROM public.memberships m
+    grants=isMaster?await sql`SELECT id AS institution_id,name,'master' AS role FROM public.institutions WHERE status='active' ORDER BY name`:await sql`SELECT m.institution_id,CASE WHEN m.role='technician' AND up.agenda_reviewer=true THEN 'reviewer' ELSE m.role END AS role,i.name FROM public.memberships m
       JOIN public.institutions i ON i.id=m.institution_id
       JOIN public.institution_modules im ON im.institution_id=i.id AND im.enabled=true
       JOIN public.modules mo ON mo.id=im.module_id AND mo.code='agenda' AND mo.status='available'
@@ -63,6 +65,10 @@ export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
     if(!grant)return reply({error:"Instituição não autorizada"},403,cors);
     const manager=isMaster||["institution_admin","manager","coordinator","coordenacao","coordenador"].includes(grant.role);
     const base="/v1/agenda/study-guides";
+    const reviewer=grant.role==="reviewer";
+    if(url.pathname===base+"/reviewer")return await handleReviewer(request,url,sql,{institution,user,manager,reviewer},cors,env);
+    if(url.pathname===base+"/operations-status"){if(!requested)return reply({error:"Selecione a instituição"},400,cors);return await handleAgendaOperations(request,sql,{institution,user,master:isMaster,admin:grant.role==="institution_admin"},cors,env);}
+    if(reviewer)return reply({error:"Perfil Revisor: acesso exclusivo à fila de revisão"},403,cors);
     // O técnico com Agenda liberada é operador exclusivo de reprografia nesta instituição.
     const printOperator=!isMaster&&grant.role==="technician";
     const printRoute=url.pathname===base+"/print-jobs";
@@ -307,7 +313,7 @@ export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
     if(url.pathname===base+"/communications"){
       if(!manager)return reply({error:"Acesso restrito à coordenação"},403,cors);
       if(request.method==="GET"){
-        const documents=await sql`SELECT id,content,status,updated_at FROM public.agenda_communications_central WHERE institution_id=${institution}::uuid ORDER BY updated_at DESC LIMIT 100`;
+        const documents=await sql`SELECT id,content,status,updated_at,editorial_review_history FROM public.agenda_communications_central WHERE institution_id=${institution}::uuid ORDER BY updated_at DESC LIMIT 100`;
         const events=await sql`SELECT DISTINCT g.grade,g.classroom,g.academic_year,s.exam_date AS date,s.subject,g.title FROM public.agenda_study_guides g JOIN public.agenda_study_guide_subjects s ON s.guide_id=g.id WHERE g.institution_id=${institution}::uuid AND g.status='published' AND s.exam_date IS NOT NULL ORDER BY s.exam_date LIMIT 500`;
         return reply({documents,events},200,cors);
       }
@@ -388,7 +394,7 @@ export async function handleStudyGuides(request,env,cors,url,sqlFactory=neon){
         AND (${manager} OR EXISTS(SELECT 1 FROM public.agenda_study_guide_subjects s WHERE s.guide_id=g.id AND g.status<>'draft' AND s.teacher_user_id=${user}::uuid))
         ORDER BY created_at DESC LIMIT 100`;
       const subjects=manager
-        ? await sql`SELECT s.id,s.guide_id,s.subject,s.exam_date,s.teacher_user_id,s.topics,s.materials,s.status
+        ? await sql`SELECT s.id,s.guide_id,s.subject,s.exam_date,s.teacher_user_id,s.topics,s.materials,s.status,s.editorial_review_history
             FROM public.agenda_study_guide_subjects s JOIN public.agenda_study_guides g ON g.id=s.guide_id
             WHERE g.institution_id=${institution}::uuid ORDER BY s.exam_date,s.subject`
         : await sql`SELECT s.id,s.guide_id,s.subject,s.exam_date,s.teacher_user_id,s.topics,s.materials,s.status

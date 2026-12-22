@@ -38,6 +38,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await db.query(await readFile(new URL("../migrations/agenda-assignment-import.sql",import.meta.url),"utf8"));
  await db.query(await readFile(new URL("../migrations/organization-audit.sql",import.meta.url),"utf8"));
  await db.query(await readFile(new URL("../migrations/anna-storage.sql",import.meta.url),"utf8"));
+ await db.query(await readFile(new URL("../migrations/agenda-reviewer-profile.sql",import.meta.url),"utf8"));
  const [a,b,teacher,other,manager,printer,foreign,revoked,module,assignment]=Array.from({length:10},()=>randomUUID());
  const q=(sql,...p)=>db.query(sql,p);
  await q("INSERT INTO institutions(id,name,slug) VALUES ($1,'Escola fictícia A','e2e-a'),($2,'Escola fictícia B','e2e-b')",a,b);
@@ -51,12 +52,12 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await q("INSERT INTO agenda_teaching_assignments(id,institution_id,teacher_user_id,academic_year,grade,classroom,subject) VALUES($1,$2,$3,2026,'5º','A','Ciências')",assignment,a,teacher);
  const {privateKey,publicKey}=generateKeyPairSync("ed25519"),key={...publicKey.export({format:"jwk"}),kid:"e2e-key",alg:"EdDSA",use:"sig"};
  const issuer="https://agenda-test.invalid",jwks=issuer+"/jwks",oldFetch=globalThis.fetch;
- let aiCalls=0,aiCorrupt=false;
+ let aiCalls=0,aiCorrupt=false,mailCalls=0;
  globalThis.fetch=async(input,options)=>{if(String(input)==="https://api.groq.com/openai/v1/chat/completions"){
   aiCalls++;const original=JSON.parse(JSON.parse(options.body).messages[1].content);
   if(aiCorrupt){const k=Object.keys(original)[0];original[k]+=" 999";}
   return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(original)}}]})};
- }assert.equal(String(input),jwks,"Bloqueia chamadas externas no teste");return {url:jwks,ok:true,json:async()=>({keys:[key]})}};
+ }if(String(input)==="https://api.resend.com/emails"){mailCalls++;const payload=JSON.parse(options.body);assert.equal(payload.to.length,1);assert.ok(payload.to[0].endsWith("@example.invalid"));return {ok:true,json:async()=>({id:"synthetic-resend"})}}assert.equal(String(input),jwks,"Bloqueia chamadas externas no teste");return {url:jwks,ok:true,json:async()=>({keys:[key]})}};
  t.after(()=>{globalThis.fetch=oldFetch});
  const enc=o=>Buffer.from(JSON.stringify(o)).toString("base64url");
  const jwt=id=>{const now=Math.floor(Date.now()/1000),data=enc({alg:"EdDSA",kid:key.kid})+"."+enc({iss:issuer,sub:id,iat:now,exp:now+300});return data+"."+sign(null,Buffer.from(data),privateKey).toString("base64url")};
@@ -89,6 +90,22 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await call(adminA,"","GET",undefined,403);
  await q("DELETE FROM user_module_permissions WHERE institution_id=$1 AND user_id=$2 AND module_id=$3",a,adminA,module);
  await people(masterUser,a,200);await people(masterUser,a,403,{email:masterUser+"@example.invalid",role:"teacher",enabled:true});
+ const reviewerUser=randomUUID();await q("INSERT INTO app_users(id,email,display_name) VALUES($1,$2,'Revisor fictício')",reviewerUser,reviewerUser+"@example.invalid");
+ await people(adminA,a,404,{email:reviewerUser+"@example.invalid",role:"reviewer",enabled:true});
+ await people(masterUser,a,200,{email:reviewerUser+"@example.invalid",role:"reviewer",enabled:true});
+ assert.equal((await people(adminA,a,200)).people.find(x=>x.id===reviewerUser).role,"reviewer");
+ assert.equal((await q("SELECT role FROM memberships WHERE institution_id=$1 AND user_id=$2",a,reviewerUser)).rows[0].role,"technician");
+ await call(reviewerUser,"/reviewer","GET",null,200);
+ await call(reviewerUser,"/operations-status","GET",null,403);
+ await call(adminA,"/operations-status","GET",null,200);
+ await call(adminA,"/operations-status","POST",{action:"ai-test",confirm:true},403);
+ await call(masterUser,"/operations-status","POST",{action:"resend-test",confirm:true},503);assert.equal(mailCalls,0);
+ for(const path of ["","/assignments","/daily-entries","/class-diary","/print-jobs","/editorial-distribution","/editorial-inbox","/pending-tasks","/archive-year","/communications"])await call(reviewerUser,path,"GET",null,403);
+ await call(reviewerUser,"/reviewer","GET",null,403,b);
+ await call(teacher,"/reviewer","GET",null,403);
+ await call(printer,"/reviewer","GET",null,403);
+ await people(masterUser,a,409,{email:teacher+"@example.invalid",role:"reviewer",enabled:true});
+
  assert.deepEqual((await call(teacher,"/my-assignments")).assignments.map(x=>x.id),[assignment]);
  assert.deepEqual((await call(other,"/my-assignments")).assignments,[]);
  await call(teacher,"/my-assignments","GET",undefined,403,b);
@@ -481,7 +498,22 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await call(manager,"/daily-entries","PATCH",{id:daily,action:"return",content:text,note:"Ajustar"});
  assert.equal((await call(teacher,"/pending-tasks")).counts.correction,1);
  await call(teacher,"/daily-entries","PATCH",{id:daily,action:"submit",content:text});
- await call(manager,"/daily-entries","PATCH",{id:daily,action:"approve",content:text});
+ const queue=await call(reviewerUser,"/reviewer");assert.ok(queue.items.some(x=>x.id===daily&&x.kind==="daily"));
+ const reviewItem=await call(reviewerUser,"/reviewer","GET",null,200,a,{kind:"daily",id:daily});
+ assert.deepEqual(reviewItem.original,text);
+ await call(reviewerUser,"/reviewer","POST",{kind:"daily",id:daily,version:reviewItem.version,action:"suggest",consent:false},400);
+ const revision=await call(reviewerUser,"/reviewer","POST",{kind:"daily",id:daily,version:reviewItem.version,action:"suggest",consent:true});
+ assert.deepEqual(revision.suggestion,text);
+ await call(reviewerUser,"/reviewer","PATCH",{kind:"daily",id:daily,version:"2020-01-01 00:00:00+00",action:"approve",note:"",content:text},409);
+ await call(reviewerUser,"/reviewer","PATCH",{kind:"daily",id:daily,version:reviewItem.version,action:"return",note:"",content:text},400);
+ await call(reviewerUser,"/reviewer","PATCH",{kind:"daily",id:daily,version:reviewItem.version,action:"return",note:"Devolução testada",content:text});
+ assert.equal((await q("SELECT status FROM agenda_daily_entries WHERE id=$1",daily)).rows[0].status,"needs_clarification");
+ await call(teacher,"/daily-entries","PATCH",{id:daily,action:"submit",content:text});
+ const resubmitted=await call(reviewerUser,"/reviewer","GET",null,200,a,{kind:"daily",id:daily});
+ await call(reviewerUser,"/reviewer","PATCH",{kind:"daily",id:daily,version:resubmitted.version,action:"approve",note:"Texto conferido",content:text});
+ assert.equal((await q("SELECT reviewer_id FROM agenda_daily_entries WHERE id=$1",daily)).rows[0].reviewer_id,reviewerUser);
+ await call(reviewerUser,"/reviewer","PATCH",{kind:"daily",id:daily,version:reviewItem.version,action:"approve",note:"",content:text},409);
+
  const missingAssignment=randomUUID();
  await q("INSERT INTO agenda_teaching_assignments(id,institution_id,teacher_user_id,academic_year,grade,classroom,subject) VALUES($1,$2,$3,2026,'5º','A','Artes')",missingAssignment,a,other);
  const compiled=await call(manager,"/daily-entries/compile","GET",null,200,a,{day:"2026-11-30",grade:"5º",classroom:"A"});assert.equal(compiled.entries.length,1);assert.equal(compiled.pending,0);assert.deepEqual(compiled.missing_subjects,["Artes"]);
@@ -522,7 +554,14 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await call(manager,"/subjects/"+subject,"PATCH",{...fields,action:"revision"});
  await call(teacher,"/subjects/"+subject,"PATCH",{...fields,action:"submitted"});
  await call(manager,"/"+guide,"PATCH",{status:"published"},409);
- await call(manager,"/subjects/"+subject,"PATCH",{...fields,action:"approved"});
+ const guideR=await call(reviewerUser,"/reviewer","GET",null,200,a,{kind:"guide",id:subject});
+ await call(reviewerUser,"/reviewer","PATCH",{kind:"guide",id:subject,version:guideR.version,action:"return",note:"Conferir materiais",content:{topics:"",materials:""}});
+ assert.deepEqual((await q("SELECT topics,materials,status FROM agenda_study_guide_subjects WHERE id=$1",subject)).rows[0],{...fields,status:"revision"});
+ await call(teacher,"/subjects/"+subject,"PATCH",{...fields,action:"submitted"});
+ const guideResubmitted=await call(reviewerUser,"/reviewer","GET",null,200,a,{kind:"guide",id:subject});
+ await call(reviewerUser,"/reviewer","PATCH",{kind:"guide",id:subject,version:guideResubmitted.version,action:"approve",note:"",content:fields});
+ const guideHistory=(await q("SELECT editorial_review_history FROM agenda_study_guide_subjects WHERE id=$1",subject)).rows[0].editorial_review_history;assert.deepEqual(guideHistory[0].original,fields);assert.equal(guideHistory[0].actor,reviewerUser);
+ await call(reviewerUser,"/"+guide,"PATCH",{status:"published"},403);
  await call(manager,"/"+guide,"PATCH",{status:"published"});
  await call(manager,"/guide-print","POST",{guide_id:guide,copies:2},201);
  assert.ok((await call(teacher,"/notifications")).notifications.length>0);
@@ -530,13 +569,29 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  const comm=(await call(manager,"/communications","POST",{fields:commFields,status:"draft"},201)).id;
  await call(manager,"/communications","PATCH",{id:comm,fields:commFields,status:"review"});
  const commSuggestion=await call(manager,"/communication-suggest","POST",{id:comm});assert.deepEqual(commSuggestion.suggestion,{texto:"Aula"});assert.equal((await q("SELECT status FROM agenda_communications_central WHERE id=$1",comm)).rows[0].status,"review");
- await call(manager,"/communications","PATCH",{id:comm,fields:commFields,status:"approved"});
+ const commR=await call(reviewerUser,"/reviewer","GET",null,200,a,{kind:"communication",id:comm});
+ await call(reviewerUser,"/reviewer","PATCH",{kind:"communication",id:comm,version:commR.version,action:"return",note:"Conferir texto",content:{texto:""}});
+ assert.equal((await q("SELECT status FROM agenda_communications_central WHERE id=$1",comm)).rows[0].status,"draft");
+ await call(manager,"/communications","PATCH",{id:comm,fields:commFields,status:"review"});
+ const commResubmitted=await call(reviewerUser,"/reviewer","GET",null,200,a,{kind:"communication",id:comm});
+ await call(reviewerUser,"/reviewer","PATCH",{kind:"communication",id:comm,version:commResubmitted.version,action:"approve",note:"",content:{texto:commFields.texto}});
+ const commHistory=(await q("SELECT editorial_review_history FROM agenda_communications_central WHERE id=$1",comm)).rows[0].editorial_review_history;assert.equal(commHistory[0].original.texto,"Aula");
+ await call(reviewerUser,"/communication-print","POST",{id:comm,copies:1},403);
+ await people(adminA,a,200,{email:reviewerUser+"@example.invalid",role:"reviewer",enabled:false});
+ await call(reviewerUser,"/reviewer","GET",null,403);
+ await people(adminA,a,200,{email:reviewerUser+"@example.invalid",role:"reviewer",enabled:true});
+ await call(reviewerUser,"/reviewer","GET",null,200);
+
  await call(manager,"/communication-print","POST",{id:comm,copies:1},201);
  await call(teacher,"/communications","GET",null,403);
  const period={from:"2020-01-01",to:"2020-12-31"};
  await call(teacher,"/institutional-report","GET",null,403,a,period);
  const rep=await call(manager,"/institutional-report","GET",null,200,a,{from:"2026-11-01",to:"2026-11-30"});assert.equal(rep.daily.approved,1);
- assert.equal((await call(foreign,"/pending-tasks","GET",null,200,b)).total,0);
+ Object.assign(env,{AGENDA_NOTIFICATION_EMAIL_ENABLED:"true",RESEND_API_KEY:"synthetic",RESEND_FROM_EMAIL:"test@example.invalid"});
+ const aiCheck=await call(masterUser,"/operations-status","POST",{action:"ai-test",confirm:true});assert.equal(aiCheck.synthetic,true);
+ const mailCheck=await call(masterUser,"/operations-status","POST",{action:"resend-test",confirm:true});assert.equal(mailCheck.message_id,"synthetic-resend");assert.equal(mailCheck.delivery_confirmed,false);assert.equal(mailCalls,1);
+ await call(masterUser,"/operations-status","POST",{action:"resend-test",confirm:true,to:"other@example.invalid"},400);
+  assert.equal((await call(foreign,"/pending-tasks","GET",null,200,b)).total,0);
  // Diário: ano inicial, confirmação de aula, isolamento, autoria e histórico.
  await call(teacher,"/class-diary","GET",null,400,a,{year:"2026"});
  await call(printer,"/class-diary","GET",null,403,a,{year:"2027"});

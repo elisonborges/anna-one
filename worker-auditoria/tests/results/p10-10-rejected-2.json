@@ -1,0 +1,157 @@
+{
+  "environment": {
+    "postgres": "16.16",
+    "pool": 8,
+    "users": 500,
+    "history": 90000,
+    "auth": "JWT real assinado; JWKS local simulado",
+    "cpu": "1 núcleo DB + 1 cliente"
+  },
+  "results": [
+    {
+      "name": "baseline 200",
+      "concurrency": 200,
+      "requests": 600,
+      "sql_queries": 1200,
+      "jwks_requests": 0,
+      "db_json_bytes": 7734304,
+      "response_bytes": 7782488,
+      "p50_ms": 868,
+      "p95_ms": 1194,
+      "p99_ms": 1221,
+      "seconds": 1.289,
+      "errors": 0,
+      "http_errors": 0,
+      "examples": []
+    },
+    {
+      "name": "otimizado 200",
+      "concurrency": 200,
+      "requests": 600,
+      "sql_queries": 1000,
+      "jwks_requests": 0,
+      "db_json_bytes": 7717904,
+      "response_bytes": 7782488,
+      "p50_ms": 812,
+      "p95_ms": 1232,
+      "p99_ms": 1271,
+      "seconds": 1.319,
+      "errors": 0,
+      "http_errors": 0,
+      "examples": []
+    },
+    {
+      "name": "baseline 500",
+      "concurrency": 500,
+      "requests": 1500,
+      "sql_queries": 3000,
+      "jwks_requests": 0,
+      "db_json_bytes": 19345804,
+      "response_bytes": 19466588,
+      "p50_ms": 2049,
+      "p95_ms": 2829,
+      "p99_ms": 2903,
+      "seconds": 3.088,
+      "errors": 0,
+      "http_errors": 0,
+      "examples": []
+    },
+    {
+      "name": "otimizado 500",
+      "concurrency": 500,
+      "requests": 1500,
+      "sql_queries": 2500,
+      "jwks_requests": 0,
+      "db_json_bytes": 19304804,
+      "response_bytes": 19466588,
+      "p50_ms": 1961,
+      "p95_ms": 3129,
+      "p99_ms": 3234,
+      "seconds": 3.285,
+      "errors": 0,
+      "http_errors": 0,
+      "examples": []
+    },
+    {
+      "name": "Detalhe sob demanda 50",
+      "concurrency": 50,
+      "requests": 100,
+      "sql_queries": 200,
+      "jwks_requests": 0,
+      "db_json_bytes": 93155,
+      "response_bytes": 79814,
+      "p50_ms": 57,
+      "p95_ms": 98,
+      "p99_ms": 104,
+      "seconds": 0.12,
+      "errors": 0,
+      "http_errors": 0,
+      "examples": []
+    },
+    {
+      "name": "Sustentado 10s / 50 usuários",
+      "concurrency": 50,
+      "requests": 4770,
+      "sql_queries": 7950,
+      "jwks_requests": 0,
+      "db_json_bytes": 61384406,
+      "response_bytes": 61898722,
+      "p50_ms": 95,
+      "p95_ms": 153,
+      "p99_ms": 232,
+      "seconds": 10.285,
+      "errors": 0,
+      "http_errors": 0,
+      "examples": []
+    },
+    {
+      "name": "Gravação 500 usuários",
+      "concurrency": 500,
+      "requests": 500,
+      "sql_queries": 1000,
+      "jwks_requests": 0,
+      "db_json_bytes": 81500,
+      "response_bytes": 22500,
+      "p50_ms": 410,
+      "p95_ms": 469,
+      "p99_ms": 473,
+      "seconds": 0.483,
+      "errors": 0,
+      "http_errors": 0,
+      "examples": []
+    },
+    {
+      "name": "Repetição bloqueada 50",
+      "concurrency": 50,
+      "requests": 50,
+      "sql_queries": 100,
+      "jwks_requests": 0,
+      "db_json_bytes": 5900,
+      "response_bytes": 2700,
+      "p50_ms": 34,
+      "p95_ms": 38,
+      "p99_ms": 38,
+      "seconds": 0.042,
+      "errors": 0,
+      "http_errors": 0,
+      "examples": []
+    }
+  ],
+  "integrity": {
+    "before": {
+      "daily": 90000,
+      "confirmed": 45000,
+      "assignments": 500
+    },
+    "after": {
+      "daily": 90500,
+      "confirmed": 45000,
+      "assignments": 500
+    }
+  },
+  "manager_response_bytes": {
+    "before": 133707,
+    "after": 9184
+  },
+  "simulated_2027_pending": 254
+}

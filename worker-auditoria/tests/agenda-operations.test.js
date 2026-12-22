@@ -1,0 +1,21 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {handleAgendaOperations,operationStatus} from "../src/agenda-operations.js";
+const env={AGENDA_AI_ENABLED:"true",AGENDA_AI_PROVIDER:"groq",AGENDA_AI_API_KEY:"fake-key",AGENDA_AI_MODEL:"fixture",AGENDA_NOTIFICATION_EMAIL_ENABLED:"true",RESEND_API_KEY:"fake-email-key",RESEND_FROM_EMAIL:"test@example.invalid"};
+const who={institution:"fixture",user:"00000000-0000-4000-8000-000000000001",master:true};
+const request=(method,body)=>new Request("https://example.invalid/operations",{method,...(body?{body:JSON.stringify(body),headers:{"Content-Type":"application/json"}}:{})});
+const sql=async parts=>parts.join("").includes("platform_admins")?[{ok:true}]:[{email:"master@example.invalid"}];
+test("status somente leitura sem segredos e sem acesso de revisor",async()=>{
+ assert.equal(operationStatus(env).ai.configured,true);const status=await handleAgendaOperations(request("GET"),sql,{...who,master:false,admin:true},{},env),body=await status.json();assert.equal(body.can_test,false);assert.ok(!JSON.stringify(body).includes("fake-key"));
+ assert.equal((await handleAgendaOperations(request("GET"),sql,{...who,master:false},{},env)).status,403);
+ assert.equal((await handleAgendaOperations(request("POST",{action:"resend-test",confirm:true}),sql,{...who,master:false,admin:true},{},env)).status,403);
+});
+test("teste externo explícito, sintético e somente para o próprio Master",async()=>{
+ const f=globalThis.fetch,arr=[];globalThis.fetch=async(u,o)=>{arr.push([u,JSON.parse(o.body),o.headers]);return {ok:true,json:async()=>String(u).includes("resend")?{id:"fixture-accepted"}:{choices:[{message:{content:JSON.stringify({texto:"Os alunos realizam a atividade da página 12."})}}]}}};
+ try{
+ assert.equal((await handleAgendaOperations(request("POST",{action:"resend-test",confirm:true,to:"other@example.invalid"}),sql,who,{},env)).status,400);
+ assert.equal((await handleAgendaOperations(request("POST",{action:"ai-test",confirm:true}),sql,who,{},{})).status,503);
+ assert.equal(arr.length,0);const ai=await handleAgendaOperations(request("POST",{action:"ai-test",confirm:true}),sql,who,{},env);assert.equal(ai.status,200);assert.equal((await ai.json()).synthetic,true);
+ const mail=await handleAgendaOperations(request("POST",{action:"resend-test",confirm:true}),sql,who,{},env);assert.equal(mail.status,200);const result=await mail.json();assert.equal(result.accepted,true);assert.equal(result.delivery_confirmed,false);assert.deepEqual(arr[1][1].to,["master@example.invalid"]);assert.match(arr[1][2]["Idempotency-Key"],/^agenda-diagnostic-/);
+ }finally{globalThis.fetch=f}
+});

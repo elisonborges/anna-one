@@ -13,19 +13,20 @@ export async function handleAgendaPeople(request,env,cors,url,sqlFactory=neon){
  if(!scope.length)return send({error:"Instituição ou módulo não autorizado"},403);
  const moduleId=scope[0].module_id;
  if(request.method==="GET"){
- const people=await sql`SELECT u.id,u.display_name,u.email,m.role,m.active,COALESCE(up.enabled,false) AS agenda_enabled FROM public.memberships m JOIN public.app_users u ON u.id=m.user_id LEFT JOIN public.user_module_permissions up ON up.institution_id=m.institution_id AND up.user_id=m.user_id AND up.module_id=${moduleId} WHERE m.institution_id=${institution}::uuid ORDER BY u.display_name,u.email`;
+ const people=await sql`SELECT u.id,u.display_name,u.email,CASE WHEN m.role='technician' AND up.agenda_reviewer=true THEN 'reviewer' ELSE m.role END AS role,m.role AS central_role,m.active,COALESCE(up.enabled,false) AS agenda_enabled FROM public.memberships m JOIN public.app_users u ON u.id=m.user_id LEFT JOIN public.user_module_permissions up ON up.institution_id=m.institution_id AND up.user_id=m.user_id AND up.module_id=${moduleId} WHERE m.institution_id=${institution}::uuid ORDER BY u.display_name,u.email`;
  return send({people,is_master:master});
  }
  if(request.method!=="PUT")return send({error:"Método inválido"},405);
  const b=await request.json().catch(()=>null);
- if(!b||typeof b.email!=="string"||b.email.length>254||!["teacher","manager","technician"].includes(b.role)||typeof b.enabled!=="boolean")return send({error:"Dados inválidos"},400);
+ if(!b||typeof b.email!=="string"||b.email.length>254||!["teacher","manager","technician","reviewer"].includes(b.role)||typeof b.enabled!=="boolean")return send({error:"Dados inválidos"},400);
  const target=await sql`SELECT u.id,m.role,m.active,EXISTS(SELECT 1 FROM public.platform_admins pa WHERE pa.user_id=u.id) AS is_master FROM public.app_users u LEFT JOIN public.memberships m ON m.user_id=u.id AND m.institution_id=${institution}::uuid WHERE lower(u.email)=lower(${b.email.trim()}) AND (${master} OR m.user_id IS NOT NULL) LIMIT 1`;
  if(!target.length)return send({error:"Conta central não encontrada ou não vinculada. Solicite o vínculo ao Master."},404);
  const t=target[0];if(t.id===actor||t.is_master||t.role==="institution_admin")return send({error:"Não é permitido alterar esta conta administrativa"},403);
- if(t.role&&t.role!==b.role)return send({error:"O perfil central existente é diferente. Altere-o no portal AnnA One."},409);
+ const centralRole=b.role==="reviewer"?"technician":b.role;
+ if(t.role&&t.role!==centralRole)return send({error:"O perfil central existente é diferente. Altere-o no portal AnnA One."},409);
  if(t.role&&!t.active)return send({error:"Vínculo central inativo"},409);
  if(!t.role&&!b.enabled)return send({error:"Não existe vínculo para desativar"},409);
- await sql`WITH member AS (INSERT INTO public.memberships(institution_id,user_id,role,active) VALUES(${institution}::uuid,${t.id}::uuid,${b.role},true) ON CONFLICT(institution_id,user_id) DO NOTHING) INSERT INTO public.user_module_permissions(institution_id,user_id,module_id,enabled,granted_by,updated_at) VALUES(${institution}::uuid,${t.id}::uuid,${moduleId},${b.enabled},${actor}::uuid,now()) ON CONFLICT(institution_id,user_id,module_id) DO UPDATE SET enabled=excluded.enabled,granted_by=excluded.granted_by,updated_at=now()`;
+ await sql`WITH member AS (INSERT INTO public.memberships(institution_id,user_id,role,active) VALUES(${institution}::uuid,${t.id}::uuid,${centralRole},true) ON CONFLICT(institution_id,user_id) DO NOTHING) INSERT INTO public.user_module_permissions(institution_id,user_id,module_id,enabled,granted_by,updated_at,agenda_reviewer) VALUES(${institution}::uuid,${t.id}::uuid,${moduleId},${b.enabled},${actor}::uuid,now(),${b.role==="reviewer"}) ON CONFLICT(institution_id,user_id,module_id) DO UPDATE SET enabled=excluded.enabled,granted_by=excluded.granted_by,updated_at=now(),agenda_reviewer=excluded.agenda_reviewer`;
  return send({saved:true});
  }catch(e){console.error("agenda people",e?.code||"error");return send({error:"Operação indisponível"},503)}
 }

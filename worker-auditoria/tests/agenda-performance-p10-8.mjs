@@ -38,7 +38,7 @@ async function stage(name,n,tasks){
 try{
  const empty=await q("SELECT to_regclass('public.agenda_daily_entries') AS t");assert.equal(empty.rows[0].t,null,'Use banco local vazio, descartável');
  await db.query(await readFile(new URL('./agenda-schema.sql',import.meta.url),'utf8'));
- for(const file of ['agenda-class-diary.sql','agenda-diary-calendar.sql','agenda-diary-closures.sql','agenda-diary-curriculum.sql','agenda-diary-interoperability.sql','organization-performance-p10.sql'])await db.query(await readFile(new URL('../migrations/'+file,import.meta.url),'utf8'));
+ for(const file of ['agenda-class-diary.sql','agenda-diary-calendar.sql','agenda-diary-closures.sql','agenda-diary-curriculum.sql','agenda-diary-interoperability.sql','organization-performance-p10.sql','agenda-reviewer-profile.sql'])await db.query(await readFile(new URL('../migrations/'+file,import.meta.url),'utf8'));
  await q("CREATE SCHEMA business; CREATE VIEW business.master_effective_institution_modules AS SELECT institution_id,module_id,enabled FROM public.institution_modules");
  const a=uid(),b=uid(),admin=uid(),foreigner=uid(),module=uid(),teachers=Array.from({length:500},()=>uid()),assignments=teachers.map(()=>uid());
  await q("INSERT INTO institutions(id,name,slug) VALUES($1,'Escola carga','load-a'),($2,'Outra escola','load-b')",a,b);

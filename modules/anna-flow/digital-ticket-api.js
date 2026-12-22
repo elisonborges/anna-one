@@ -1,5 +1,5 @@
 'use strict';
-const crypto=require('node:crypto'),auth=require('./auth-api');
+const crypto=require('node:crypto'),auth=require('./auth-api'),mail=require('./report-mail');
 const defaults=Object.freeze({enabled:false,print_qr:false,validity_minutes:360});
 const tokenPattern=/^[A-Za-z0-9_-]{43}$/;
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -70,6 +70,7 @@ async function publicLookup(req,res,{pool,send}){
    if(!q.rowCount)throw invalid(404,noTicket);
    const ticket=q.rows[0],events=await cx.query(eventSQL,[ticket.journey_id]);
    const result=project(ticket,events.rows.slice(0,100));result.timelineLimited=events.rows.length>100;
+   if(result.status==='concluida'){const p=await cx.query("SELECT p.protocol_code,p.completed_at,COALESCE(c.enabled AND p.completed_at+make_interval(hours=>c.request_hours)>now(),false) AS report_enabled FROM flow_journey_protocols p JOIN flow_digital_tickets t ON t.journey_id=p.journey_id LEFT JOIN flow_journey_report_policies c ON c.unit_id=t.origin_unit_id WHERE p.journey_id=$1",[ticket.journey_id]);if(p.rowCount){result.protocol=p.rows[0].protocol_code;result.completedAt=p.rows[0].completed_at;result.reportAvailable=p.rows[0].report_enabled===true&&mail.ready()}}
    await cx.query('COMMIT');
    return send(res,200,result);
   }catch(e){await cx.query('ROLLBACK').catch(()=>{});throw e}finally{cx.release()}
@@ -119,4 +120,4 @@ async function settings(req,res,{pool,send}){
  }catch(e){await cx.query('ROLLBACK').catch(()=>{});throw e}finally{cx.release()}
  }catch(e){return send(res,e.status||503,{error:e.status?e.message:'Configuração de senha digital indisponível.'})}
 }
-module.exports={policy,issue,publicLookup,settings,hash,project,normalizePolicy,limiter};
+module.exports={policy,issue,publicLookup,settings,hash,project,eventSQL,normalizePolicy,limiter};

@@ -319,3 +319,5 @@
 
 #classroom-app .classroom-confirm{display:flex;align-items:flex-start;gap:8px;font-size:13px;color:#24486e}
 #classroom-app .classroom-confirm input{width:auto;min-height:0;margin-top:3px;accent-color:#086cf3}
+
+#classroom-app .classroom-answer{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f8fd;border:1px solid #dce7f4;padding:12px;border-radius:8px}

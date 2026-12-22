@@ -30,6 +30,16 @@ function normalizeEduPlayQuiz(value){
  return {format:'anna-eduplay-quiz-v1',title,subject,questions};
 }
 
+function evaluationProjection(row){
+ const {eduplay_quiz:quiz,...data}=row;
+ if(!quiz?.questions?.length)return data;
+ try{
+  const answer=JSON.parse(data.answer);
+  if(answer.format!=='anna-eduplay-response-v1'||!Array.isArray(answer.answers)||answer.answers.length!==quiz.questions.length)return data;
+  const quiz_review=quiz.questions.map((q,i)=>({prompt:q.prompt,selected:q.options[answer.answers[i]]??'Não identificado',expected:q.options[q.correct]??'Não identificado',correct:answer.answers[i]===q.correct}));
+  return {...data,answer:null,quiz_review,suggested_grade:Math.round(10000*quiz_review.filter(q=>q.correct).length/quiz_review.length)/100};
+ }catch{return data;}
+}
 async function body(req){
  const chunks=[];let bytes=0;
  for await(const chunk of req){bytes+=chunk.length;if(bytes>32768)throw Object.assign(new Error('Corpo grande demais'),{status:413});chunks.push(chunk);}
@@ -51,8 +61,11 @@ async function permission(db,userId,institutionId,pathname,method){
  (pathname==='/v1/assignments'&&['GET','POST'].includes(method))||
  (pathname==='/v1/eduplay/share'&&method==='POST')||
  (pathname==='/v1/resources/share'&&method==='POST')||
- (pathname==='/v1/teaching-assignments'&&method==='GET');
- const studentRoute=(pathname==='/v1/student/activities'&&method==='GET')||(pathname==='/v1/student/submissions'&&method==='POST');
+ (pathname==='/v1/teaching-assignments'&&method==='GET')||
+ (pathname==='/v1/rubrics'&&['GET','POST'].includes(method))||
+ (['/v1/evaluations','/v1/evaluations/history'].includes(pathname)&&method==='GET')||
+ (['/v1/evaluations/save','/v1/evaluations/action'].includes(pathname)&&method==='POST');
+ const studentRoute=(['/v1/student/activities','/v1/student/receipts'].includes(pathname)&&method==='GET')||(pathname==='/v1/student/submissions'&&method==='POST');
  const q=await db.query(
   'SELECT anna_classroom.can_manage_institution($1::uuid,$2::uuid) AS admin, anna_classroom.can_author_eduplay($1::uuid,$2::uuid) AS author, anna_classroom.current_student($1::uuid,$2::uuid) IS NOT NULL AS student',
   [userId,institutionId]
@@ -74,10 +87,10 @@ return async function handler(req,res){
  }
  res.setHeader('X-Frame-Options','DENY');
  if(req.method==='OPTIONS')return requestedOrigin&&allowedOrigins.has(requestedOrigin)?send(res,204,{}):send(res,403,{error:'Origem não autorizada'});
- const pathname=new URL(req.url||'/', 'http://localhost').pathname;
- if(pathname==='/health'&&req.method==='GET')return send(res,200,{status:'ok',service:'anna-classroom-api',version:'0.3.2'});
+ const requestUrl=new URL(req.url||'/', 'http://localhost'),pathname=requestUrl.pathname;
+ if(pathname==='/health'&&req.method==='GET')return send(res,200,{status:'ok',service:'anna-classroom-api',version:'0.3.3'});
  if(!['GET','POST'].includes(req.method))return send(res,405,{error:'Método não permitido'});
- if(!['/v1/classes','/v1/students','/v1/enrollments','/v1/lessons','/v1/assignments','/v1/submissions','/v1/overview','/v1/access','/v1/eduplay/share','/v1/resources/share','/v1/teaching-assignments','/v1/teaching-assignments/status','/v1/teaching-assignments/history','/v1/teacher-directory','/v1/student-directory','/v1/student-accounts','/v1/student-accounts/status','/v1/student-accounts/history','/v1/assignments/visibility','/v1/student/activities','/v1/student/submissions'].includes(pathname))return send(res,404,{error:'Rota inexistente'});
+ if(!['/v1/classes','/v1/students','/v1/enrollments','/v1/lessons','/v1/assignments','/v1/submissions','/v1/overview','/v1/access','/v1/eduplay/share','/v1/resources/share','/v1/teaching-assignments','/v1/teaching-assignments/status','/v1/teaching-assignments/history','/v1/teacher-directory','/v1/student-directory','/v1/student-accounts','/v1/student-accounts/status','/v1/student-accounts/history','/v1/assignments/visibility','/v1/student/activities','/v1/student/submissions','/v1/student/receipts','/v1/rubrics','/v1/evaluations','/v1/evaluations/history','/v1/evaluations/save','/v1/evaluations/action'].includes(pathname))return send(res,404,{error:'Rota inexistente'});
  try{
   let userId;
   try { userId=await authenticate(req,jwks,authIssuer); }
@@ -96,6 +109,43 @@ return async function handler(req,res){
   const client=await pool.connect();
   try{
    const access=await permission(client,userId,institutionId,pathname,req.method);
+   if(req.method==='GET'&&pathname==='/v1/student/receipts'){
+    const result=await client.query('SELECT * FROM anna_classroom.student_receipts($1,$2)',[userId,institutionId]);return send(res,200,{items:result.rows});
+   }
+   if(req.method==='GET'&&pathname==='/v1/rubrics'){
+    const result=await client.query(`SELECT a.id AS assignment_id,a.title,l.title AS lesson_title,
+      COALESCE(er.criteria,'[{"label":"Desempenho na atividade","max_points":100}]'::jsonb) AS criteria,
+      EXISTS(SELECT 1 FROM anna_classroom.evaluation_reviews r JOIN anna_classroom.submissions s ON s.id=r.submission_id AND s.institution_id=r.institution_id WHERE s.assignment_id=a.id AND s.institution_id=a.institution_id) AS locked
+      FROM anna_classroom.assignments a JOIN anna_classroom.lessons l ON l.id=a.lesson_id AND l.institution_id=a.institution_id
+      LEFT JOIN anna_classroom.evaluation_rubrics er ON er.assignment_id=a.id AND er.institution_id=a.institution_id
+      WHERE a.institution_id=$1 AND anna_classroom.can_access_lesson($2,$1,l.id) ORDER BY a.created_at DESC LIMIT 100`,[institutionId,userId]);
+    return send(res,200,{items:result.rows});
+   }
+   if(req.method==='GET'&&pathname==='/v1/evaluations'){
+    const result=await client.query(`SELECT s.id AS submission_id,s.assignment_id,s.submitted_at,st.display_name AS student_name,a.title AS assignment_title,c.name AS class_name,ta.subject,s.answer,a.eduplay_quiz,
+      s.grade AS official_grade,s.feedback AS official_feedback,r.grade AS draft_grade,r.feedback AS draft_feedback,r.scores,
+      COALESCE(r.criteria,er.criteria,'[{"label":"Desempenho na atividade","max_points":100}]'::jsonb) AS criteria,
+      COALESCE(r.state,'unreviewed') AS state,COALESCE(r.version,0) AS version
+      FROM anna_classroom.submissions s JOIN anna_classroom.students st ON st.id=s.student_id AND st.institution_id=s.institution_id
+      JOIN anna_classroom.assignments a ON a.id=s.assignment_id AND a.institution_id=s.institution_id
+      JOIN anna_classroom.lessons l ON l.id=a.lesson_id AND l.institution_id=a.institution_id
+      JOIN anna_classroom.classes c ON c.id=l.class_id AND c.institution_id=l.institution_id
+      LEFT JOIN anna_classroom.teacher_assignments ta ON ta.id=l.teaching_assignment_id AND ta.institution_id=l.institution_id
+      LEFT JOIN anna_classroom.evaluation_reviews r ON r.submission_id=s.id AND r.institution_id=s.institution_id
+      LEFT JOIN anna_classroom.evaluation_rubrics er ON er.assignment_id=a.id AND er.institution_id=a.institution_id
+      WHERE s.institution_id=$1 AND anna_classroom.can_review_submission($2,$1,s.id) ORDER BY s.submitted_at DESC,s.id LIMIT 100`,[institutionId,userId]);
+    return send(res,200,{items:result.rows.map(evaluationProjection)});
+   }
+   if(req.method==='GET'&&pathname==='/v1/evaluations/history'){
+    const id=requestUrl.searchParams.get('submission_id');if(!UUID.test(String(id||'')))return send(res,400,{error:'Entrega inválida'});
+    const allowed=await client.query('SELECT anna_classroom.can_review_submission($1,$2,$3) AS ok',[userId,institutionId,id]);
+    if(!allowed.rows[0]?.ok)return send(res,403,{error:'Entrega não autorizada'});
+    const result=await client.query(`SELECT h.action,h.version,h.occurred_at,h.actor_id,h.reason,h.snapshot->>'grade' AS grade,h.snapshot->>'feedback' AS feedback,h.snapshot->>'official_grade_before' AS previous_official_grade
+     FROM anna_classroom.evaluation_history h WHERE h.institution_id=$1 AND h.submission_id=$2 AND anna_classroom.can_review_submission($3,$1,h.submission_id)
+     ORDER BY h.version DESC LIMIT 100`,[institutionId,id,userId]);return send(res,200,{items:result.rows});
+   }
+   if(['/v1/student/receipts','/v1/evaluations','/v1/evaluations/history'].includes(pathname))return send(res,405,{error:'Método não permitido'});
+   if(['/v1/evaluations/save','/v1/evaluations/action'].includes(pathname)&&req.method!=='POST')return send(res,405,{error:'Método não permitido'});
    if(req.method==='GET'&&pathname==='/v1/student/activities'){
     const result=await client.query('SELECT * FROM anna_classroom.student_activities($1,$2)',[userId,institutionId]);
     return send(res,200,{items:result.rows});
@@ -178,6 +228,31 @@ return async function handler(req,res){
    if(req.headers['content-type']?.split(';')[0]?.trim()!=='application/json')return send(res,415,{error:'Esperado application/json'});
    const data=await body(req);
    if(!data||typeof data!=='object'||Array.isArray(data))return send(res,400,{error:'Objeto JSON necessário'});
+   if(pathname==='/v1/rubrics'){
+    if(!UUID.test(String(data.assignment_id||''))||!Array.isArray(data.criteria)||data.criteria.length<1||data.criteria.length>10||
+       data.criteria.some(x=>!x||Object.keys(x).length!==2||!validName(x.label,120)||!Number.isInteger(x.max_points)||x.max_points<1||x.max_points>100)||
+       data.criteria.reduce((n,x)=>n+x.max_points,0)!==100)return send(res,400,{error:'Informe até dez critérios, somando exatamente 100 pontos'});
+    const result=await client.query('SELECT anna_classroom.set_evaluation_rubric($1,$2,$3,$4::jsonb) AS ok',[userId,institutionId,data.assignment_id,JSON.stringify(data.criteria)]);
+    if(!result.rows[0]?.ok)return send(res,409,{error:'Rubrica inválida, atividade sem autorização ou já existe correção'});
+    return send(res,200,{changed:true});
+   }
+   if(pathname==='/v1/evaluations/save'){
+    if(!UUID.test(String(data.submission_id||''))||!Number.isInteger(data.expected_version)||data.expected_version<0||
+      !Array.isArray(data.scores)||data.scores.length<1||data.scores.length>10||
+      data.scores.some(x=>typeof x!=='number'||!Number.isFinite(x)||x<0||x>100||Math.abs(x*100-Math.round(x*100))>1e-7)||!validName(data.feedback,4000))return send(res,400,{error:'Informe pontuações, devolutiva e versão da entrega'});
+    const result=await client.query('SELECT anna_classroom.save_evaluation($1,$2,$3,$4::numeric[],$5,$6) AS version',[userId,institutionId,data.submission_id,data.scores,data.feedback.trim(),data.expected_version]);
+    if(!result.rows[0]?.version)return send(res,409,{error:'Correção não autorizada, versão desatualizada ou pontuação fora dos critérios'});
+    return send(res,200,{version:result.rows[0].version});
+   }
+   if(pathname==='/v1/evaluations/action'){
+    if(!UUID.test(String(data.submission_id||''))||!Number.isInteger(data.expected_version)||data.expected_version<1||
+      !['submit','release','return','reopen'].includes(data.action)||data.confirmed!==true||
+      (['return','reopen'].includes(data.action)&&!validName(data.reason,1000)))return send(res,400,{error:'Informe ação, confirmação e motivo quando necessário'});
+    if(data.action!=='submit'&&access.admin!==true)return send(res,403,{error:'Apenas a administração pode liberar, devolver ou reabrir'});
+    const result=await client.query('SELECT anna_classroom.transition_evaluation($1,$2,$3,$4,$5,$6) AS version',[userId,institutionId,data.submission_id,data.action,data.expected_version,data.reason??null]);
+    if(!result.rows[0]?.version)return send(res,409,{error:'Transição não autorizada, situação incorreta ou versão desatualizada'});
+    return send(res,200,{version:result.rows[0].version});
+   }
    if(pathname==='/v1/student-accounts'){
     if(!UUID.test(String(data.student_id||''))||!UUID.test(String(data.user_id||''))||data.confirmed!==true)return send(res,400,{error:'Selecione a matrícula, conta central e confirme a identidade'});
     const result=await client.query('SELECT anna_classroom.create_student_account($1,$2,$3,$4) AS id',[userId,institutionId,data.student_id,data.user_id]);

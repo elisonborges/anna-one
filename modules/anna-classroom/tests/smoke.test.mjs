@@ -100,3 +100,15 @@ test('estudante usa exclusivamente atividade própria e publicação controlada'
  assert.match(sql,/ON CONFLICT\(assignment_id,student_id\) DO NOTHING/);
  assert.match(sql,/REVOKE INSERT,UPDATE,DELETE ON TABLE anna_classroom\.assignments,anna_classroom\.submissions/);
 });
+
+test('avaliação possui versão, liberação institucional e recibo privado',()=>{
+ assert.match(api,/expected_version/);
+ assert.match(api,/data\.action!=='submit'&&access\.admin!==true/);
+ assert.match(api,/student_receipts\(\$1,\$2\)/);
+ const sql=read('database/006_evaluation.sql');
+ assert.match(sql,/prior\.version<>p_expected/);
+ assert.match(sql,/p_action='release' AND prior\.state='pending_release'/);
+ assert.match(sql,/UPDATE anna_classroom\.submissions SET grade=prior\.grade,feedback=prior\.feedback/);
+ assert.match(sql,/WHERE s\.institution_id=p_institution AND s\.student_id=anna_classroom\.current_student/);
+ assert.match(sql,/GRANT SELECT ON TABLE anna_classroom\.evaluation_rubrics,anna_classroom\.rubric_history,anna_classroom\.evaluation_reviews,anna_classroom\.evaluation_history TO classroom_api_service/);
+});

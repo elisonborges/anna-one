@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 const AUTH='https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth';
-const state={jwt:null,org:null,role:null,projects:[],tasks:[],project:null,view:'overview',subject:null,auth:null,members:[],organizations:[],inviteOrg:null,institutionData:null};
+const state={jwt:null,portalExpiresAt:0,workspaceEpoch:0,org:null,role:null,projects:[],tasks:[],project:null,view:'overview',subject:null,auth:null,members:[],organizations:[],inviteOrg:null,institutionData:null};
 function showInstitutionInviter(institution){
  const note=$('institution-responsible');
  const inviter=String(institution?.invited_by||'').trim();
@@ -44,14 +44,12 @@ async function loadInvitationPreview(){
  // Only a server-validated, pending invitation can prefill the email field.
  const email=String(info.email||'').trim().toLowerCase();
  if(!email)throw Error('Convite sem e-mail de destinatário.');
- $('signup-email').value=email;$('signup-email').readOnly=true;
- $('signin-email').value=email;
  const roles={admin:'Administrador',manager:'Gestor',member:'Membro',guest:'Convidado'};
  const intro=$('invitation-intro').querySelector('p');
  intro.textContent='Organização: '+String(info.organization||'AnnA One')+
   (info.project_name?' · Card: '+String(info.project_name):'')+
   ' · Perfil: '+(roles[info.role]||'Colaborador')+
-  '. Se este é seu primeiro acesso, crie uma senha para entrar. Seu e-mail já está preenchido.';
+  '. Entre com o e-mail convidado pelo Portal AnnA One; cadastro e liberação são feitos no Portal.';
 }
 
 const canManageUI=p=>state.role==='admin'||(state.role==='manager'&&!!p&&p.manager_subject===state.subject);
@@ -122,80 +120,71 @@ document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active'
  $('title').textContent=view==='overview'?(state.role==='member'?'Meu painel':'Visão geral'):view==='projects'?'Projetos e Produções':view==='board'?state.project?.name||'Quadro':view==='team'?'Minha equipe':view==='approvals'?'Solicitações e Aprovações':view==='reports'?'Relatórios':view==='notifications'?'Notificações':view==='calendar'?'Calendário':'Minhas tarefas';
  $('subtitle').textContent=view==='overview'?'Acompanhe os projetos e as atividades da sua equipe.':view==='projects'?'Organize projetos, equipes, metas e produção.':view==='board'?'Acompanhe o trabalho por etapas.':view==='team'?'Pessoas autorizadas da organização.':view==='approvals'?'Acompanhe solicitações e registre decisões autorizadas.':view==='reports'?'Histórico e tempo dedicado a pendências.':view==='notifications'?'Atribuições e avisos importantes.':view==='calendar'?'Prazos e entregas por mês.':'Atividades sob sua responsabilidade.';
 };
-// Sessão do Portal AnnA One: renovar antes que o token JWT expire.
-// A validade e a renovação são controladas pelo provedor central; o Nexus
-// apenas reutiliza o token renovado, sem guardar senhas ou emitir JWT próprio.
-let sessionRefreshPromise=null;
-function jwtExpiresSoon(token,marginSeconds=180){
- try{
-  const payload=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
-  return !Number.isFinite(payload.exp)||payload.exp*1000-Date.now()<=marginSeconds*1000;
- }catch{return true}
+// O navegador não recebe uma senha local ou token Nexus. O Portal estabelece
+// a sessão HttpOnly. Opcionalmente renova a mesma identidade enquanto está válida.
+const PORTAL_ENTRY='https://annaone.com.br/app/nexus-acesso.html';
+const RETURN_KEY='anna-nexus-return';
+function rememberReturn(){
+ const hash=/^#(?:invite=[a-f0-9]{64}|card=[a-f0-9-]{36})$/i.test(location.hash)?location.hash:'';
+ const org=new URLSearchParams(location.search).get('org');
+ try{sessionStorage.setItem(RETURN_KEY,JSON.stringify({hash,org:/^[0-9a-f-]{36}$/i.test(org||'')?org:''}))}catch{}
 }
+function restoreReturn(){
+ if(location.hash||location.search){try{sessionStorage.removeItem(RETURN_KEY)}catch{};return}
+ try{const saved=JSON.parse(sessionStorage.getItem(RETURN_KEY)||'null');sessionStorage.removeItem(RETURN_KEY);if(saved){
+  const hash=/^#(?:invite=[a-f0-9]{64}|card=[a-f0-9-]{36})$/i.test(saved.hash||'')?saved.hash:'';
+  const search=/^[0-9a-f-]{36}$/i.test(saved.org||'')?'?org='+encodeURIComponent(saved.org):'';
+  history.replaceState(null,'',location.pathname+search+hash)
+ }}catch{}
+}
+restoreReturn();
+let sessionRefreshPromise=null;
 async function refreshNexusSession(force=false){
- if(!state.auth||!state.jwt)return false;
- if(!force&&!jwtExpiresSoon(state.jwt))return true;
+ if(!state.jwt)return false;
+ if(!force&&state.portalExpiresAt*1000-Date.now()>180000)return true;
+ if(state.portalExpiresAt*1000<=Date.now())return false;
  if(sessionRefreshPromise)return sessionRefreshPromise;
  sessionRefreshPromise=(async()=>{
   try{
-   const result=await state.auth.getSession();
-   const session=result?.data?.session;
-   const user=result?.data?.user||session?.user;
-   if(user?.id&&String(user.id)!==state.subject)return false;
+   if(!state.auth){const {createAuthClient}=await import('https://esm.sh/@neondatabase/auth@0.5.0-beta?bundle');state.auth=createAuthClient(AUTH)}
+   const result=await state.auth.getSession(),session=result?.data?.session,account=result?.data?.user||session?.user;
+   if(!account?.id||String(account.id)!==state.subject)return false;
    let token=session?.access_token;
-   if(typeof token!=='string'||token.split('.').length!==3||jwtExpiresSoon(token,0)){
-    const response=await fetch(AUTH+'/token',{credentials:'include',cache:'no-store'});
-    if(response.ok){
-     const data=await response.json();
-     token=typeof data==='string'?data:data?.token||data?.data?.token||data?.access_token;
-    }
+   if(typeof token!=='string'||token.split('.').length!==3){
+    const r=await fetch(AUTH+'/token',{credentials:'include',cache:'no-store'});if(!r.ok)return false;
+    const j=await r.json();token=typeof j==='string'?j:j?.token||j?.data?.token||j?.access_token;
    }
-   if(typeof token!=='string'||token.split('.').length!==3||jwtExpiresSoon(token,0))return false;
-   state.jwt=token;
-   return true;
-  }catch(error){
-   console.warn('Renovação da sessão do Nexus indisponível:',error?.name||'erro');
-   return false;
-  }
+   if(typeof token!=='string'||token.split('.').length!==3)return false;
+   const r=await fetch('/api/portal-nexus/session',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}',cache:'no-store'});
+   if(!r.ok)return false;const data=await r.json();state.portalExpiresAt=data.expiresAt;return true;
+  }catch{return false}
  })();
  try{return await sessionRefreshPromise}finally{sessionRefreshPromise=null}
 }
 function requireNexusLogin(){
- state.jwt=null;
- $('app').hidden=true;
- $('signin').hidden=false;
- message('Sua sessão terminou e não pôde ser renovada. Entre novamente com sua conta AnnA One para continuar.',true);
+ state.jwt=null;state.workspaceEpoch++;state.org=null;state.role=null;state.projects=[];state.tasks=[];state.members=[];state.project=null;
+ document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+ $('app').hidden=true;$('signin').hidden=false;
+ showInviteSignin('Sua sessão terminou. Entre novamente pelo Portal AnnA One.');
 }
 async function api(route,options={}){
- // Renovar somente se necessário; uma renovação simultânea serve a todas as requisições.
+ const epoch=state.workspaceEpoch,scope=new URL(route,location.origin).searchParams.has('org');
  if(state.jwt)await refreshNexusSession();
- const request=()=>fetch(route,{...options,headers:{'Content-Type':'application/json','Authorization':'Bearer '+state.jwt,...(options.headers||{})},cache:'no-store'});
- let tokenUsed=state.jwt;
+ if(scope&&epoch!==state.workspaceEpoch)throw Error('A organização foi alterada.');
+ const request=()=>fetch(route,{...options,headers:{'Content-Type':'application/json',...(options.headers||{})},credentials:'same-origin',cache:'no-store'});
  let res=await request();
- if(res.status===401&&state.auth){
-  // Token antigo? Uma única tentativa de renovação antes de solicitar novo login.
-  const refreshed=state.jwt!==tokenUsed&&!jwtExpiresSoon(state.jwt,0)
-   ||await refreshNexusSession(true);
-  if(refreshed&&state.jwt&&state.jwt!==tokenUsed){
-   tokenUsed=state.jwt;
-   res=await request();
-  }
- }
- let data;try{data=await res.json()}catch{throw Error('Resposta inválida do servidor');}
+ if(res.status===401&&state.jwt&&await refreshNexusSession(true))res=await request();
+ let data;try{data=await res.json()}catch{throw Error('Resposta inválida do servidor')}
+ if(scope&&epoch!==state.workspaceEpoch)throw Error('A organização foi alterada. Atualize a operação.');
  if(!res.ok){
   if(res.status===401)requireNexusLogin();
+  if(res.status===403&&scope&&/organizaç|Portal|Conta sem acesso/.test(data.error||'')){state.workspaceEpoch++;state.org=null;state.role=null;state.projects=[];state.tasks=[];state.members=[];state.project=null;$('app').hidden=true;showInviteSignin('O acesso a esta organização foi alterado no Portal. Entre novamente para atualizar seus vínculos.');}
   throw Error(data.error||'Falha na operação');
  }
- return data;
+ return data
 }
-// Manter a sessão ativa durante o expediente sem gerar tráfego desnecessário.
-setInterval(()=>{
- if(state.jwt&&!document.hidden&&jwtExpiresSoon(state.jwt,300))
-  refreshNexusSession().catch(()=>{});
-},60000);
-document.addEventListener('visibilitychange',()=>{
- if(!document.hidden&&state.jwt)refreshNexusSession().catch(()=>{});
-});
+setInterval(()=>{if(state.jwt&&!document.hidden&&state.portalExpiresAt*1000-Date.now()<=300000)refreshNexusSession().catch(()=>{})},60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.jwt)refreshNexusSession().catch(()=>{})});
 const qs=()=>'?org='+encodeURIComponent(state.org);
 const treatmentLabels={pending:'Pendente',analysis:'Em análise',executing:'Em execução',waiting:'Aguardando retorno',blocked:'Bloqueada',resolved:'Resolvida'};
 
@@ -963,7 +952,7 @@ function showInvitationDelivery(data,email,role){
  $('invite-delivery-status').textContent=statuses[status]||'Convite criado. Utilize o link manual caso necessário.';
  $('invite-delivery-status').dataset.delivery=status;
  $('invite-mail').href='mailto:'+encodeURIComponent(email)+'?subject='+encodeURIComponent('Convite para AnnA Nexus')+
-  '&body='+encodeURIComponent('Você foi convidado para colaborar na AnnA Nexus. Entre com sua conta do Portal AnnA One usando o mesmo e-mail e acesse o convite válido por 7 dias:\n\n'+data.invite_url+'\n\nO acesso será liberado após aceitar o convite.');
+  '&body='+encodeURIComponent('Você foi convidado para colaborar na AnnA Nexus. Entre com sua conta do Portal AnnA One usando o mesmo e-mail e acesse o convite válido por 7 dias:\n\n'+data.invite_url+'\n\nO acesso ao módulo deve ser liberado no Portal; o convite vincula o projeto ou perfil operacional.');
 }
 async function loadInvitations(){
  const admin=state.role==='admin';
@@ -1022,101 +1011,22 @@ async function redeemInvitation(){
  if(result.project_id)state.pendingCard=result.project_id;
  return result;
 }
-function setInviteAuthMode(registration=false){
- $('signin-form').hidden=registration;
- $('signup-form').hidden=!registration;
- $('signin-switch-mode').textContent=registration?'Já tenho conta: entrar':'Primeiro acesso: criar senha';
- $('signin-title').textContent=registration?'Primeiro acesso — criar senha':'Entrar no AnnA Nexus';
- $('signin-feedback').textContent='';
- $('signin-recovery').hidden=registration;
- if(registration&&$('signin-email').value.trim())$('signup-email').value=$('signin-email').value.trim();
- if(!registration&&$('signup-email').value.trim())$('signin-email').value=$('signup-email').value.trim();
-}
 function showInviteSignin(messageText=''){
- const invite=!!invitationToken();
- $('invitation-intro').hidden=!invite;
+ const invite=!!invitationToken();$('invitation-intro').hidden=!invite;
  $('invitation-change-account').hidden=!invite||!state.subject;
- $('signin-description').textContent=invite
-  ?'Seu link individual foi reconhecido. Crie uma senha para começar ou entre se já possui conta AnnA One.'
-  :'Use sua conta do Portal AnnA One para acessar seus projetos.';
- // Invite links default to registration. Existing account holders may switch
- // to the normal sign-in form without ever losing the invitation fragment.
- if(invite&&!state.subject&&!messageText)setInviteAuthMode(true);
+ $('signin-description').textContent=invite?'O convite identifica o projeto. Cadastro, login e liberação pertencem ao Portal AnnA One.':'Acesse com sua conta do Portal AnnA One.';
  $('signin').hidden=false;
  if(messageText)$('signin-feedback').textContent=messageText;
 }
-$('logout').addEventListener('click',async()=>{
- if(!state.auth)return;
- const button=$('logout');button.disabled=true;
- try{
-  await state.auth.signOut();
-  state.jwt=null;state.subject=null;state.org=null;state.role=null;
-  state.project=null;state.projects=[];state.tasks=[];state.members=[];
-  $('app').hidden=true;
-  $('account').textContent='Não conectado';
-  $('signin-password').value='';
-  showInviteSignin('Sessão encerrada. Entre novamente para acessar o Nexus.');
-  message('Você saiu do AnnA Nexus.');
- }catch(error){
-  button.disabled=false;
-  message('Não foi possível encerrar a sessão: '+(error?.message||'tente novamente.'),true);
- }
-});
-$('signin-switch-mode').addEventListener('click',()=>setInviteAuthMode($('signup-form').hidden));
-$('invitation-change-account').addEventListener('click',async()=>{
- try{
-  if(!state.auth)return;
-  await state.auth.signOut();
-  state.jwt=null;state.subject=null;state.org=null;
-  $('signin-password').value='';
-  $('invitation-change-account').hidden=true;
-  setInviteAuthMode(false);
-  showInviteSignin('Entre com a conta que utiliza o mesmo e-mail do convite.');
-  message('Sessão anterior encerrada. Entre com a conta convidada.');
- }catch(error){message('Não foi possível trocar a conta. Atualize a página e tente novamente.',true)}
-});
-$('signup-form').addEventListener('submit',async event=>{
- event.preventDefault();
- const button=$('signup-button'),name=$('signup-name').value.trim(),
-  email=$('signup-email').value.trim().toLowerCase(),
-  password=$('signup-password').value;
- if(!name){$('signin-feedback').textContent='Informe seu nome.';return;}
- if($('signup-email').readOnly&&!email){$('signin-feedback').textContent='Não foi possível identificar o destinatário do convite.';return;}
- if(password!==$('signup-confirm').value){$('signin-feedback').textContent='As senhas não coincidem.';return;}
- button.disabled=true;
- $('signin-feedback').textContent='Criando seu acesso AnnA One…';
- try{
-  if(!state.auth)throw Error('Autenticação indisponível.');
-  if(!invitationToken())throw Error('Este link de convite não está disponível. Abra o convite recebido por e-mail.');
-  const result=await state.auth.signUp.email({name,email,password});
-  if(result?.error)throw result.error;
-  // A normal Neon Auth sign-up can immediately create a session. If it does
-  // not, sign in with the newly chosen password without storing it anywhere.
-  let session=await state.auth.getSession();
-  let account=session?.data?.user||session?.data?.session?.user;
-  if(!account){
-   const signed=await state.auth.signIn.email({email,password});
-   if(signed?.error)throw signed.error;
-   session=await state.auth.getSession();
-   account=session?.data?.user||session?.data?.session?.user;
-  }
-  $('signup-password').value='';$('signup-confirm').value='';
-  if(!account){
-   setInviteAuthMode(false);
-   $('signin-email').value=email;
-   $('signin-feedback').textContent='Sua conta foi criada. Entre com a senha que acabou de definir para concluir o convite.';
-   return;
-  }
-  $('signin-feedback').textContent='Conta criada! Concluindo o aceite do convite…';
-  await boot();
- }catch(error){
-  const code=String(error?.code||'').toUpperCase(),reason=String(error?.message||'').toLowerCase();
-  const existing=code.includes('EXIST')||reason.includes('already')||reason.includes('exist')||reason.includes('registered');
-  $('signin-feedback').textContent=existing
-   ?'Este e-mail já possui uma conta AnnA One. Escolha “Já tenho conta: entrar”. Se não possui senha, utilize “Recuperar senha”.'
-   :'Não foi possível concluir o cadastro. Confira os dados e tente novamente. Se já possui conta AnnA One, selecione “Já tenho conta: entrar”.';
- }finally{button.disabled=false;}
-});
+$('portal-enter').addEventListener('click',()=>{rememberReturn();location.assign(PORTAL_ENTRY)});
+async function leave(change=false){
+ try{const r=await fetch('/api/session/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!r.ok)throw Error('Sessão não encerrada. Tente novamente.');
+  if(change)rememberReturn();else try{sessionStorage.removeItem(RETURN_KEY)}catch{}
+  state.jwt=null;state.workspaceEpoch++;$('app').hidden=true;location.assign(PORTAL_ENTRY+(change?'?trocar=1':'?sair=1'));
+ }catch(e){message(e.message,true)}
+}
+$('logout').addEventListener('click',()=>leave());
+$('invitation-change-account').addEventListener('click',()=>leave(true));
 
 let logoUploadData=null;
 async function optimizeLogo(file){
@@ -2415,174 +2325,68 @@ async function loadHistory(taskId){
  }catch(e){list.textContent='Não foi possível carregar o histórico.';}
 }
 $('filter-treatment').addEventListener('change',renderTasks);
-async function boot(){
- message('Verificando login do Portal AnnA One…');
+async function selectWorkspace(institutionId){
+ const choice=state.organizations.find(o=>o.master_institution_id===institutionId);
+ if(!choice)throw Error('Instituição não autorizada.');
+ const select=$('org');select.disabled=true;state.workspaceEpoch++;state.org=null;state.role=null;
+ state.projects=[];state.tasks=[];state.members=[];state.project=null;state.institutionData=null;
+ currentApprovalProject=null;centralData={requests:[],projects:[]};teamAssignments={projects:[],tasks:[],subtasks:[]};selectedTeamCard=null;
+ logoUploadData=null;notificationInbox=[];calendarItems=[];calendarSelectedDay=null;reportSnapshot=null;dashboardSnapshot=null;
+ productionData=null;productionDashboardCards=[];draggedTaskId=null;editing=null;mode=null;
+ $('notify-header-count').hidden=true;$('notify-header').disabled=true;
+ document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('app').hidden=true;
+ message('Carregando organização '+choice.name+'…');
  try{
-  if(!state.auth){
-   const {createAuthClient}=await import('https://esm.sh/@neondatabase/auth@0.5.0-beta?bundle');
-   state.auth=createAuthClient(AUTH);
-  }
-  const session=await state.auth.getSession();
-  const account=session?.data?.user||session?.data?.session?.user;
-  if(!account){
-   state.subject=null;state.jwt=null;
-   $('account').textContent='Não conectado';
-   showInviteSignin();
-   if(invitationToken()){
-    try{await loadInvitationPreview();message('Convite válido. Crie sua senha para entrar e aceitar o convite.');}
-    catch(error){
-     $('signup-form').hidden=true;
-     $('signin-form').hidden=true;
-     $('signin-switch-mode').hidden=true;
-     $('signin-feedback').textContent=error.message||'Convite indisponível.';
-     message('Não foi possível validar o convite.',true);
-    }
-   }else message('Entre com sua conta existente do Portal AnnA One.');
-   return;
-  }
-  $('signin').hidden=true;
-  state.subject=String(account.id||'');state.accountName=String(account.name||'').trim();$('account').textContent=account.name||account.email||'Conta AnnA One';
-  let token=session?.data?.session?.access_token;
-  if(typeof token!=='string'||token.split('.').length!==3){
-   const r=await fetch(AUTH+'/token',{credentials:'include',cache:'no-store'});
-   if(r.ok){const j=await r.json();token=typeof j==='string'?j:j?.token||j?.data?.token||j?.access_token;}
-  }
-  if(typeof token!=='string'||token.split('.').length!==3)
-   throw Error('Não foi possível obter token de acesso validável. Confira a configuração central de identidade.');
-  state.jwt=token;
-  try{
-   await api('/api/profile/self',{method:'PUT',body:JSON.stringify({display_name:state.accountName})});
-  }catch(e){console.warn('Não foi possível sincronizar o perfil da conta:',e.message);}
-  let inviteAccepted=false;
-  if(invitationToken()){
-   try{await redeemInvitation();inviteAccepted=true}
-   catch(error){
-    $('app').hidden=true;
-    showInviteSignin(error.message||'Não foi possível aceitar o convite.');
-    message(error.message||'Convite indisponível. Confira sua conta e tente novamente.',true);
-    return;
-   }
-  }
-  const me=await api('/api/me');
-  state.organizations=me.organizations;
-  if(!me.organizations.length){
-   $('app').hidden=true;
-   showInviteSignin('Sua conta não possui uma organização ativa. Se recebeu um convite, abra o link individual fornecido pelo administrador.');
-   message('Conta autenticada, mas sem acesso a uma organização do Nexus.',true);
-   return;
-  }
-  const select=$('org');select.replaceChildren(...me.organizations.map(o=>{
-   const opt=document.createElement('option');opt.value=o.id;opt.textContent=String(o.display_name||'').trim()||o.name;return opt;
-  }));
-  const requestedOrg=new URLSearchParams(location.search).get('org');
-  const preferredOrg=state.inviteOrg||requestedOrg;
-  const initialOrg=preferredOrg&&me.organizations.some(o=>o.id===preferredOrg)?preferredOrg:me.organizations[0].id;
-  state.org=initialOrg;select.value=initialOrg;
-  const singleOrganization=me.organizations.length===1;
-  $('org-control').classList.toggle('org-single',singleOrganization);
-  select.hidden=singleOrganization;select.disabled=singleOrganization;
-  $('nexus-org-label').hidden=singleOrganization;
-  $('org-current').textContent='Consultando empresa vinculada…';
-  select.onchange=async()=>{
-   try{
-    state.org=select.value;state.tasks=[];state.project=null;
-    if(state.institutionData)populateInvitationCompanyChoices(state.institutionData);
-    await refreshProjects();
-    if(state.role!=='guest'){await loadMembers();renderProjects();}else state.members=[];
-    renderBrand();await loadNotifications();
-    show(state.role==='guest'?'projects':'overview');
-   }catch(e){message(e.message,true)}
-  };
+  const selected=await api('/api/workspace/select',{method:'POST',body:JSON.stringify({institution_id:institutionId})});
+  const o=selected.organization;state.org=o.id;state.role=o.role;
+  state.organizations=state.organizations.map(v=>v.master_institution_id===institutionId?{...o,name:choice.name}:v);
+  select.value=institutionId;try{sessionStorage.setItem('nexus-workspace-'+state.subject,institutionId)}catch{}
+  $('org-current').textContent=choice.name;showInstitutionInviter(null);
+  $('institution-select').hidden=true;$('institution-select-label').hidden=true;$('institution-selection-note').hidden=true;
+  state.institutionData=await api('/api/me/institution');populateInvitationCompanyChoices(state.institutionData);
   await refreshProjects();
   if(state.role!=='guest'){await loadMembers();renderProjects();}else state.members=[];
   renderBrand();await loadNotifications();
-  $('app').hidden=false;
-  show(state.role==='guest'?'projects':'overview');
-  // Consulta não bloqueante: o Nexus pode abrir mesmo se o serviço do Portal estiver lento.
-  const institutionSelect=$('institution-select');
-  institutionSelect.hidden=true;
-  $('institution-select-label').hidden=true;
-  $('institution-selection-note').hidden=true;
-  institutionSelect.replaceChildren();
-  api('/api/me/institution').then(data=>{
-   state.institutionData=data;
-   populateInvitationCompanyChoices(data);
-   // O Portal fornece vínculos institucionais reais; IDs evitam confundir nomes iguais.
-   const institutions=Array.isArray(data.institutions)
-    ?data.institutions.filter(item=>item&&typeof item.id==='string'&&typeof item.name==='string'&&item.name.trim())
-    :[];
-   if(institutions.length===1){
-    $('org-current').hidden=false;
-    $('org-current').textContent=institutions[0].name;
-    showInstitutionInviter(institutions[0]);
-    return;
-   }
-   if(institutions.length>1){
-    const preferenceKey='anna-nexus-institution-'+state.subject;
-    let preferred='';
-    try{preferred=localStorage.getItem(preferenceKey)||''}catch{}
-    const selected=institutions.some(item=>item.id===preferred)?preferred:institutions[0].id;
-    institutionSelect.replaceChildren(...institutions.map(item=>{
-     const option=document.createElement('option');option.value=item.id;option.textContent=item.name;return option;
-    }));
-    institutionSelect.value=selected;
-    showInstitutionInviter(institutions.find(item=>item.id===selected));
-    institutionSelect.hidden=false;
-    $('institution-select-label').hidden=false;
-    $('institution-selection-note').hidden=false;
-    $('org-current').hidden=true;
-    institutionSelect.onchange=()=>{
-     // A escolha não troca permissões ou o banco: a organização Nexus é independente.
-     try{localStorage.setItem(preferenceKey,institutionSelect.value)}catch{}
-     showInstitutionInviter(institutions.find(item=>item.id===institutionSelect.value));
-    };
-    return;
-   }
-   showInstitutionInviter(null);
-   $('org-current').hidden=false;
-   $('org-current').textContent=data.institution_status==='unlinked'
-    ?'Nenhuma empresa vinculada ao seu cadastro no Portal AnnA One'
-    :'Cadastro da empresa temporariamente indisponível';
-  }).catch(()=>{
-   showInstitutionInviter(null);
-   $('org-current').hidden=false;
-   $('org-current').textContent='Cadastro da empresa temporariamente indisponível';
-  });
-  const linkedCard=state.pendingCard||/^#card=([0-9a-f-]{36})$/i.exec(location.hash)?.[1];
-  if(linkedCard){
-   const card=state.projects.find(p=>p.id===linkedCard);
-   if(card){state.pendingCard=null;history.replaceState(null,'',location.pathname+location.search);await openProject(card);}
-  }
-  message(inviteAccepted?'Convite aceito! Você já pode acessar os projetos autorizados.':'');
+  $('app').hidden=false;show(state.role==='guest'?'projects':'overview');message('');
  }catch(e){
-  message(e.message||'Não foi possível iniciar o Nexus.',true);
-  $('app').hidden=true;
-  showInviteSignin(e.message||'Falha ao carregar a conta.');
- }
+  $('app').hidden=true;showInviteSignin(e.message||'Não foi possível selecionar a organização.');throw e;
+ }finally{select.disabled=state.organizations.length===1;$('notify-header').disabled=!state.org}
+}
+async function boot(){
+ message('Verificando sessão do Portal AnnA One…');
+ try{
+  const session=await fetch('/api/session',{credentials:'same-origin',cache:'no-store'});
+  const account=await session.json().catch(()=>({}));
+  if(!session.ok){
+   state.subject=null;state.jwt=null;$('account').textContent='Não conectado';
+   showInviteSignin(account.error||'Entre pelo Portal AnnA One.');
+   if(invitationToken())try{await loadInvitationPreview()}catch(e){$('signin-feedback').textContent=e.message}
+   return;
+  }
+  state.subject=String(account.subject);state.accountName=String(account.name||'').trim();state.jwt='portal-session';state.portalExpiresAt=account.expiresAt;
+  $('account').textContent=account.name||account.email||'Conta AnnA One';$('signin').hidden=true;
+  try{await api('/api/profile/self',{method:'PUT',body:JSON.stringify({display_name:state.accountName})})}catch(e){console.warn('Perfil não sincronizado.')}
+  let inviteAccepted=false;
+  if(invitationToken()){
+   try{await redeemInvitation();inviteAccepted=true}
+   catch(e){$('app').hidden=true;showInviteSignin(e.message);message(e.message,true);return}
+  }
+  const me=await api('/api/me');state.organizations=me.organizations;
+  if(!state.organizations.length){showInviteSignin(me.master?'Nenhuma organização Nexus configurada. Sincronize a instituição no Master do Portal.':'Nenhuma organização Nexus autorizada. Solicite a liberação ao administrador no Portal.');return}
+  const select=$('org');select.replaceChildren(...state.organizations.map(o=>new Option(o.name,o.master_institution_id)));
+  let remembered='';try{remembered=sessionStorage.getItem('nexus-workspace-'+state.subject)||''}catch{}
+  const preferred=state.inviteOrg||new URLSearchParams(location.search).get('org')||remembered;
+  const initial=state.organizations.find(o=>o.id===preferred||o.master_institution_id===preferred)||state.organizations.find(o=>o.workspace_ready)||state.organizations[0];
+  const single=state.organizations.length===1;
+  $('org-control').classList.toggle('org-single',single);select.hidden=single;select.disabled=single;$('nexus-org-label').hidden=single;
+  select.onchange=()=>selectWorkspace(select.value).catch(e=>message(e.message,true));
+  await selectWorkspace(initial.master_institution_id);
+  const linkedCard=state.pendingCard||/^#card=([0-9a-f-]{36})$/i.exec(location.hash)?.[1];
+  if(linkedCard){const card=state.projects.find(p=>p.id===linkedCard);if(card){state.pendingCard=null;history.replaceState(null,'',location.pathname+location.search);await openProject(card)}}
+  message(inviteAccepted?'Convite aceito! Você já pode acessar os projetos autorizados.':'');
+ }catch(e){message(e.message||'Não foi possível iniciar o Nexus.',true);$('app').hidden=true;showInviteSignin(e.message)}
 }
 
- $('signin-form').addEventListener('submit',async e=>{
- e.preventDefault();
- const button=$('signin-button');button.disabled=true;
- $('signin-feedback').textContent='';
- message('Autenticando com sua conta AnnA One…');
- try{
-  if(!state.auth)throw Error('Serviço de autenticação ainda não disponível. Atualize a página.');
-  const result=await state.auth.signIn.email({email:$('signin-email').value.trim(),password:$('signin-password').value});
-  if(result?.error){
-   const code=String(result.error.code||result.error.status||'').toLowerCase();
-   const details=String(result.error.message||'').toLowerCase();
-   const invalid=/invalid.credentials|invalid.password|invalid.email|invalid login|incorrect|wrong password|401/.test(code+' '+details);
-   const limited=/429|too.many|rate.limit/.test(code+' '+details);
-   throw Error(invalid?'E-mail ou senha não reconhecidos. Confira seus dados ou recupere o acesso.':limited?'Muitas tentativas de acesso. Aguarde antes de tentar novamente.':'O serviço de autenticação não concluiu o login. Tente novamente mais tarde.');
-  }
-  $('signin-password').value='';
-  await boot();
- }catch(error){
-  const feedback=error?.message||'Não foi possível concluir o acesso. Tente novamente.';
-  message(feedback,true);$('signin-feedback').textContent=feedback;
- }finally{button.disabled=false}
-});
 let navigationBusy=false;
 document.querySelectorAll('[data-view]').forEach(x=>x.addEventListener('click',async()=>{
  if(!state.org||navigationBusy)return;

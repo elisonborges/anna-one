@@ -1,0 +1,23 @@
+name: AnnA One - Acesso Agenda
+on:
+  push:
+    branches: [main, feature/agenda-acesso-central]
+    paths: ['app/agenda-acesso.html','app/login-neon.html','app/index.html','app/home-preview.html','app/modulo-preview.html','agenda/index.html','tests/agenda-portal-access.mjs','.github/workflows/agenda-portal-access.yml']
+  pull_request:
+    branches: [main]
+    paths: ['app/agenda-acesso.html','app/login-neon.html','app/index.html','app/home-preview.html','app/modulo-preview.html','agenda/index.html','tests/agenda-portal-access.mjs','.github/workflows/agenda-portal-access.yml']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+          python3 -m http.server 8081 --bind 127.0.0.1 > /tmp/anna-agenda-portal.log 2>&1 &
+          node tests/agenda-portal-access.mjs

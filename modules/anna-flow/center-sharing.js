@@ -1,4 +1,5 @@
 'use strict';
+const workflow=require('./workflow-core');
 const auth=require('./auth-api'),central=require('./central-auth'),journey=require('./journey-events');
 const id=v=>{if(typeof v==='boolean'||!/^\d+$/.test(String(v??''))||!Number.isSafeInteger(Number(v))||Number(v)<1)throw new Invalid(400,'Identificador inválido');return Number(v)};
 const same=(a,b)=>String(a)===String(b);
@@ -136,6 +137,7 @@ async function operation(req,pool,deviceApi){
   if(!(await db.query(routeSelect+' AND r.id=$1 AND s.unit_id=$2 AND s.client_id=$3',[rid,unit,user.client_id])).rowCount)fail(403,'Rota desativada');
   const current=source.currents[String(desk)];
   if(!current||current.code!==a.expectedCode||current.calledAt!==a.expectedCalledAt)fail(409,'A chamada mudou. Atualize o atendimento antes de encaminhar');
+  await workflow.assertCrossAllowed(db,current.journeyId);
   const result=moveTicket(source,dest,desk,route,reason);
   await db.query('INSERT INTO flow_center_open_tickets(journey_id,origin_unit_id,code) VALUES($1,$2,$3) ON CONFLICT(journey_id) DO NOTHING',[result.journeyId,unit,result.code]);
   for(const r of runtimes.rows)await db.query('UPDATE flow_client_runtime SET state=$2::jsonb,revision=revision+1,updated_at=now() WHERE unit_id=$1',[r.unit_id,JSON.stringify(same(r.unit_id,unit)?source:dest)]);

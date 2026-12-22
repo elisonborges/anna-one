@@ -1,4 +1,5 @@
 'use strict';
+const workflow=require('./workflow-core');
 const crypto=require('node:crypto'),auth=require('./auth-api'),digital=require('./digital-ticket-api');
 const keys=['alerts','estimates','survey','companion','cancel_waiting','more_time'];
 const defaults=Object.freeze(Object.fromEntries(keys.map(k=>[k,false])));
@@ -97,7 +98,7 @@ async function owner(db,t,action,a){
  if(action==='cancel'){
   if(!p.cancel_waiting||!found.waiting||found.waiting.centerJourney||found.waiting.centerHandoff||(await db.query('SELECT 1 FROM flow_center_open_tickets WHERE journey_id=$1',[t.journey_id])).rowCount)throw invalid(409,'Somente uma senha em espera na unidade de origem pode ser cancelada.');
   rt.state.queue=found.queue.filter(x=>x.journeyId!==t.journey_id);
-  await db.query("INSERT INTO flow_journey_events(journey_id,client_id,unit_id,kind,service_id) VALUES($1,$2,$3,'cancel',$4)",[t.journey_id,t.client_id,unit,found.waiting.serviceId]);
+  await db.query("INSERT INTO flow_journey_events(journey_id,client_id,unit_id,kind,service_id) VALUES($1,$2,$3,'cancel',$4)",[t.journey_id,t.client_id,unit,found.waiting.serviceId]);await workflow.cancel(db,t.journey_id);
   await db.query('UPDATE flow_experience_companions SET revoked_at=now() WHERE journey_id=$1 AND revoked_at IS NULL',[t.journey_id]);
  }else{
   if(!p.more_time||!found.called||found.called.centerJourney||had('more_time'))throw invalid(409,'Solicitação de tempo indisponível.');

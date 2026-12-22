@@ -3,6 +3,7 @@ const journey=require('./journey-events');
 const sharing=require('./center-sharing');
 const reception=require('./reception-api');
 const digital=require('./digital-ticket-api');
+const workflow=require('./workflow-core');
 const id=v=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<1)throw Error('Identificador inválido');return n};
 const safe=(v,n=100)=>typeof v==='string'?v.trim().slice(0,n):'';
 const read=async req=>{let body='';for await(const c of req){body+=c;if(body.length>10000)throw Error('Corpo muito grande')}return JSON.parse(body)};
@@ -64,7 +65,7 @@ async function issueTicket(client,{state,unit,scope,services,user,a,digitalToken
  const reserved=await client.query('SELECT code FROM flow_center_open_tickets WHERE origin_unit_id=$1',[unit]);
  const numbering=nextTicketNumber(state,key,issuedAt,reserved.rows);
  const code=(priority==='preferencial'?'P':'A')+'-'+serviceId+'-'+String(numbering.number).padStart(3,'0');
- const eventTicket={code,serviceId,priority,issuedAt:issuedAt.toISOString(),...(paymentType?{paymentType,providerName}: {})};journey.ensure(eventTicket);await reception.save(client,person,user,unit,serviceId,eventTicket,state);const digitalReceipt=await digital.issue(client,scope,eventTicket,digitalToken);state.queue.push(eventTicket);const result={code,paymentType,providerName,issuedAt:issuedAt.toISOString(),serviceName:services.find(s=>Number(s.id)===serviceId)?.name||'',unitName:scope.name,institutionName:scope.institution_name,serviceStartLocal:numbering.openingTime?numbering.day+'T'+numbering.openingTime:null,timeZone:numbering.zone,paperWidth:['58','80','a4'].includes(state.ticketSettings?.paperWidth)?state.ticketSettings.paperWidth:'58'};
+ const eventTicket={code,serviceId,priority,issuedAt:issuedAt.toISOString(),...(paymentType?{paymentType,providerName}: {})};journey.ensure(eventTicket);await workflow.pin(client,scope,eventTicket,user);await reception.save(client,person,user,unit,serviceId,eventTicket,state);const digitalReceipt=await digital.issue(client,scope,eventTicket,digitalToken);state.queue.push(eventTicket);const result={code,paymentType,providerName,issuedAt:issuedAt.toISOString(),serviceName:services.find(s=>Number(s.id)===serviceId)?.name||'',unitName:scope.name,institutionName:scope.institution_name,serviceStartLocal:numbering.openingTime?numbering.day+'T'+numbering.openingTime:null,timeZone:numbering.zone,paperWidth:['58','80','a4'].includes(state.ticketSettings?.paperWidth)?state.ticketSettings.paperWidth:'58'};
  return {result,eventTicket,digitalReceipt};
 }
 
@@ -112,12 +113,14 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  if(active(state,id(a.destinationId)))throw Error('Conclua o atendimento deste guichê antes de chamar outra senha');
  const serviceId=id(a.serviceId);if(!serviceIds.has(serviceId))throw Error('Serviço não pertence à unidade');
  const dest=id(a.destinationId);
+ await workflow.assertDeskAvailable(client,unit,dest);
  const destination=await client.query('SELECT id,name FROM flow_client_destinations WHERE unit_id=$1 AND id=$2 AND active=true',[unit,dest]);
  if(!destination.rowCount)throw Error('Destino não pertence à unidade');
  const eligible=q=>q.serviceId===serviceId&&(!q.centerHandoff?.requiresAcceptance||q.centerHandoff.accepted===true);
  let idx=state.queue.findIndex(q=>eligible(q)&&q.priority==='preferencial');
  if(idx<0)idx=state.queue.findIndex(eligible);
  if(idx<0)throw Error(state.queue.some(q=>q.serviceId===serviceId)?'Encaminhamento aguarda aceite administrativo':'Fila vazia');
+ await workflow.checkServingRole(client,state.queue[idx],user);
  const called={...state.queue.splice(idx,1)[0],destinationId:dest,destination:destination.rows[0].name,calledAt:new Date().toISOString()};
  journey.ensure(called);if(called.centerHandoff&&!called.centerHandoff.accepted){
   called.centerHandoff.accepted=true;
@@ -167,6 +170,7 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  if(!serviceIds.has(target))throw Error('O serviço de destino não pertence à unidade');
  if(Number(original.serviceId)===target)throw Error('Selecione um serviço diferente do atual');
  if(state.queue.some(q=>q.code===original.code))throw Error('Esta senha já está na fila');
+ await workflow.transition(client,unit,original,target,a.workflowOutcome||'sempre',user);
  const transferAt=new Date().toISOString();
  const h=state.history.find(x=>x.code===original.code&&x.status==='chamado'&&Number(x.destinationId)===destId);
  if(h){h.status='encaminhado';h.transferredToServiceId=target;h.transferredAt=transferAt;}
@@ -191,7 +195,7 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  }
  case 'finish':{
  const ticket=active(state,destId);if(!ticket)throw Error('Sem atendimento ativo neste guichê');
- journey.ensure(ticket);eventTicket=ticket;const h=state.history.find(x=>x.code===ticket.code&&x.status==='chamado'&&Number(x.destinationId)===destId);if(h)h.status='concluido';
+ journey.ensure(ticket);await workflow.finish(client,unit,ticket,user);eventTicket=ticket;const h=state.history.find(x=>x.code===ticket.code&&x.status==='chamado'&&Number(x.destinationId)===destId);if(h)h.status='concluido';
  result={code:ticket.code,destinationId:destId};setActive(state,destId,null);state.completed++;break}
  default:throw Error('Operação inválida');
  }

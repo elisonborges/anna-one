@@ -1,7 +1,7 @@
 (()=>{'use strict';
 const $=id=>document.getElementById(id);
 let token='',deviceMode=false,deviceCredential='',deviceCatalog=null;
-let receptionPolicy=null,policyEpoch=0;
+let receptionPolicy=null,policyEpoch=0,receiptTimer=null;
 let coverage={enabled:false,allowPrivate:true,providers:[]},paymentType='';
 const note=(id,text)=>$(id).textContent=text;
 function linked(){try{const x=JSON.parse(localStorage.getItem('annaFlowDevice')||'null');return x?.status==='active'&&typeof x.credential==='string'?x:null}catch{return null}}
@@ -35,7 +35,10 @@ function showReceipt(data,serviceId,priority){
  $('receiptCoverageRow').hidden=!coverageText;note('receiptCoverage',coverageText);
  note('receiptIssued',value.issuedAt?formatEmission(value.issuedAt,zone):'Não informado');
  note('receiptStart',formattedStart);
- $('receipt').hidden=false;$('receiptTools').hidden=false;
+ clearDigital();
+ if(value.digitalTicket){try{const info=value.digitalTicket,url=window.flowDigitalQR.url(info.token,location.origin);$('digitalLink').href=url;window.flowDigitalQR.draw($('receiptQR'),url);$('receiptDigital').dataset.print=String(info.printQr===true);$('receiptDigital').hidden=false;note('digitalExpiry','Válido até '+formatEmission(info.expiresAt,zone));}catch(e){note('message','Senha emitida. A imagem QR não pôde ser renderizada.');}}
+ $('receipt').hidden=false;$('receiptTools').hidden=false;$('hideReceipt').hidden=false;
+ if(deviceMode){receiptTimer=setTimeout(()=>{clearReceipt();note('ticket','');},120000);}
  $('receipt').dataset.width=$('receiptWidth').value;
 }
 function sampleReceipt(){
@@ -48,9 +51,12 @@ function sampleReceipt(){
  $('receipt').dataset.sample='true';
  $('receiptSample').hidden=false;
  $('receiptCoverageRow').hidden=true;
+ try{const sampleUrl=new URL('/digital-ticket.html#AMOSTRA',location.origin).href;window.flowDigitalQR.draw($('receiptQR'),sampleUrl);$('receiptDigital').dataset.print='true';$('receiptDigital').hidden=false;note('digitalExpiry','QR de teste — não contém senha válida');$('digitalLink').href=sampleUrl;}catch{}
  note('message','AMOSTRA de impressão criada sem emissão de senha nem alteração na fila. Selecione o papel e clique em Imprimir senha para testar.');
 }
+function clearDigital(){clearTimeout(receiptTimer);receiptTimer=null;$('receiptDigital').hidden=true;$('digitalLink').removeAttribute('href');$('receiptQR').width=$('receiptQR').height=1;note('digitalExpiry','');}
 function clearReceipt(){
+ clearDigital();$('hideReceipt').hidden=true;
  $('receipt').hidden=true;$('receiptTools').hidden=true;$('receipt').dataset.sample='false';$('receiptSample').hidden=true;
 }
 function choosePriority(value){
@@ -151,7 +157,7 @@ $('issue').onclick=async()=>{
   const path='/api/tenant?unit='+encodeURIComponent(unit);let d;
   try{d=await api(path,'POST',payload)}catch(e){if(!person||!e.message.startsWith('POSSIVEL_DUPLICIDADE:')||!confirm('Já existe atendimento aberto semelhante. Confirma uma nova senha após verificar com o cidadão?'))throw e;d=await api(path,'POST',{...payload,reception:{...person,confirmDuplicate:true}})}
   clearPerson();
-  note('ticket',d.result.code);showReceipt(d,serviceId,$('priority').value);$('receipt').dataset.sample='false';$('receiptSample').hidden=true;note('message','Senha emitida com sucesso. Utilize Imprimir senha se desejar um comprovante.');
+  note('ticket',d.result.code);showReceipt(d,serviceId,$('priority').value);$('receipt').dataset.sample='false';$('receiptSample').hidden=true;note('message',d.result.digitalTicket&&!$('receiptDigital').hidden?'Senha emitida. Escaneie o QR ou imprima o comprovante.':'Senha emitida com sucesso. Utilize Imprimir senha se desejar um comprovante.');
  }catch(e){note('message',e.message)}finally{$('issue').disabled=false}
 };
 $('chooseNormal').onclick=()=>choosePriority('normal');
@@ -160,6 +166,7 @@ $('choosePrivate').onclick=()=>chooseCoverage('particular');
 $('chooseInsurance').onclick=()=>chooseCoverage('convenio');
 $('testPrint').onclick=sampleReceipt;
 $('receiptWidth').addEventListener('change',()=>{$('receipt').dataset.width=$('receiptWidth').value});
+$('hideReceipt').onclick=()=>{clearReceipt();note('ticket','');};
 $('printTicket').onclick=()=>{if(!$('receipt').hidden)window.print()};
 $('logout').onclick=async()=>{
  if(deviceMode){location.assign('/device.html');return}

@@ -7,6 +7,7 @@ import {neon} from '@neondatabase/serverless';
 import {createRemoteJWKSet,decodeJwt} from 'jose';
 import {readBearer,verifyPortalIdentity,masterStatusError} from './portal-auth.mjs';
 import {handleProduction} from './production.mjs';
+import {createDirectoryClient,hashEmail,validSubject,centralRole,withinCentralRole,cappedDirectoryRole} from './directory-client.mjs';
 import {PORTAL_ORIGINS,NEXUS_ORIGIN,cookieAssertion,portalCookie,clearCookie,institutionScope,effectiveRole,centralResolver} from './nexus-access.mjs';
 
 const vars=['DATABASE_URL','AUTH_JWKS_URL','AUTH_ISSUER'];
@@ -98,6 +99,70 @@ async function workspaceList(subject,context){
   return {id:o?.id||null,name:scope.name,display_name:o?.display_name||scope.name,logo_url:o?.logo_url||'',master_institution_id:scope.institution_id,role,workspace_ready:!!o};
  }).filter(Boolean);
 }
+const directory=createDirectoryClient();
+async function centralInstitution(org){
+ const [row]=await sql`SELECT master_institution_id,module_enabled FROM teamhub.organizations WHERE id=${org}`;
+ if(!row?.master_institution_id||row.module_enabled!==true)bad('Organização sem disponibilidade central.',403);
+ return row.master_institution_id;
+}
+async function centralMembers(org,subjects){return directory.check(await centralInstitution(org),subjects)}
+async function assertCentralMembers(org,subjects){
+ const ids=[...new Set(subjects.filter(Boolean))];
+ if(!ids.length)return new Map();
+ if(ids.some(s=>!validSubject(s)))bad('Identidade institucional inválida.',400);
+ const authorized=await centralMembers(org,ids);
+ if(ids.some(s=>!authorized.has(s)))bad('Um ou mais integrantes não têm o Nexus liberado nesta instituição pelo Portal.',403);
+ return authorized
+}
+async function assertCentralRecipient(org,subject,email){
+ const recipient=(await assertCentralMembers(org,[subject])).get(subject);
+ if(recipient.email_hash!==hashEmail(email))bad('E-mail desatualizado. Sincronize a equipe pelo Portal.',403);
+ return recipient
+}
+async function assertCentralManager(org,subject){
+ const member=(await assertCentralMembers(org,[subject])).get(subject);
+ if(!withinCentralRole('manager',member.role))bad('O perfil central não permite gerir projetos.',403);
+ return member;
+}
+async function assertInviteTarget(org,email,requestedRole){
+ const recipient=await directory.lookup(await centralInstitution(org),email);
+ if(!recipient||!withinCentralRole(requestedRole,recipient.role))bad('Libere primeiro esta conta e o perfil correspondente no Portal AnnA One. O convite não concede acesso central.',403);
+ return recipient;
+}
+async function inviteIssuerAllowed(org,issuer,projectId){
+ const authorized=(await assertCentralMembers(org,[issuer])).get(issuer);
+ if(authorized.role==='master')return true;
+ const [m]=await sql`SELECT role,active FROM teamhub.memberships WHERE organization_id=${org} AND auth_subject=${issuer}`;
+ const role=m?.active?cappedDirectoryRole(m.role,authorized.role):null;
+ if(role==='admin')return true;
+ if(role==='manager'&&projectId){
+  const [p]=await sql`SELECT manager_subject FROM teamhub.projects WHERE organization_id=${org} AND id=${projectId} AND archived_at IS NULL`;
+  if(p?.manager_subject===issuer)return true;
+ }
+ bad('O responsável pelo convite não está mais autorizado. Solicite um novo convite.',403);
+}
+async function invitationAuthorization(invitationId,email,role){
+ const [inv]=await sql`SELECT organization_id,project_id,invited_by_subject,email,role FROM teamhub.invitations
+ WHERE id=${invitationId} AND status='pending' AND expires_at>now()`;
+ if(!inv||inv.email!==email||inv.role!==role)bad('Convite indisponível.',403);
+ await inviteIssuerAllowed(inv.organization_id,inv.invited_by_subject,inv.project_id);
+ return assertInviteTarget(inv.organization_id,email,role);
+}
+async function eligibleEmail(org,recipient,email){
+ const allowed=await centralMembers(org,[recipient]);
+ const member=allowed.get(recipient);
+ return !!member&&member.email_hash===hashEmail(email)
+}
+let directoryProbe=null,directoryProbeAt=0,directoryProbePromise=null;
+async function directoryHealth(){
+ if(!directory.configured())return 'not_configured';
+ if(directoryProbe&&Date.now()-directoryProbeAt<300000)return directoryProbe;
+ if(!directoryProbePromise)directoryProbePromise=(async()=>{
+  try{await directory.probe();directoryProbe='connected'}catch{directoryProbe='unavailable'}
+  directoryProbeAt=Date.now();return directoryProbe
+ })().finally(()=>directoryProbePromise=null);
+ return directoryProbePromise
+}
 function requireEditor(role){if(!['admin','manager','member'].includes(role))bad('Operação não autorizada.',403);}
 function requireManager(role){if(!['admin','manager'].includes(role))bad('Operação reservada ao gestor.',403);}
 
@@ -112,6 +177,7 @@ async function checkAssignees(org,values){
  if(arr.length){
   const rows=await sql`SELECT auth_subject FROM teamhub.memberships WHERE organization_id=${org} AND active=true AND auth_subject IN (SELECT jsonb_array_elements_text(${JSON.stringify(arr)}::jsonb))`;
   if(rows.length!==arr.length)bad('Um ou mais responsáveis não estão ativos na organização.',403);
+  await assertCentralMembers(org,arr);
  }
  return arr;
 }
@@ -156,6 +222,7 @@ async function notifyDirectCardAssignment(org,actor,recipient,projectId,projectN
 }
 async function verifyProjectRecipients(org,projectId,subjects){
  if(!subjects.length)return;
+ await assertCentralMembers(org,subjects);
  const rows=await sql`SELECT access_mode,owner_subject,manager_subject FROM teamhub.projects WHERE id=${projectId} AND organization_id=${org}`;
  if(!rows.length)bad('Projeto não encontrado.',404);
  if(rows[0].access_mode!=='restricted')return;
@@ -254,6 +321,11 @@ function inviteEmailContent({organizationName,logoUrl,role,inviteUrl}){
  return {subject,html,text:textBody};
 }
 async function dispatchInvitationEmail({invitationId,email,role,inviteUrl,organizationName,logoUrl,attempt=0}){
+ try{await invitationAuthorization(invitationId,email,role)}catch(e){
+  await sql`UPDATE teamhub.invitations SET email_status='blocked',email_error='Autorização do Portal não confirmada; envio bloqueado.',email_attempted_at=now() WHERE id=${invitationId}`;
+  return {delivery:'manual',email_status:'blocked'};
+ }
+
  if(!emailTransportConfigured()){
   await sql`UPDATE teamhub.invitations SET email_status='not_configured',
    email_error='Envio automático não configurado no ambiente.',
@@ -291,6 +363,17 @@ async function dispatchInvitationEmail({invitationId,email,role,inviteUrl,organi
  }
 }
 async function sendCardNotificationEmail(email,card,company,cardId,noticeId,organizationId,assignmentCount=1){
+ // Recheck recipient and card assignment immediately before calling Resend.
+ const [notice]=await sql`SELECT n.recipient_subject,n.recipient_email,n.assignment_count FROM teamhub.card_email_notices n
+ JOIN teamhub.memberships m ON m.organization_id=n.organization_id AND m.auth_subject=n.recipient_subject AND m.active
+ JOIN teamhub.projects p ON p.id=n.project_id AND p.organization_id=n.organization_id AND p.archived_at IS NULL
+ WHERE n.id=${noticeId} AND n.organization_id=${organizationId} AND n.project_id=${cardId} AND n.assignment_count=${assignmentCount}
+ AND (EXISTS(SELECT 1 FROM teamhub.project_members pm WHERE pm.organization_id=n.organization_id AND pm.project_id=n.project_id AND pm.auth_subject=n.recipient_subject)
+ OR EXISTS(SELECT 1 FROM teamhub.production_assignments pa WHERE pa.organization_id=n.organization_id AND pa.project_id=n.project_id AND pa.auth_subject=n.recipient_subject))`;
+ if(!notice||notice.recipient_email!==email)return {status:'blocked',error:'Atribuição ou destinatário não confirma o envio.'};
+ try{if(!await eligibleEmail(organizationId,notice.recipient_subject,email))return {status:'blocked',error:'Acesso ou e-mail não confirmado no Portal.'}}
+ catch(e){if(e.status===403)return {status:'blocked',error:'Instituição sem autorização no Portal.'};return {status:'queued',error:'Diretório do Portal indisponível; aguardando nova tentativa.'}}
+
  if(!emailTransportConfigured())return {status:'not_configured'};
  try{
   const link=NEXUS_INVITE_URL+'?org='+encodeURIComponent(organizationId)+'#card='+cardId;
@@ -347,7 +430,7 @@ async function retryCardAssignmentEmails(){
     n.project_id,n.id,n.organization_id,n.assignment_count);
    await sql`UPDATE teamhub.card_email_notices SET
      status=${result.status},provider_id=${result.id||null},
-     error_message=${result.error||null}
+     error_message=${result.error||null},retry_attempts=CASE WHEN ${result.status}='queued' THEN GREATEST(0,retry_attempts-1) ELSE retry_attempts END
      WHERE id=${n.id} AND assignment_count=${n.assignment_count}`;
   }
  }catch(e){console.warn('Nexus card email retries unavailable:',String(e.message||'Unknown').slice(0,130))}
@@ -370,11 +453,21 @@ async function processEmailOutbox(){
     AND NOT EXISTS(SELECT 1 FROM teamhub.email_delivery_log e WHERE e.notification_id=n.id)
    ORDER BY n.created_at ASC LIMIT 15`;
   for(const n of pending){
+   let eligible;
+   try{eligible=await eligibleEmail(n.organization_id,n.recipient_subject,n.email)}
+   catch(e){if(e.status===403)eligible=false;else continue}
+   if(!eligible){
+    await sql`INSERT INTO teamhub.email_delivery_log(notification_id,organization_id,recipient_subject,recipient_email,status,error_message)
+     VALUES(${n.id},${n.organization_id},${n.recipient_subject},${n.email},'failed','Bloqueado: autorização ou e-mail não confirmado no Portal.')
+     ON CONFLICT(notification_id) DO NOTHING`;
+    continue;
+   }
    const claim=await sql`INSERT INTO teamhub.email_delivery_log(notification_id,organization_id,recipient_subject,recipient_email,status,error_message)
     VALUES(${n.id},${n.organization_id},${n.recipient_subject},${n.email},'failed','processing')
     ON CONFLICT(notification_id) DO NOTHING RETURNING id`;
    if(!claim.length)continue;
    try{
+    if(!await eligibleEmail(n.organization_id,n.recipient_subject,n.email)){await sql`UPDATE teamhub.email_delivery_log SET status='failed',error_message='Bloqueado: autorização mudou no Portal.' WHERE id=${claim[0].id}`;continue}
     const response=await fetch('https://api.resend.com/emails',{
      method:'POST',
      headers:{Authorization:'Bearer '+process.env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'nexus-'+n.id},
@@ -532,7 +625,8 @@ const route=async(req,res)=>{
  }
  if(masterRoute&&origin&&!portalOrigin&&origin!=='https://nexus.annaone.com.br'&&origin!=='https://anna-nexus-dev.onrender.com')
   bad('Origem administrativa não autorizada.',403);
- if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.1.85',check:'liveness'});
+ if(p==='/health/directory'&&req.method==='GET')return reply(res,200,{directory:await directoryHealth()});
+ if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.1.86',check:'liveness'});
  if(!p.startsWith('/api/')){
   if(req.method!=='GET')return reply(res,405,{error:'Método não permitido'});
   const file=p==='/'?'/index.html':p;
@@ -569,14 +663,11 @@ const route=async(req,res)=>{
   const token=typeof b.token==='string'?b.token.toLowerCase():'';
   if(!/^[a-f0-9]{64}$/.test(token))bad('Link de convite inválido.',400);
   const hash=createHash('sha256').update(token).digest('hex');
-  const rows=await sql`SELECT i.email,i.role,i.project_id,p.name AS project_name,o.display_name,o.name
-   FROM teamhub.invitations i JOIN teamhub.organizations o ON o.id=i.organization_id
-   LEFT JOIN teamhub.projects p ON p.id=i.project_id AND p.organization_id=i.organization_id
-   WHERE i.token_hash=${hash} AND i.status='pending' AND i.expires_at>now()
-   LIMIT 1`;
+  const rows=await sql`SELECT i.id,i.email,i.role FROM teamhub.invitations i
+   WHERE i.token_hash=${hash} AND i.status='pending' AND i.expires_at>now() LIMIT 1`;
   if(!rows.length)bad('Este convite expirou, foi cancelado ou já foi utilizado. Solicite um novo convite.',410);
-  return reply(res,200,{email:rows[0].email,role:rows[0].role,project_name:rows[0].project_name||null,
-   organization:rows[0].display_name||rows[0].name});
+  await invitationAuthorization(rows[0].id,rows[0].email,rows[0].role);
+  return reply(res,200,{valid:true,role:rows[0].role});
  }
  const subject=await user(req,masterRoute);
  const context=req.portalContext;
@@ -638,6 +729,7 @@ const route=async(req,res)=>{
   if(!rows.length)bad('Sincronize a organização do cliente antes de convidar o administrador.',409);
   const org=rows[0],b=await json(req),email=typeof b.email==='string'?b.email.trim().toLowerCase():'';
   if(email.length>254||!/^\S+@[^\s@]+\.[^\s@]+$/.test(email))bad('E-mail inválido.');
+  await assertInviteTarget(org.id,email,'admin');
   const duplicate=await sql`SELECT 1 FROM teamhub.member_profiles p
    JOIN teamhub.memberships m ON m.auth_subject=p.auth_subject
    WHERE m.organization_id=${org.id} AND m.active=true
@@ -685,12 +777,7 @@ const route=async(req,res)=>{
   const b=await json(req);
   const token=typeof b.token==='string'?b.token:'';
   if(!/^[a-f0-9]{64}$/.test(token))bad('Convite inválido.',400);
-  // The possession of a 256-bit, single-use invitation token delivered to the
-  // invitee's mailbox is the email-possession proof for this specific invitation.
-  // Neon Auth's shared email/password configuration currently allows sign-up
-  // without a separate verification email. We still require an authenticated
-  // session and an exact match between the identity email and invitation email.
-  // No other Nexus endpoint relaxes verification based on this rule.
+  // Portal verification and current institutional grant are required independently of the invite token.
   if(!req.identityEmail)bad('Entre com sua conta AnnA One para aceitar o convite.',403);
   const hash=createHash('sha256').update(token).digest('hex');
   const invitations=await sql`SELECT id,organization_id,email,role,project_id,production_role,individual_target,invited_by_subject,inviter_institution_id,inviter_institution_name FROM teamhub.invitations WHERE token_hash=${hash} AND status='pending' AND expires_at>now()`;
@@ -700,8 +787,10 @@ const route=async(req,res)=>{
   const [orgEnabled]=await sql`SELECT module_enabled,master_institution_id FROM teamhub.organizations WHERE id=${invitation.organization_id}`;
   if(!institutionScope(context,orgEnabled?.master_institution_id))bad('Solicite a liberação do Nexus desta instituição no Portal antes de aceitar o convite.',403);
   if(!orgEnabled?.module_enabled)bad('Módulo Nexus desabilitado para esta organização.',403);
-  const alreadyMember=await sql`SELECT 1 FROM teamhub.memberships WHERE organization_id=${invitation.organization_id} AND auth_subject=${subject}`;
-  if(alreadyMember.length)bad('Esta conta já pertence à organização. Peça ao administrador para ajustar o perfil ou reativar o acesso.',409);
+  const intended=await invitationAuthorization(invitation.id,invitation.email,invitation.role);
+  if(intended.user_id!==subject)bad('Convite destinado a outra identidade do Portal.',403);
+  const [alreadyMember]=await sql`SELECT role,active FROM teamhub.memberships WHERE organization_id=${invitation.organization_id} AND auth_subject=${subject}`;
+  if(alreadyMember&&alreadyMember.active!==true)bad('Vínculo operacional suspenso; solicite revisão.',403);
   // Validate card before consuming invitation; the join and membership then commit atomically.
   if(invitation.project_id){
    const target=await sql`SELECT id FROM teamhub.projects
@@ -709,17 +798,20 @@ const route=async(req,res)=>{
       AND archived_at IS NULL AND access_mode='restricted'`;
    if(!target.length)bad('O card deste convite está indisponível. Solicite um novo convite.',410);
   }
-  const linked=await sql`WITH claimed AS (
-   UPDATE teamhub.invitations SET status='accepted',accepted_by_subject=${subject},accepted_at=now()
-   WHERE id=${invitation.id} AND status='pending' AND expires_at>now()
-    AND NOT EXISTS (SELECT 1 FROM teamhub.memberships m
-      WHERE m.organization_id=${invitation.organization_id} AND m.auth_subject=${subject})
-   RETURNING organization_id,role,project_id,production_role,individual_target,invited_by_subject,inviter_institution_id,inviter_institution_name,id
+  const linked=await sql`WITH candidate AS (
+   SELECT id,organization_id,role FROM teamhub.invitations
+   WHERE id=${invitation.id} AND status='pending' AND expires_at>now() FOR UPDATE
   ), membership AS (
    INSERT INTO teamhub.memberships(organization_id,auth_subject,role,active)
-   SELECT organization_id,${subject},role,true FROM claimed
-   ON CONFLICT (organization_id,auth_subject) DO NOTHING
+   SELECT organization_id,${subject},role,true FROM candidate
+   ON CONFLICT (organization_id,auth_subject) DO UPDATE SET role=teamhub.memberships.role
+   WHERE teamhub.memberships.active=true
    RETURNING organization_id
+  ), claimed AS (
+   UPDATE teamhub.invitations i SET status='accepted',accepted_by_subject=${subject},accepted_at=now()
+   FROM candidate c JOIN membership m ON m.organization_id=c.organization_id
+   WHERE i.id=c.id AND i.status='pending'
+   RETURNING i.organization_id,i.role,i.project_id,i.production_role,i.individual_target,i.invited_by_subject,i.inviter_institution_id,i.inviter_institution_name,i.id
   ), project_link AS (
    INSERT INTO teamhub.project_members(organization_id,project_id,auth_subject,added_by_subject)
    SELECT c.organization_id,c.project_id,${subject},c.invited_by_subject
@@ -743,7 +835,7 @@ const route=async(req,res)=>{
        invitation_id=EXCLUDED.invitation_id,institution_name=EXCLUDED.institution_name
    RETURNING organization_id
   )
-  SELECT m.organization_id FROM membership m`;
+  SELECT m.organization_id FROM membership m JOIN claimed c USING(organization_id)`;
   if(!linked.length)bad('O convite não está mais disponível.',409);
   await sql`INSERT INTO teamhub.activities(organization_id,actor_subject,action) VALUES(${invitation.organization_id},${subject},'invitation.accepted')`;
   return reply(res,200,{accepted:true,organization_id:invitation.organization_id,project_id:invitation.project_id||null});
@@ -885,6 +977,7 @@ const route=async(req,res)=>{
     JOIN teamhub.member_profiles pr ON pr.auth_subject=m.auth_subject
     WHERE m.organization_id=${org} AND m.active=true AND lower(pr.email)=${email} LIMIT 1`;
    if(!found.length)bad('Colaborador não cadastrado no Nexus. Utilize o convite no card.',404);
+   await assertCentralRecipient(org,found[0].auth_subject,email);
    const added=await sql`INSERT INTO teamhub.project_members(organization_id,project_id,auth_subject,added_by_subject)
     VALUES(${org},${id},${found[0].auth_subject},${subject})
     ON CONFLICT DO NOTHING RETURNING auth_subject`;
@@ -896,6 +989,7 @@ const route=async(req,res)=>{
    if(!worker||worker.length>200)bad('Colaborador inválido.',400);
    const productionRole=String(b.production_role||'');
    if(!['operator','inspector','viewer'].includes(productionRole))bad('Função de produção inválida.',400);
+   await checkAssignees(org,[worker]);
    const changed=await sql`UPDATE teamhub.production_assignments SET production_role=${productionRole}
     WHERE organization_id=${org} AND project_id=${id} AND auth_subject=${worker}
     RETURNING auth_subject`;
@@ -988,6 +1082,7 @@ const route=async(req,res)=>{
    if(found.length){
     if(!found[0].active)bad('Funcionário com acesso desativado. Solicite reativação.',409);
     const worker=found[0].auth_subject;
+    await assertCentralRecipient(org,worker,email);
     const inserted=await sql`INSERT INTO teamhub.project_members(organization_id,project_id,auth_subject,added_by_subject)
      VALUES(${org},${cardId},${worker},${subject}) ON CONFLICT DO NOTHING RETURNING auth_subject`;
     if(!inserted.length)bad('Funcionário já atribuído ao card.',409);
@@ -1009,6 +1104,7 @@ const route=async(req,res)=>{
     }
     return reply(res,201,{assignment:'existing',email_status:delivery});
    }
+   await assertInviteTarget(org,email,'member');
    const pending=await sql`SELECT id FROM teamhub.invitations WHERE organization_id=${org} AND email=${email}
      AND status='pending' AND expires_at>now()`;
    if(pending.length)bad('Já existe um convite pendente para este e-mail.',409);
@@ -1031,7 +1127,7 @@ const route=async(req,res)=>{
   return reply(res,405,{error:'Operação não permitida.'});
  }
  if(await handleProduction({req,res,p,org,subject,role,sql,reply,json,canManageProject,
-   notifyDirectCardAssignment,dispatchInvitationEmail,sendEmail:sendCardNotificationEmail,inviterInstitution,NEXUS_INVITE_URL}))return;
+   notifyDirectCardAssignment,dispatchInvitationEmail,sendEmail:sendCardNotificationEmail,inviterInstitution,assertCentralMembers,assertCentralRecipient,assertCentralManager,assertInviteTarget,NEXUS_INVITE_URL}))return;
  if(role==='guest'&&req.method!=='GET'&&!/^\/api\/notifications\/(?:read-all|[0-9a-f-]+\/read)$/.test(p))
   bad('Convidado possui acesso somente de leitura.',403);
  if(role==='guest'&&/^\/api\/(?:members|my-tasks|my-subtasks|reports|approvals|automation)/.test(p))
@@ -1110,6 +1206,10 @@ const route=async(req,res)=>{
   }
   const nextRole=b.role===undefined?current[0].role:b.role;
   const nextActive=b.active===undefined?current[0].active:b.active;
+  if((b.role!==undefined&&b.role!==current[0].role)||b.active===true){
+   const authorized=(await assertCentralMembers(org,[target])).get(target);
+   if(!withinCentralRole(nextRole,authorized.role))bad('Perfil superior ao concedido pelo Portal.',403);
+  }
   const rows=await sql`UPDATE teamhub.memberships SET role=${nextRole},active=${nextActive} WHERE organization_id=${org} AND auth_subject=${target} RETURNING auth_subject,role,active`;
   await sql`INSERT INTO teamhub.activities(organization_id,actor_subject,action) VALUES(${org},${subject},'membership.updated')`;
   return reply(res,200,{member:rows[0]});
@@ -1132,6 +1232,7 @@ const route=async(req,res)=>{
   if(email.length>254||!/^\S+@[^\s@]+\.[^\s@]+$/.test(email))bad('Informe um e-mail válido.');
   if(!['admin','manager','member','guest'].includes(invitedRole))bad('Papel inválido.');
   if(req.identityEmail===email)bad('Sua conta já está na organização.');
+  await assertInviteTarget(org,email,invitedRole);
   const token=randomBytes(32).toString('hex');
   const tokenHash=createHash('sha256').update(token).digest('hex');
   const chosenInstitution=typeof b.institution_id==='string'?b.institution_id.trim():null;
@@ -1160,6 +1261,9 @@ const route=async(req,res)=>{
  const resend=/^\/api\/invitations\/([0-9a-f-]+)\/resend$/.exec(p);
  if(resend&&validId(resend[1])&&req.method==='POST'){
   if(role!=='admin')bad('Apenas administradores podem reenviar convites.',403);
+  const [preflight]=await sql`SELECT email,role FROM teamhub.invitations WHERE id=${resend[1]} AND organization_id=${org} AND status='pending'`;
+  if(!preflight)bad('Convite indisponível.',409);
+  await invitationAuthorization(resend[1],preflight.email,preflight.role);
   const token=randomBytes(32).toString('hex');
   const hash=createHash('sha256').update(token).digest('hex');
   // Resend generates a fresh URL; the old invitation link becomes invalid.
@@ -1244,6 +1348,31 @@ const route=async(req,res)=>{
   await sql`UPDATE teamhub.notifications SET read_at=now() WHERE organization_id=${org} AND recipient_subject=${subject} AND read_at IS NULL`;
   return reply(res,200,{ok:true});
  }
+ if(p==='/api/members/sync'&&req.method==='POST'){
+  if(role!=='admin')bad('Somente administrador pode sincronizar a equipe.',403);
+  const institutionId=await centralInstitution(org);
+  const roster=await directory.roster(institutionId);
+  // Only centrally authorized, verified users. Never reactivate local suspensions
+  // or overwrite a pre-existing operational role; historical assignments persist.
+  const payload=roster.map(x=>({auth_subject:x.user_id,email:x.email,display_name:x.display_name,role:centralRole(x.role)}));
+  const rows=await sql`WITH input AS (
+   SELECT * FROM jsonb_to_recordset(${JSON.stringify(payload)}::jsonb) AS x(auth_subject text,email text,display_name text,role text)
+  ), eligible AS (
+   SELECT x.* FROM input x WHERE NOT EXISTS(SELECT 1 FROM teamhub.memberships m WHERE m.organization_id=${org} AND m.auth_subject=x.auth_subject AND m.active=false)
+  ), profiles AS (
+   INSERT INTO teamhub.member_profiles(auth_subject,email,display_name,updated_at)
+   SELECT auth_subject,email,display_name,now() FROM eligible
+   ON CONFLICT(auth_subject) DO UPDATE SET email=EXCLUDED.email,display_name=CASE WHEN EXCLUDED.display_name<>'' THEN EXCLUDED.display_name ELSE teamhub.member_profiles.display_name END,updated_at=now()
+   RETURNING auth_subject
+  ), created AS (
+   INSERT INTO teamhub.memberships(organization_id,auth_subject,role,active)
+   SELECT ${org}::uuid,x.auth_subject,x.role,true FROM eligible x JOIN profiles p USING(auth_subject)
+   ON CONFLICT DO NOTHING RETURNING auth_subject
+  ), logged AS (
+   INSERT INTO teamhub.activities(organization_id,actor_subject,action) VALUES(${org},${subject},'portal.roster.synced') RETURNING id
+  ) SELECT (SELECT count(*)::int FROM created) AS created,(SELECT count(*)::int FROM eligible) AS synchronized,(SELECT count(*)::int FROM input) AS authorized FROM logged`;
+  return reply(res,200,rows[0]||{created:0,synchronized:0,authorized:roster.length});
+ }
  if(p==='/api/members'&&req.method==='GET'){
   const members=await sql`SELECT m.auth_subject,m.role,m.active,
   COALESCE(NULLIF(p.display_name,''),'') AS display_name,
@@ -1252,7 +1381,15 @@ const route=async(req,res)=>{
   ON p.auth_subject=m.auth_subject
   WHERE m.organization_id=${org}
   ORDER BY CASE m.role WHEN 'admin' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END,m.auth_subject`;
-  return reply(res,200,{members,viewer:subject,role});
+  let allowed=new Map(),directoryStatus='available';
+  try{allowed=await centralMembers(org,members.map(m=>m.auth_subject))}catch{directoryStatus='unavailable'}
+  const visible=members.map(m=>{
+   const central=allowed.get(m.auth_subject);const effective=central?cappedDirectoryRole(m.role,central.role):null;
+   return {...m,local_role:m.role,local_active:m.active,role:effective||m.role,active:m.active===true&&!!effective,
+    portal_access:directoryStatus!=='available'?'unavailable':central?'authorized':'blocked',
+    central_role:central?.role||null,email:role==='admin'||central?m.email:''};
+  });
+  return reply(res,200,{members:visible,viewer:subject,role,directory_status:directoryStatus});
  }
  if(p==='/api/team/assignments'&&req.method==='GET'){
   if(!['admin','manager'].includes(role))bad('Acompanhamento da equipe reservado ao administrador ou gestor.',403);
@@ -1706,10 +1843,11 @@ const route=async(req,res)=>{
   if(!colorAllowed.includes(cardColor))bad('Cor do card inválida.');
   const owner=b.owner_subject===undefined?proj.owner_subject:(b.owner_subject||null);
   const manager=role==='manager'?subject:(b.manager_subject===undefined?proj.manager_subject:(b.manager_subject||null));
-  if(manager&&role==='admin'){const mr=await sql`SELECT 1 FROM teamhub.memberships WHERE organization_id=${org} AND auth_subject=${manager} AND active=true AND role='manager'`;if(!mr.length)bad('Gestor inválido.',403);}
-  if(owner!==null){
+  if(manager&&role==='admin'&&manager!==proj.manager_subject){const mr=await sql`SELECT 1 FROM teamhub.memberships WHERE organization_id=${org} AND auth_subject=${manager} AND active=true AND role='manager'`;if(!mr.length)bad('Gestor inválido.',403);await assertCentralManager(org,manager);}
+  if(owner!==null&&owner!==proj.owner_subject){
    const valid=await sql`SELECT 1 FROM teamhub.memberships WHERE organization_id=${org} AND auth_subject=${owner} AND active=true`;
    if(!valid.length)bad('Responsável não pertence à organização.',403);
+   if(owner!==proj.owner_subject)await assertCentralMembers(org,[owner]);
   }
   const name=b.name===undefined?proj.name:String(b.name||'').trim();
   const description=b.description===undefined?proj.description:String(b.description||'').trim();
@@ -1729,10 +1867,10 @@ const route=async(req,res)=>{
   if(!colorAllowed.includes(cardColor))bad('Cor do card inválida.');
   const owner=body.owner_subject||null;
   const manager=role==='manager'?subject:(body.manager_subject||null);
-  if(manager&&role==='admin'){const mr=await sql`SELECT 1 FROM teamhub.memberships WHERE organization_id=${org} AND auth_subject=${manager} AND active=true AND role='manager'`;if(!mr.length)bad('Gestor inválido.',403);}
+  if(manager&&role==='admin'){const mr=await sql`SELECT 1 FROM teamhub.memberships WHERE organization_id=${org} AND auth_subject=${manager} AND active=true AND role='manager'`;if(!mr.length)bad('Gestor inválido.',403);await assertCentralManager(org,manager);}
   if(owner!==null){
    const check=await sql`SELECT 1 FROM teamhub.memberships WHERE organization_id=${org} AND auth_subject=${owner} AND active=true`;
-   if(!check.length)bad('Responsável não pertence à organização.',403);
+   if(!check.length)bad('Responsável não pertence à organização.',403);await assertCentralMembers(org,[owner]);
   }
   const templates={
    blank:[],
@@ -1830,7 +1968,7 @@ const route=async(req,res)=>{
   let due=prev.due_at;
   if(b.due_at!==undefined){checkDueDate(b.due_at);due=b.due_at?b.due_at+'T12:00:00Z':null;}
   if(title.length<2||title.length>240||!['todo','doing','done'].includes(status)||!['low','medium','high'].includes(priority))bad('Valores inválidos.');
-  if(owner){const members=await sql`SELECT 1 FROM teamhub.memberships WHERE organization_id=${org} AND auth_subject=${owner} AND active=true`;if(!members.length)bad('Responsável não está ativo.',403);}
+  if(owner&&owner!==prev.owner_subject){await checkAssignees(org,[owner]);await verifyProjectRecipients(org,subContext.project_id,[owner]);}
   const result=await sql`UPDATE teamhub.subtasks SET title=${title},status=${status},priority=${priority},owner_subject=${owner},due_at=${due},updated_at=now() WHERE id=${prev.id} AND organization_id=${org} RETURNING id,title,status,priority,owner_subject,due_at`;
   if(assignees!==null){
    const former=await sql`SELECT auth_subject FROM teamhub.subtask_assignees WHERE organization_id=${org} AND subtask_id=${prev.id}`;
@@ -2096,12 +2234,14 @@ const route=async(req,res)=>{
     dueAt=b.due_at===null?null:b.due_at+'T12:00:00Z';
   }
   const assignee=b.assignee_subject===undefined?t.assignee_subject:(b.assignee_subject===null||b.assignee_subject===''?null:b.assignee_subject);
-  if(assignee!==null){
+  if(assignee!==null&&assignee!==t.assignee_subject){
    if(typeof assignee!=='string'||assignee.length>128)bad('Responsável inválido.');
    const member=await sql`SELECT 1 FROM teamhub.memberships WHERE organization_id=${org} AND auth_subject=${assignee} AND active=true`;
    if(!member.length)bad('Responsável não pertence à organização.',403);
+   await verifyProjectRecipients(org,t.project_id,[assignee]);
   }
   const assignees=b.assignees===undefined?null:await checkAssignees(org,b.assignees);
+  if(assignees!==null)await verifyProjectRecipients(org,t.project_id,assignees);
   const treatment=b.treatment_status===undefined?t.treatment_status:b.treatment_status;validateTreatment(treatment);
   const treatmentNotes=b.treatment_notes===undefined?t.treatment_notes:safeNote(b.treatment_notes);
   const pendingReason=b.pending_reason===undefined?t.pending_reason:safeNote(b.pending_reason);

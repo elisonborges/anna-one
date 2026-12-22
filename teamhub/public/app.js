@@ -41,15 +41,11 @@ async function loadInvitationPreview(){
  });
  const info=await response.json().catch(()=>({}));
  if(!response.ok)throw Error(info.error||'Não foi possível validar o convite.');
- // Only a server-validated, pending invitation can prefill the email field.
- const email=String(info.email||'').trim().toLowerCase();
- if(!email)throw Error('Convite sem e-mail de destinatário.');
+ if(info.valid!==true)throw Error('Convite indisponível.');
  const roles={admin:'Administrador',manager:'Gestor',member:'Membro',guest:'Convidado'};
  const intro=$('invitation-intro').querySelector('p');
- intro.textContent='Organização: '+String(info.organization||'AnnA One')+
-  (info.project_name?' · Card: '+String(info.project_name):'')+
-  ' · Perfil: '+(roles[info.role]||'Colaborador')+
-  '. Entre com o e-mail convidado pelo Portal AnnA One; cadastro e liberação são feitos no Portal.';
+ intro.textContent='Convite autorizado · Perfil: '+(roles[info.role]||'Colaborador')+'. Entre pelo Portal com o mesmo e-mail que recebeu o convite.';
+
 }
 
 const canManageUI=p=>state.role==='admin'||(state.role==='manager'&&!!p&&p.manager_subject===state.subject);
@@ -659,6 +655,8 @@ async function loadMembers(){
   label.append(input,span);checks.append(label);
  }
  const admin=state.role==='admin';
+ $('sync-portal-members').hidden=!admin;
+ $('directory-status').textContent=data.directory_status==='unavailable'?'Diretório central indisponível. Novas atribuições estão bloqueadas até a consulta voltar.':'Equipe conferida com as permissões do Portal AnnA One.';
  const rows=state.members.map(m=>{
   const roleNames={admin:'Administrador',manager:'Gestor',member:'Membro',guest:'Convidado'};
   let action='—';
@@ -668,29 +666,38 @@ async function loadMembers(){
    for(const [key,name] of Object.entries(roleNames)){
     const option=document.createElement('option');option.value=key;option.textContent=name;select.append(option);
    }
-   select.value=m.role;select.disabled=m.auth_subject===state.subject;
+   select.value=m.local_role||m.role;select.disabled=m.auth_subject===state.subject||m.portal_access!=='authorized';
    select.addEventListener('change',async()=>{
     select.disabled=true;
     try{await api('/api/members/'+encodeURIComponent(m.auth_subject)+qs(),{method:'PATCH',body:JSON.stringify({role:select.value})});message('Perfil atualizado.');await loadMembers();}
-    catch(e){message(e.message,true);select.value=m.role;select.disabled=false}
+    catch(e){message(e.message,true);select.value=m.local_role||m.role;select.disabled=m.portal_access!=='authorized'}
    });
-   const toggle=makeAction(m.active?'Remover acesso':'Reativar',async()=>{
-    if(!confirm((m.active?'Remover':'Reativar')+' acesso deste integrante? O histórico será preservado.'))return;
+   const localEnabled=m.local_active===undefined?m.active:m.local_active;
+   const toggle=makeAction(localEnabled?'Suspender no Nexus':'Reativar vínculo',async()=>{
+    if(!confirm((localEnabled?'Suspender':'Reativar')+' vínculo operacional deste integrante? O histórico será preservado. A autorização central é gerenciada no Portal.'))return;
     toggle.disabled=true;
-    try{await api('/api/members/'+encodeURIComponent(m.auth_subject)+qs(),{method:'PATCH',body:JSON.stringify({active:!m.active})});message('Acesso atualizado.');await loadMembers()}
+    try{await api('/api/members/'+encodeURIComponent(m.auth_subject)+qs(),{method:'PATCH',body:JSON.stringify({active:!localEnabled})});message('Acesso atualizado.');await loadMembers()}
     catch(e){message(e.message,true);toggle.disabled=false}
    });
-   if(m.auth_subject===state.subject)toggle.disabled=true;
+   if(m.auth_subject===state.subject||!localEnabled&&m.portal_access!=='authorized')toggle.disabled=true;
    controls.append(select,toggle);action=controls;
   }
   const identity=document.createElement('div');
   const name=document.createElement('strong');name.textContent=memberName(m.auth_subject);
   identity.append(name);
   if(m.email){const address=document.createElement('small');address.textContent=m.email;address.style.display='block';identity.append(address);}
-  return [identity,roleNames[m.role]||m.role,m.active?'Ativo':'Desativado',action];
+  const portal=m.portal_access==='authorized'?'Liberado no Portal':m.portal_access==='blocked'?'Sem liberação no Portal':'Portal indisponível';
+  return [identity,roleNames[m.role]||m.role,m.active?'Ativo · '+portal:portal+(m.local_active===false?' · Suspenso no Nexus':''),action];
  });
- renderTable('members-list',['Integrante','Perfil','Situação','Gerenciar'],rows);
+ renderTable('members-list',['Integrante','Perfil efetivo','Situação','Vínculo operacional'],rows);
 }
+$('sync-portal-members').addEventListener('click',async()=>{
+ const button=$('sync-portal-members');if(state.role!=='admin'||!state.org)return;
+ button.disabled=true;
+ try{const v=await api('/api/members/sync'+qs(),{method:'POST',body:'{}'});await loadMembers();await loadTeamWorkload();
+ $('directory-status').textContent=v.created+' novo(s) vínculo(s) operacional(is), '+v.synchronized+' integrante(s) conferido(s). Nenhum acesso concedido no Portal.';message('Equipe sincronizada.');}
+ catch(e){$('directory-status').textContent=e.message;message(e.message,true)}finally{button.disabled=false}
+});
 let teamAssignments={projects:[],tasks:[],subtasks:[]};
 function renderTeamWorkload(){
  const host=$('team-workload-list');host.replaceChildren();
@@ -946,7 +953,8 @@ function showInvitationDelivery(data,email,role){
  const statuses={
   sent:'O Resend aceitou o e-mail para envio. A entrega na caixa de entrada ainda não foi confirmada.',
   failed:'Convite criado, mas o serviço de e-mail recusou ou não concluiu o envio. Copie o link ou envie pelo seu aplicativo de e-mail.',
-  not_configured:'Convite criado. O envio automático ainda não está habilitado neste ambiente; compartilhe o link manualmente.'
+  not_configured:'Convite criado. O envio automático ainda não está habilitado neste ambiente; compartilhe o link manualmente.',
+  blocked:'Envio bloqueado: a autorização no Portal não foi confirmada. Regularize o acesso antes de compartilhar ou reenviar.'
  };
  const status=data.email_status||'not_configured';
  $('invite-delivery-status').textContent=statuses[status]||'Convite criado. Utilize o link manual caso necessário.';

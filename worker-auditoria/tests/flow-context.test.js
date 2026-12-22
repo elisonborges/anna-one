@@ -1,0 +1,8 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {resolveFlowContext} from '../src/flow-context.js';
+const id='11111111-1111-4111-8111-111111111111';
+function fake({master=false,verified=true,banned=false,rows=[]}={}){const calls=[];const sql=async(strings,...values)=>{const q=strings.join('?');calls.push({q,values});if(q.includes('neon_auth."user"'))return [{id,email:'user@example.invalid',name:'Fictício',verified,banned}];if(q.includes('platform_admins'))return [{ok:master}];return rows};return {sql,calls}};
+test('Master is authorized exclusively by Portal table, no membership requirement',async()=>{const f=fake({master:true});const c=await resolveFlowContext(f.sql,id);assert.equal(c.master,true);assert.equal(c.user_id,id);assert.deepEqual(c.institutions,[]);assert.equal(f.calls.length,2)});
+test('non-Master receives only scoped rows, checks institution/module/individual and parent grants',async()=>{const f=fake({rows:[{institution_id:'i',name:'A',role:'technician'}]});const c=await resolveFlowContext(f.sql,id);assert.equal(c.master,false);assert.equal(c.institutions.length,1);const q=f.calls[2].q;for(const s of ["mo.code='anna-flow'","mo.status='available'","im.enabled=true","up.enabled=true","up.institution_id=i.id","parent.status='active'","mb.active=true","i.status='active'","mb.role='institution_admin'","NOT EXISTS"])assert(q.includes(s),s);assert.equal(f.calls[2].values[0],id)});
+test('unverified or banned account denied before authorization',async()=>{for(const x of [{verified:false},{banned:true}]){const f=fake(x);assert.equal(await resolveFlowContext(f.sql,id),null);assert.equal(f.calls.length,1)}});

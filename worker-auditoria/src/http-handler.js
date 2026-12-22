@@ -12,6 +12,7 @@ import { commercialSourceRoute } from "./commercial-sources.js";
 import { handleUserModulePermissions } from "./user-module-permissions.js";
 import { resolveFlowContext } from "./flow-context.js";
 import { resolveNexusContext } from "./nexus-context.js";
+import { handleNexusDirectory } from "./nexus-directory.js";
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
@@ -169,6 +170,11 @@ export default {
         if(!data)return json({authenticated:false,error:"Conta indisponível ou e-mail não verificado"},403,cors);
         return json(data,200,cors);
       }catch(e){console.error("flow context",e?.code||"db_error");return json({error:"Consulta indisponível"},503,cors)}
+    }
+    // Nexus directory is server-to-server only; no CORS credentials.
+    if(url.pathname==="/v1/nexus/directory"){
+      if(!env.DATABASE_URL)return json({error:"Banco indisponível"},503);
+      return handleNexusDirectory(request,env,neon(env.DATABASE_URL),(data,status)=>json(data,status));
     }
     // AnnA Nexus: verified identity and effective permissions scoped per institution.
     if(url.pathname==="/v1/nexus/context"&&request.method==="GET"){

@@ -8,6 +8,7 @@ import {createRemoteJWKSet,decodeJwt} from 'jose';
 import {readBearer,verifyPortalIdentity,masterStatusError} from './portal-auth.mjs';
 import {handleProduction} from './production.mjs';
 import {handleSchedule} from './schedule.mjs';
+import {handleReuse,readReusableTemplate,processRecurrences,createProjectFromSpecs} from './recurrence.mjs';
 import {createDirectoryClient,hashEmail,validSubject,centralRole,withinCentralRole,cappedDirectoryRole} from './directory-client.mjs';
 import {PORTAL_ORIGINS,NEXUS_ORIGIN,cookieAssertion,portalCookie,clearCookie,institutionScope,effectiveRole,centralResolver} from './nexus-access.mjs';
 
@@ -627,7 +628,7 @@ const route=async(req,res)=>{
  if(masterRoute&&origin&&!portalOrigin&&origin!=='https://nexus.annaone.com.br'&&origin!=='https://anna-nexus-dev.onrender.com')
   bad('Origem administrativa não autorizada.',403);
  if(p==='/health/directory'&&req.method==='GET')return reply(res,200,{directory:await directoryHealth()});
- if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.1.88',check:'liveness'});
+ if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.1.89',check:'liveness'});
  if(!p.startsWith('/api/')){
   if(req.method!=='GET')return reply(res,405,{error:'Método não permitido'});
   const file=p==='/'?'/index.html':p;
@@ -1168,6 +1169,7 @@ const route=async(req,res)=>{
    }
  }
  if(await handleSchedule({req,res,p,org,subject,role,sql,reply,json,canManageProject,validId}))return;
+ if(await handleReuse({req,res,p,org,subject,role,sql,reply,json,canManageProject,validId,centralMembers,today:todayInFortaleza()}))return;
  if(p==='/api/organization'&&req.method==='PATCH'){
   if(role!=='admin')bad('Apenas administradores podem personalizar a organização.',403);
   const b=await json(req,120000);
@@ -1882,19 +1884,10 @@ const route=async(req,res)=>{
    education:['Planejar atividade','Preparar materiais','Executar atividade','Avaliar resultados','Registrar evidências']
   };
   const template=body.template||'blank';
-  if(!Object.hasOwn(templates,template))bad('Modelo de projeto inválido.');
-  const titles=templates[template];
-  const rows=await sql`WITH created_project AS(
-   INSERT INTO teamhub.projects(organization_id,name,description,card_color,card_theme,owner_subject,manager_subject)
-   VALUES(${org},${name},${String(body.description||'').slice(0,1000)},${legacyColors.includes(cardColor)?cardColor:'blue'},${cardColor},${owner},${manager})
-   RETURNING id,name,description,COALESCE(card_theme,card_color) AS card_color,owner_subject,manager_subject
-  ), created_tasks AS(
-   INSERT INTO teamhub.tasks(organization_id,project_id,title,created_by_subject,position)
-   SELECT ${org}::uuid,p.id,x.title,${subject},x.ord::integer
-   FROM created_project p CROSS JOIN jsonb_array_elements_text(${JSON.stringify(titles)}::jsonb) WITH ORDINALITY AS x(title,ord)
-   RETURNING id
-  )
-  SELECT p.*, (SELECT count(*)::int FROM created_tasks) AS starter_tasks FROM created_project p`;
+  const custom=typeof template==='string'&&template.startsWith('custom:')&&validId(template.slice(7));
+  if(!custom&&!Object.hasOwn(templates,template))bad('Modelo de projeto inválido.');
+  const specs=custom?await readReusableTemplate(sql,org,subject,role,template.slice(7)):templates[template].map(title=>({title,priority:'medium',labels:[]}));
+  const rows=await createProjectFromSpecs(sql,{org,subject,name,description:String(body.description||'').slice(0,1000),legacyColor:legacyColors.includes(cardColor)?cardColor:'blue',cardColor,owner,manager,custom,specs});
   if(owner)await notifyMembers(org,subject,[owner],'project.assigned','Você recebeu um projeto',name,rows[0].id);
   await sql`INSERT INTO teamhub.activities(organization_id,actor_subject,action,project_id) VALUES(${org},${subject},'project.created',${rows[0].id})`;
   return reply(res,201,{project:rows[0]});
@@ -2270,6 +2263,8 @@ const route=async(req,res)=>{
 };
 http.createServer((req,res)=>Promise.resolve(route(req,res)).catch(e=>reply(res,e.status||500,{error:e.status?e.message:'Erro interno'}))).listen(port,'0.0.0.0',()=>{
  console.log('AnnA Nexus na porta',port);
+ let recurrenceRunning=false;const runRecurrences=async()=>{if(recurrenceRunning||process.env.NEXUS_AUTO_RECURRENCES==='false')return;recurrenceRunning=true;try{await processRecurrences({sql,centralMembers,today:todayInFortaleza()})}catch{}finally{recurrenceRunning=false}};
+ setTimeout(runRecurrences,30000).unref();setInterval(runRecurrences,15*60*1000).unref();
  // No plano Free, o Render pode suspender o processo: esta rotina é best-effort.
  setTimeout(()=>runScheduledDeadlines().catch(()=>{}),25000).unref();
  setInterval(()=>runScheduledDeadlines().catch(()=>{}),15*60*1000).unref();

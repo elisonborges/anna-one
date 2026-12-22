@@ -46,6 +46,28 @@ function active(state,dest){return state.currents[String(dest)]||null}
 function setActive(state,dest,ticket){if(ticket)state.currents[String(dest)]=ticket;else delete state.currents[String(dest)]}
 function visibleState(state){return {...state,current:null,currents:state.currents||{}}}
 
+async function issueTicket(client,{state,unit,scope,services,user,a,digitalToken,issuedAt=new Date()}){
+ const serviceIds=new Set(services.map(s=>Number(s.id)));const serviceId=id(a.serviceId);if(!serviceIds.has(serviceId))throw Error('Serviço não pertence à unidade');
+ const receptionPolicy=await reception.policy(client,serviceId);
+ const person=reception.prepare(receptionPolicy,a.reception,user,unit,serviceId);
+ const priority=a.priority==='preferencial'?'preferencial':'normal';const key=serviceId+':'+priority;
+ const options=require('./coverage-api').normalized(state.coverageOptions);
+ let paymentType=null,providerName=null;
+ if(options.enabled){
+  if(a.paymentType==='particular'&&options.allowPrivate)paymentType='particular';
+  else if(a.paymentType==='convenio'&&typeof a.providerName==='string'){
+   providerName=options.providers.find(n=>n===a.providerName)||null;
+   if(providerName)paymentType='convenio';
+  }
+  if(!paymentType)throw Error('Selecione Particular ou um convênio autorizado para esta unidade');
+ }
+ const reserved=await client.query('SELECT code FROM flow_center_open_tickets WHERE origin_unit_id=$1',[unit]);
+ const numbering=nextTicketNumber(state,key,issuedAt,reserved.rows);
+ const code=(priority==='preferencial'?'P':'A')+'-'+serviceId+'-'+String(numbering.number).padStart(3,'0');
+ const eventTicket={code,serviceId,priority,issuedAt:issuedAt.toISOString(),...(paymentType?{paymentType,providerName}: {})};journey.ensure(eventTicket);await reception.save(client,person,user,unit,serviceId,eventTicket,state);const digitalReceipt=await digital.issue(client,scope,eventTicket,digitalToken);state.queue.push(eventTicket);const result={code,paymentType,providerName,issuedAt:issuedAt.toISOString(),serviceName:services.find(s=>Number(s.id)===serviceId)?.name||'',unitName:scope.name,institutionName:scope.institution_name,serviceStartLocal:numbering.openingTime?numbering.day+'T'+numbering.openingTime:null,timeZone:numbering.zone,paperWidth:['58','80','a4'].includes(state.ticketSettings?.paperWidth)?state.ticketSettings.paperWidth:'58'};
+ return {result,eventTicket,digitalReceipt};
+}
+
 async function handle(req,res,{pool,auth,send,deviceApi}){
  const user=await require('./auth-api').session(req,pool);
  const linked=await deviceApi.device(req,pool);
@@ -85,25 +107,7 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
 
  let result,eventTicket,digitalReceipt;
  switch(a.type){
- case 'issue':{
- const serviceId=id(a.serviceId);if(!serviceIds.has(serviceId))throw Error('Serviço não pertence à unidade');
- const receptionPolicy=await reception.policy(client,serviceId);
- const person=reception.prepare(receptionPolicy,a.reception,user,unit,serviceId);
- const priority=a.priority==='preferencial'?'preferencial':'normal';const key=serviceId+':'+priority;
- const options=require('./coverage-api').normalized(state.coverageOptions);
- let paymentType=null,providerName=null;
- if(options.enabled){
-  if(a.paymentType==='particular'&&options.allowPrivate)paymentType='particular';
-  else if(a.paymentType==='convenio'&&typeof a.providerName==='string'){
-   providerName=options.providers.find(n=>n===a.providerName)||null;
-   if(providerName)paymentType='convenio';
-  }
-  if(!paymentType)throw Error('Selecione Particular ou um convênio autorizado para esta unidade');
- }
- const reserved=await client.query('SELECT code FROM flow_center_open_tickets WHERE origin_unit_id=$1',[unit]);
- const issuedAt=new Date(),numbering=nextTicketNumber(state,key,issuedAt,reserved.rows);
- const code=(priority==='preferencial'?'P':'A')+'-'+serviceId+'-'+String(numbering.number).padStart(3,'0');
- eventTicket={code,serviceId,priority,issuedAt:issuedAt.toISOString(),...(paymentType?{paymentType,providerName}: {})};journey.ensure(eventTicket);await reception.save(client,person,user,unit,serviceId,eventTicket,state);digitalReceipt=await digital.issue(client,unitResult.rows[0],eventTicket);state.queue.push(eventTicket);result={code,paymentType,providerName,issuedAt:issuedAt.toISOString(),serviceName:serviceResult.rows.find(s=>Number(s.id)===serviceId)?.name||'',unitName:unitResult.rows[0].name,institutionName:unitResult.rows[0].institution_name,serviceStartLocal:numbering.openingTime?numbering.day+'T'+numbering.openingTime:null,timeZone:numbering.zone,paperWidth:['58','80','a4'].includes(state.ticketSettings?.paperWidth)?state.ticketSettings.paperWidth:'58'};break}
+ case 'issue':{({result,eventTicket,digitalReceipt}=await issueTicket(client,{state,unit,scope:unitResult.rows[0],services:serviceResult.rows,user,a}));break}
  case 'call':{
  if(active(state,id(a.destinationId)))throw Error('Conclua o atendimento deste guichê antes de chamar outra senha');
  const serviceId=id(a.serviceId);if(!serviceIds.has(serviceId))throw Error('Serviço não pertence à unidade');
@@ -201,3 +205,7 @@ async function handle(req,res,{pool,auth,send,deviceApi}){
  }catch(e){return send(res,400,{error:e.message})}
 }
 module.exports=handle;
+module.exports.issueTicket=issueTicket;
+module.exports.migrate=migrate;
+module.exports.timezones=timezones;
+module.exports.ticketDay=ticketDay;

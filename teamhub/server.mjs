@@ -9,6 +9,7 @@ import {readBearer,verifyPortalIdentity,masterStatusError} from './portal-auth.m
 import {handleProduction} from './production.mjs';
 import {productionQualitySummaries} from './production-quality.mjs';
 import {handleManagerReports} from './reports-api.mjs';
+import {replaceProjectAccess,replaceTaskAssignees,replaceSubtaskAssignees,transitionApproval} from './atomic-membership.mjs';
 import {handleSchedule} from './schedule.mjs';
 import {handleCapacity} from './capacity.mjs';
 import {handleReuse,readReusableTemplate,processRecurrences,createProjectFromSpecs} from './recurrence.mjs';
@@ -21,12 +22,12 @@ const sql=neon(process.env.DATABASE_URL);
 const jwks=createRemoteJWKSet(new URL(process.env.AUTH_JWKS_URL));
 const dir=path.dirname(fileURLToPath(import.meta.url));
 const port=Number(process.env.PORT||3000);
-const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
+const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'};
 const reply=(res,status,obj)=>{res.writeHead(status,headers);res.end(JSON.stringify(obj));};
 const validId=id=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id||'');
 async function json(req,maxSize=25000){
  let raw=''; for await(const c of req){raw+=c;if(raw.length>maxSize)throw Object.assign(Error('Payload grande'),{status:413});}
- try{return raw?JSON.parse(raw):{};}catch{throw Object.assign(Error('JSON inválido'),{status:400});}
+ try{const value=raw?JSON.parse(raw):{};if(!value||typeof value!=='object'||Array.isArray(value))throw Error('JSON inválido');return value;}catch{throw Object.assign(Error('JSON inválido'),{status:400});}
 }
 function bad(message,status=400){throw Object.assign(Error(message),{status});}
 function todayInFortaleza(){
@@ -187,18 +188,8 @@ async function checkAssignees(org,values){
  }
  return arr;
 }
-async function syncAssignees(org,task,subjects){
- await sql`DELETE FROM teamhub.task_assignees WHERE organization_id=${org} AND task_id=${task}`;
- if(subjects.length)await sql`INSERT INTO teamhub.task_assignees(organization_id,task_id,auth_subject)
- SELECT ${org}::uuid,${task}::uuid,x.auth_subject FROM jsonb_array_elements_text(${JSON.stringify(subjects)}::jsonb) AS x(auth_subject)
- ON CONFLICT DO NOTHING`;
-}
-async function syncSubtaskAssignees(org,subtask,subjects){
- await sql`DELETE FROM teamhub.subtask_assignees WHERE organization_id=${org} AND subtask_id=${subtask}`;
- if(subjects.length)await sql`INSERT INTO teamhub.subtask_assignees(organization_id,subtask_id,auth_subject)
- SELECT ${org}::uuid,${subtask}::uuid,x.auth_subject FROM jsonb_array_elements_text(${JSON.stringify(subjects)}::jsonb) AS x(auth_subject)
- ON CONFLICT DO NOTHING`;
-}
+async function syncAssignees(org,task,subjects){await replaceTaskAssignees(sql,org,task,subjects)}
+async function syncSubtaskAssignees(org,subtask,subjects){await replaceSubtaskAssignees(sql,org,subtask,subjects)}
 function preferenceCategory(event){
  if(event.startsWith('task.mention'))return 'mentions';
  if(event.startsWith('task.due')||event.startsWith('task.overdue')||event.startsWith('subtask.due')||event.startsWith('subtask.overdue'))return 'deadlines';
@@ -610,6 +601,26 @@ async function runScheduledDeadlines(){
  finally{scheduledRunInProgress=false;}
 }
 
+// Public readiness is minimal (no tenant data), cached to preserve free compute.
+let readinessCache=null,readinessAt=0,readinessPending=null;
+async function readiness(){
+ if(readinessCache&&Date.now()-readinessAt<60000)return readinessCache;
+ if(!readinessPending)readinessPending=(async()=>{
+  try{
+   const [r]=await sql`SELECT to_regclass('teamhub.organizations') IS NOT NULL
+    AND to_regclass('teamhub.projects') IS NOT NULL
+    AND to_regclass('teamhub.project_schedules') IS NOT NULL
+    AND to_regclass('teamhub.project_templates') IS NOT NULL
+    AND to_regclass('teamhub.task_recurrences') IS NOT NULL
+    AND to_regclass('teamhub.member_capacity') IS NOT NULL
+    AND to_regclass('teamhub.production_quality_policy') IS NOT NULL
+    AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid=to_regclass('teamhub.production_rework') AND tgname='production_rework_claim' AND tgenabled='O') AS ready`;
+   readinessCache={ok:r?.ready===true,service:'anna-nexus',version:'0.2.0',database:'reachable',schema:r?.ready===true?'ready':'incomplete'};
+  }catch{readinessCache={ok:false,service:'anna-nexus',version:'0.2.0',database:'unavailable',schema:'unknown'}}
+  readinessAt=Date.now();return readinessCache;
+ })().finally(()=>readinessPending=null);
+ return readinessPending;
+}
 const route=async(req,res)=>{
  const url=new URL(req.url,'http://localhost'); const p=url.pathname;
  const masterRoute=p.startsWith('/api/master/');
@@ -653,14 +664,15 @@ const route=async(req,res)=>{
   if(rows.length>500)bad('Consulta excede 500 projetos.',413);
   return reply(res,200,{schema_version:'1.0',projects:rows.map(x=>({id:x.id,name:String(x.name).trim().slice(0,200),card_type:'project',completion_status:x.completion_status,paused:x.paused===true}))});
  }
+ if(p==='/health/readiness'&&req.method==='GET'){const check=await readiness();return reply(res,check.ok?200:503,check);}
  if(p==='/health/directory'&&req.method==='GET')return reply(res,200,{directory:await directoryHealth()});
- if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.1.93',check:'liveness'});
+ if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.2.0',check:'liveness'});
  if(!p.startsWith('/api/')){
   if(req.method!=='GET')return reply(res,405,{error:'Método não permitido'});
   const file=p==='/'?'/index.html':p;
   if(!['/index.html','/app.js','/theme.js','/styles.css','/manifest.webmanifest','/anna-symbol.svg'].includes(file))return reply(res,404,{error:'Não encontrado'});
   const data=await readFile(path.join(dir,'public',file));
-  res.writeHead(200,{'Content-Type':file.endsWith('.js')?'text/javascript; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':file.endsWith('.webmanifest')?'application/manifest+json':file.endsWith('.svg')?'image/svg+xml':'text/html; charset=utf-8','X-Content-Type-Options':'nosniff','Cache-Control':'no-store','Content-Security-Policy':"default-src 'self'; script-src 'self' https://esm.sh; connect-src 'self' https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech; style-src 'self'; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"});return res.end(data);
+  res.writeHead(200,{'Content-Type':file.endsWith('.js')?'text/javascript; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':file.endsWith('.webmanifest')?'application/manifest+json':file.endsWith('.svg')?'image/svg+xml':'text/html; charset=utf-8','X-Content-Type-Options':'nosniff','Cache-Control':'no-store','Referrer-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; script-src 'self' https://esm.sh; connect-src 'self' https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech; style-src 'self'; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"});return res.end(data);
  }
  if(bridge&&req.method==='POST'){
   // First login is only established by the Portal. Same-origin renewal requires
@@ -1793,19 +1805,8 @@ const route=async(req,res)=>{
     reject:{from:['review'],to:'active'},reopen:{from:['completed'],to:'active'}
    };
    const step=transitions[action];
-   const updated=await sql`UPDATE teamhub.projects SET
-     completion_status=${step.to},
-     completion_requested_at=CASE WHEN ${action}='request' THEN now() WHEN ${action} IN ('reject','reopen') THEN NULL ELSE completion_requested_at END,
-     completed_at=CASE WHEN ${action}='approve' THEN now() WHEN ${action} IN ('reject','reopen') THEN NULL ELSE completed_at END,
-     completion_note=${note}
-     WHERE id=${projectId} AND organization_id=${org}
-      AND completion_status IN (SELECT jsonb_array_elements_text(${JSON.stringify(step.from)}::jsonb))
-     RETURNING id,completion_status,completed_at`;
-   if(!updated.length)bad('Situação do projeto mudou. Atualize a página e tente novamente.',409);
-   await sql`INSERT INTO teamhub.project_approvals(organization_id,project_id,action,actor_subject,note,checklist)
-    VALUES(${org},${projectId},${action==='request'?'requested':action==='approve'?'approved':action==='reject'?'rejected':'reopened'},${subject},${note},${JSON.stringify(checklist)}::jsonb)`;
-   await sql`INSERT INTO teamhub.activities(organization_id,actor_subject,action,project_id)
-    VALUES(${org},${subject},${'project.completion.'+action},${projectId})`;
+   const updated=await transitionApproval(sql,{org,projectId,subject,role,action,step,note,checklist});
+   if(!updated.length)bad('Situação ou atividades do projeto mudaram. Atualize a página e tente novamente.',409);
    if(action==='request'){
     const admins=await sql`SELECT auth_subject FROM teamhub.memberships WHERE organization_id=${org} AND role='admin' AND active=true`;
     await notifyMembers(org,subject,admins.map(x=>x.auth_subject),'project.review','Projeto aguardando aprovação',proj.name,projectId);
@@ -1837,13 +1838,8 @@ const route=async(req,res)=>{
   const mode=b.access_mode;
   if(!['organization','restricted'].includes(mode))bad('Modo de acesso inválido.');
   const members=await checkAssignees(org,b.members||[]);
-  await sql`DELETE FROM teamhub.project_members WHERE project_id=${proj.id} AND organization_id=${org}`;
-  if(members.length)await sql`INSERT INTO teamhub.project_members(organization_id,project_id,auth_subject,added_by_subject)
-   SELECT ${org}::uuid,${proj.id}::uuid,x.auth_subject,${subject}
-   FROM jsonb_array_elements_text(${JSON.stringify(members)}::jsonb) x(auth_subject)`;
-  await sql`UPDATE teamhub.projects SET access_mode=${mode} WHERE id=${proj.id} AND organization_id=${org}`;
-  await sql`INSERT INTO teamhub.activities(organization_id,actor_subject,action,project_id)
-   VALUES(${org},${subject},'project.access.updated',${proj.id})`;
+  const changed=await replaceProjectAccess(sql,{org,projectId:proj.id,subject,role,mode,members});
+  if(!changed.length)bad('Projeto indisponível ou gerência alterada.',409);
   return reply(res,200,{access_mode:mode,members});
  }
  const colorAllowed=['blue','violet','green','orange','pink','teal','slate','indigo','coral','gold','mint','charcoal'];

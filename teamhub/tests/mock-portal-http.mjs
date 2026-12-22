@@ -32,6 +32,7 @@ globalThis.fetch=async(input,options)=>{
   const {query,params}=JSON.parse(options.body);
   const subject=params.find(x=>x===member||x===master);
   if(query.includes('SELECT id,name,card_type,completion_status,(paused_at IS NOT NULL) AS paused')){if(!query.includes("card_type='project'")||!query.includes('organization_id='))throw Error('Unscoped integration');return result(params.includes(oa)?[{id:cardId,name:'Synthetic project',card_type:'project',completion_status:'active',paused:false}]:[])}
+  if(query.includes("to_regclass('teamhub.organizations') IS NOT NULL"))return result([{ready:true}]);
   if(query.includes('SELECT p.id FROM teamhub.projects p WHERE'))return result([{id:params.includes(oa)?cardId:cardB}]);
   if(query.includes('SELECT 1 FROM teamhub.projects')&&query.includes('archived_at IS NULL')){
    const match=(params.includes(oa)&&params.includes(cardId))||(params.includes(ob)&&params.includes(cardB));return result(match?[{id:1}]:[]);

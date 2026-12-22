@@ -38,7 +38,7 @@ function card(c){
  const actions=make('div');actions.className='cc-actions';
  const edit=button('Editar cliente',()=>{form.hidden=!form.hidden});edit.className='cc-secondary';
  const access=button('Gerenciar acessos',()=>openUsers(c.id));access.className='cc-secondary';
- actions.append(edit,access);
+ actions.append(access);
  const form=make('div');form.className='cc-form';form.hidden=true;
  const namelabel=make('label','Nome da instituição');const input=make('input');input.maxLength=160;input.value=c.name;namelabel.append(input);
  const seglabel=make('label','Segmento'),select=make('select');

@@ -12,7 +12,7 @@ const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
 const here=new URL('.',import.meta.url);
 await db.exec(fs.readFileSync(new URL('homologation-schema.sql',here),'utf8'));
-await db.exec(fs.readFileSync(new URL('../migration-v1.6.0.sql',here),'utf8'));
+await db.exec(fs.readFileSync(new URL('../migration-v1.6.0.sql',here),'utf8'));await db.exec(fs.readFileSync(new URL('../migration-portal-sso.sql',here),'utf8'));
 const q=async(s,p=[])=>{const r=await db.query(s,p);return {rows:r.rows||[],rowCount:r.rows?.length||r.affectedRows||0}};
 const one=async(s,p)=> (await q(s,p)).rows[0];
 const h=x=>crypto.createHash('sha256').update(x).digest('hex');
@@ -65,10 +65,10 @@ async function http(path,expected,body,token,device){
 const tenant=(unit,body,token,device,expected=200)=>http('/api/tenant?unit='+unit,expected,body,token,device);
 const iid=()=>crypto.randomUUID(),issue=(serviceId,requestId=iid(),priority='normal')=>({type:'issue',serviceId,requestId,priority});
 const expected=t=>({expectedCode:t.code,expectedCalledAt:t.calledAt,expectedJourneyId:t.journeyId});
-async function login(clientId,email){return (await http('/api/login',200,{clientId,email,password})).token}
+async function login(clientId,email){const u=await one('SELECT id FROM flow_users WHERE client_id=$1 AND email=$2',[clientId,email]);const token='f_'+crypto.randomBytes(32).toString('hex');await q("INSERT INTO flow_sessions(user_id,token_hash,expires_at) VALUES($1,$2,now()+interval '1 hour')",[u.id,h(token)]);return token}
 async function grant(client,key,enabled=true,revision=0,units=null){return http('/api/features?client='+client,200,{action:'entitlement',feature:key,allowed:enabled,unitIds:units,revision},master)}
 try{
- for(let i=0;i<5;i++)await http('/api/login',401,{clientId:clientA,email:'nao-existe@example.invalid',password:'wrong-password'});await http('/api/login',429,{clientId:clientA,email:'nao-existe@example.invalid',password:'wrong-password'});
+ await http('/api/login',403,{clientId:clientA,email:'nao-existe@example.invalid',password:'wrong-password'});
  const admin=await login(clientA,'admin-a@example.invalid'),staffA=await login(clientA,'staff-a@example.invalid'),staffB=await login(clientB,'staff-b@example.invalid');
  assert.equal((await http('/api/health'.replace('/api',''),200)).version,'1.6.0');
  await http('/api/features?client='+clientB,403,null,admin);
@@ -195,5 +195,5 @@ try{
  await q('UPDATE flow_devices SET active=false,revoked_at=now() WHERE credential_hash=$1',[h(terminal)]);await tenant(unitA,null,staffA,terminal,403);
  await http('/api/logout',200,{},staffA);await http('/api/me',401,null,staffA);
  await q('UPDATE flow_clients SET active=false WHERE id=$1',[clientA]);await http('/api/digital-ticket',404,{token:qr});
- console.log(JSON.stringify({ok:true,httpAssertions:count,concurrentReplayRequests:20,elapsedMs:Math.round(performance.now()-start),fixtures:'synthetic only',schemaTables:66,database:'embedded PostgreSQL with Neon schema snapshot'}));
+ console.log(JSON.stringify({ok:true,httpAssertions:count,concurrentReplayRequests:20,elapsedMs:Math.round(performance.now()-start),fixtures:'synthetic only',schemaTables:68,database:'embedded PostgreSQL with Neon schema snapshot'}));
 }finally{await new Promise(r=>server.close(r));await db.close()}

@@ -11,11 +11,15 @@ test("status somente leitura sem segredos e sem acesso de revisor",async()=>{
  assert.equal((await handleAgendaOperations(request("POST",{action:"resend-test",confirm:true}),sql,{...who,master:false,admin:true},{},env)).status,403);
 });
 test("teste externo explícito, sintético e somente para o próprio Master",async()=>{
- const f=globalThis.fetch,arr=[];globalThis.fetch=async(u,o)=>{arr.push([u,JSON.parse(o.body),o.headers]);return {ok:true,json:async()=>String(u).includes("resend")?{id:"fixture-accepted"}:{choices:[{message:{content:JSON.stringify({texto:"Os alunos realizam a atividade da página 12."})}}]}}};
+ const f=globalThis.fetch,arr=[];globalThis.fetch=async(u,o)=>{assert.equal(o.redirect,"manual");arr.push([u,JSON.parse(o.body),o.headers]);return {ok:true,json:async()=>String(u).includes("resend")?{id:"fixture-accepted"}:{choices:[{message:{content:JSON.stringify({texto:"Os alunos realizam a atividade da página 12."})}}]}}};
  try{
  assert.equal((await handleAgendaOperations(request("POST",{action:"resend-test",confirm:true,to:"other@example.invalid"}),sql,who,{},env)).status,400);
  assert.equal((await handleAgendaOperations(request("POST",{action:"ai-test",confirm:true}),sql,who,{},{})).status,503);
  assert.equal(arr.length,0);const ai=await handleAgendaOperations(request("POST",{action:"ai-test",confirm:true}),sql,who,{},env);assert.equal(ai.status,200);assert.equal((await ai.json()).synthetic,true);
  const mail=await handleAgendaOperations(request("POST",{action:"resend-test",confirm:true}),sql,who,{},{...env,AGENDA_NOTIFICATION_EMAIL_ENABLED:"false",AGENDA_DISTRIBUTION_ENABLED:"false"});assert.equal(mail.status,200);const result=await mail.json();assert.equal(result.accepted,true);assert.equal(result.delivery_confirmed,false);assert.deepEqual(arr[1][1].to,["master@example.invalid"]);assert.match(arr[1][2]["Idempotency-Key"],/^agenda-diagnostic-/);
  }finally{globalThis.fetch=f}
+});
+test("redirecionamento upstream não é seguido nem tratado como aceite",async()=>{
+ const f=globalThis.fetch;let n=0;globalThis.fetch=async(u,o)=>{n++;assert.equal(o.redirect,"manual");return {ok:false,status:302}};
+ try{const r=await handleAgendaOperations(request("POST",{action:"resend-test",confirm:true}),sql,who,{},env);assert.equal(r.status,502);assert.equal((await r.json()).provider_status,302);assert.equal(n,1)}finally{globalThis.fetch=f}
 });

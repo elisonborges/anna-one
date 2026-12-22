@@ -23,7 +23,7 @@ export async function handleAgendaOperations(request,sql,{institution,user,maste
  if(!row?.email||!/^\S+@\S+\.\S+$/.test(row.email))return send({error:"E-mail da própria conta Master indisponível"},409,cors);
  const day=new Date().toISOString().slice(0,10);
  try{
-  const r=await fetch("https://api.resend.com/emails",{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json","Idempotency-Key":"agenda-diagnostic-"+user+"-"+day},body:JSON.stringify({from:env.RESEND_FROM_EMAIL,to:[row.email],subject:"AnnA Agenda — teste técnico",text:"Mensagem sintética de teste solicitada pelo Master. Nenhum dado pedagógico ou pessoal de terceiros foi incluído. Confirme o recebimento na caixa de entrada."})});
+  const r=await fetch("https://api.resend.com/emails",{method:"POST",redirect:"manual",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json","Idempotency-Key":"agenda-diagnostic-"+user+"-"+day},body:JSON.stringify({from:env.RESEND_FROM_EMAIL,to:[row.email],subject:"AnnA Agenda — teste técnico",text:"Mensagem sintética de teste solicitada pelo Master. Nenhum dado pedagógico ou pessoal de terceiros foi incluído. Confirme o recebimento na caixa de entrada."})});
   if(!r.ok)return send({error:"Resend não aceitou o teste",provider_status:r.status},502,cors);
   const result=await r.json();if(!result.id)return send({error:"Resend não retornou protocolo de aceitação"},502,cors);
   return send({accepted:true,message_id:result.id,delivery_confirmed:false,synthetic:true},200,cors)

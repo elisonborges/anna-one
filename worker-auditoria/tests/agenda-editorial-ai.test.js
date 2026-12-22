@@ -18,7 +18,7 @@ test("configuração fechada: sem chave, sem ativação ou provedor desconhecido
 test("provedores permitidos, sem redirects ou aprovação automática",async()=>{
  for(const [provider,url,key] of [["openai","https://api.openai.com/v1/chat/completions","max_completion_tokens"],["groq","https://api.groq.com/openai/v1/chat/completions","max_tokens"]]){
   const r=await suggestEditorialText({...env,AGENDA_AI_PROVIDER:provider},source,limits,async(u,o)=>{
-   assert.equal(u,url);assert.equal(o.redirect,"error");assert.ok(o.signal);const req=JSON.parse(o.body);assert.equal(req[key],6000);assert.deepEqual(JSON.parse(req.messages[1].content),source);
+   assert.equal(u,url);assert.equal(o.redirect,"manual");assert.ok(o.signal);const req=JSON.parse(o.body);assert.equal(req[key],6000);assert.deepEqual(JSON.parse(req.messages[1].content),source);
    return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(good)}}]})};
   });assert.equal(r.status,200);assert.equal(r.requires_human_review,true);assert.deepEqual(r.suggestion,good);
  }

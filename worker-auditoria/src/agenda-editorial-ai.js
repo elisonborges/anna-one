@@ -34,7 +34,7 @@ export async function suggestEditorialText(env,original,limits,fetcher=fetch){
   const keys=Object.keys(limits),source=Object.fromEntries(keys.map(k=>[k,original[k]??""]));
   if(keys.some(k=>typeof source[k]!=="string"||source[k].length>limits[k]))return {status:400,error:"Texto excede o limite de revisão; revisão humana disponível"};
   try{
-    const response=await fetcher(provider.url,{method:"POST",redirect:"error",
+    const response=await fetcher(provider.url,{method:"POST",redirect:"manual",
       headers:{Authorization:"Bearer "+env.AGENDA_AI_API_KEY,"Content-Type":"application/json"},
       signal:AbortSignal.timeout(25000),body:JSON.stringify({model:env.AGENDA_AI_MODEL,
         response_format:{type:"json_object"},[provider.limit]:6000,messages:[

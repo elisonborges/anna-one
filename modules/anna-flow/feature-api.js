@@ -13,7 +13,7 @@ const definitions=Object.freeze([
  ['supervision','Supervisão e alertas','/supervision.html'],
  ['contingency','Contingência e recuperação','/contingency-admin.html'],
  ['integrations','APIs de integração externas','/features.html']
-].map(([key,name,href])=>Object.freeze({key,name,href,defaultAllowed:key!=='integrations'})));
+].map(([key,name,href])=>Object.freeze({key,name,href,defaultAllowed:false})));
 const keys=new Set(definitions.map(x=>x.key)),same=(a,b)=>String(a)===String(b),id=x=>/^\d+$/.test(String(x??''))&&Number.isSafeInteger(Number(x))&&Number(x)>0;
 const fail=(status,message)=>{throw Object.assign(Error(message),{status})};
 const hash=x=>crypto.createHash('sha256').update(x).digest('hex');
@@ -23,7 +23,7 @@ function normalize(a){
  if(!keys.has(a?.feature)||typeof a.allowed!=='boolean'||!(a.unitIds===null||Array.isArray(a.unitIds)&&a.unitIds.length<=500&&a.unitIds.every(id))||!Number.isSafeInteger(a.revision)||a.revision<0)fail(400,'Disponibilização inválida.');
  return {feature:a.feature,allowed:a.allowed,unitIds:a.unitIds===null?null:[...new Set(a.unitIds.map(Number))].sort((x,y)=>x-y),revision:a.revision};
 }
-function effective(feature,row,unit){return keys.has(feature)&&(row?row.allowed===true&&(row.unit_ids===null||row.unit_ids.map(String).includes(String(unit))):feature!=='integrations')}
+function effective(feature,row,unit){return keys.has(feature)&&(row?row.allowed===true&&(row.unit_ids===null||row.unit_ids.map(String).includes(String(unit))):false)}
 async function read(req){let raw='';for await(const c of req){raw+=c;if(raw.length>20000)fail(413,'Dados excessivos.')}try{return JSON.parse(raw)}catch{fail(400,'JSON inválido.')}}
 async function tx(pool,fn){const db=await pool.connect();try{await db.query('BEGIN');const x=await fn(db);await db.query('COMMIT');return x}catch(e){await db.query('ROLLBACK').catch(()=>{});throw e}finally{db.release()}}
 async function actor(req,pool){

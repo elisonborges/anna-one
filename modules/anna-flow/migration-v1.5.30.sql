@@ -9,11 +9,21 @@ CREATE TABLE IF NOT EXISTS flow_feature_entitlements (
  PRIMARY KEY(client_id,feature),
  CHECK(unit_ids IS NULL OR cardinality(unit_ids)<=500)
 );
--- Existing resources remain available until explicitly restricted by Master.
--- The new external integration API is opt-in even for existing customers.
+-- One-time grandfathering of pre-upgrade institutions. Future institutions
+-- receive no optional resource until explicitly granted by Master.
+CREATE TABLE IF NOT EXISTS flow_feature_bootstrap (
+ id boolean PRIMARY KEY CHECK(id),
+ applied_at timestamptz NOT NULL DEFAULT now()
+);
+WITH first_run AS (INSERT INTO flow_feature_bootstrap(id) VALUES(true) ON CONFLICT DO NOTHING RETURNING id)
+INSERT INTO flow_feature_entitlements(client_id,feature,allowed,unit_ids)
+SELECT c.id,x.feature,true,NULL FROM flow_clients c CROSS JOIN first_run
+CROSS JOIN unnest(ARRAY['centers','shared_desks','reception','digital_ticket','web_entry','reports','experience','appointments','workflows','supervision','contingency']) AS x(feature)
+ON CONFLICT(client_id,feature) DO NOTHING;
+-- The external integration API defaults to unavailable for all institutions.
 CREATE OR REPLACE FUNCTION flow_feature_allowed(target_unit bigint, feature_key text)
 RETURNS boolean LANGUAGE sql STABLE AS $feature$
- SELECT COALESCE((SELECT COALESCE(e.allowed,feature_key<>'integrations')
+ SELECT COALESCE((SELECT COALESCE(e.allowed,false)
  AND (e.unit_ids IS NULL OR u.id=ANY(e.unit_ids))
  FROM flow_client_units u JOIN flow_clients c ON c.id=u.client_id
  LEFT JOIN flow_feature_entitlements e ON e.client_id=u.client_id AND e.feature=feature_key

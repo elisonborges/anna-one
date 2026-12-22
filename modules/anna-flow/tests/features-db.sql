@@ -15,7 +15,11 @@ BEGIN
   INSERT INTO flow_centers(owner_client_id,name) VALUES(a,'Central A') RETURNING id INTO center_id;
   INSERT INTO flow_organs(center_id,participant_client_id,name) VALUES(center_id,a,'Órgão A') RETURNING id INTO organ_id;
   INSERT INTO flow_shared_desks(center_id,name) VALUES(center_id,'Posto A') RETURNING id INTO group_id;
-  IF NOT flow_feature_allowed(ua,'digital_ticket') OR flow_feature_allowed(ua,'integrations') OR flow_feature_allowed(ua,'unknown') THEN RAISE EXCEPTION 'wrong legacy/integration defaults'; END IF;
+  IF flow_feature_allowed(ua,'digital_ticket') OR flow_feature_allowed(ua,'integrations') OR flow_feature_allowed(ua,'unknown') THEN RAISE EXCEPTION 'new institution default must deny'; END IF;
+  -- Explicit allowances simulate grandfathered customers for regression.
+  INSERT INTO flow_feature_entitlements(client_id,feature,allowed)
+  SELECT client,k,true FROM unnest(ARRAY[a,b]) client CROSS JOIN unnest(ARRAY['centers','shared_desks','reception','digital_ticket','web_entry','reports','experience','appointments','workflows','supervision','contingency']) k;
+  IF NOT flow_feature_allowed(ua,'digital_ticket') OR flow_feature_allowed(ua,'integrations') THEN RAISE EXCEPTION 'legacy grant failed'; END IF;
   -- Existing local settings must survive central restriction.
   INSERT INTO flow_digital_ticket_policies(unit_id,enabled) VALUES(ua,true);
   INSERT INTO flow_digital_tickets(journey_id,client_id,origin_unit_id,code,priority,token_hash,expires_at) VALUES(j,a,ua,'A-1-001','normal',repeat('b',64),now()+interval '1 hour');
@@ -24,8 +28,7 @@ BEGIN
   INSERT INTO flow_appointment_slots(unit_id,service_id,starts_at,ends_at,capacity,early_minutes,late_minutes) VALUES(ua,sa,now()+interval '1 hour',now()+interval '2 hours',2,15,10) RETURNING id INTO slot;
   INSERT INTO flow_appointments(unit_id,service_id,slot_id,booking_hash) VALUES(ua,sa,slot,repeat('c',64)) RETURNING id INTO book;
   INSERT INTO flow_workflow_versions(unit_id,start_service_id,version,name,definition,published_by) VALUES(ua,sa,1,'Fluxo teste','{"nodes":[],"edges":[]}',1) RETURNING id INTO v;
-  INSERT INTO flow_feature_entitlements(client_id,feature,allowed)
-  SELECT a,k,false FROM unnest(ARRAY['centers','shared_desks','reception','digital_ticket','web_entry','reports','experience','appointments','workflows','supervision','contingency']) k;
+  UPDATE flow_feature_entitlements SET allowed=false WHERE client_id=a;
   IF flow_feature_allowed(ua,'digital_ticket') OR NOT flow_feature_allowed(ub,'digital_ticket') OR NOT EXISTS(SELECT 1 FROM flow_digital_ticket_policies WHERE unit_id=ua AND enabled) THEN RAISE EXCEPTION 'isolation or preservation failed'; END IF;
   FOREACH statement IN ARRAY ARRAY[
    format('INSERT INTO flow_organ_units(organ_id,participant_client_id,unit_id) VALUES(%s,%s,%s)',organ_id,a,ua),

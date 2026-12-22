@@ -28,7 +28,7 @@ jobs:
       - name: Obter código corrigido do Worker
         uses: actions/checkout@v4
         with:
-          ref: dc25dc3da5ea4867539e9dd9d51b389146b2217c
+          ref: 1a06ec37a31c073f7930d545a282835ca6bf8c96
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:

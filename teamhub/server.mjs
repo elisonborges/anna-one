@@ -53,9 +53,10 @@ function safeNote(x,max=2000){
  return x.trim();
 }
 const resolveCentral=centralResolver();
-async function authorizeToken(token){
+const resolveIntegrationCentral=centralResolver({duration:0}); // Fresh central authorization for integrations.
+async function authorizeToken(token,resolve=resolveCentral){
  const identity=await verifyPortalIdentity(token,jwks,{issuer:process.env.AUTH_ISSUER,audience:process.env.AUTH_AUDIENCE});
- const context=await resolveCentral(token,identity.subject);
+ const context=await resolve(token,identity.subject);
  return {identity,context};
 }
 async function user(req,masterRoute=false){
@@ -630,8 +631,30 @@ const route=async(req,res)=>{
  }
  if(masterRoute&&origin&&!portalOrigin&&origin!=='https://nexus.annaone.com.br'&&origin!=='https://anna-nexus-dev.onrender.com')
   bad('Origem administrativa não autorizada.',403);
+ // Dedicated consultative Business contract: no cookies, browser Origin, CORS or writes.
+ const integrationPath='/api/integrations/v1/business/';
+ if(p.startsWith(integrationPath)){
+  if(![integrationPath+'organizations',integrationPath+'projects'].includes(p))return reply(res,404,{error:'Integração não encontrada.'});
+  if(req.method!=='GET')return reply(res,405,{error:'Consulta externa somente leitura.'});
+  if(origin||req.headers.cookie)bad('Consulta dedicada a integração servidor-a-servidor.',403);
+  const token=readBearer(req.headers.authorization);
+  const {identity,context}=await authorizeToken(token,resolveIntegrationCentral);
+  if(context.master!==true)bad('Consulta Business reservada ao Master autorizado.',403);
+  if(p===integrationPath+'organizations'){
+   const rows=(await workspaceList(identity.subject,context)).filter(o=>o.workspace_ready&&o.role==='admin'&&validId(o.id));
+   if(rows.length>500)bad('Consulta excede 500 organizações.',413);
+   return reply(res,200,{schema_version:'1.0',organizations:rows.map(o=>({id:o.id,name:String(o.display_name||o.name).trim().slice(0,200)}))});
+  }
+  const org=url.searchParams.get('org');
+  if(!validId(org)||url.searchParams.getAll('org').length!==1)bad('Selecione uma organização válida.');
+  if(await membership(identity.subject,org,context)!=='admin')bad('Organização não autorizada.',403);
+  const rows=await sql`SELECT id,name,card_type,completion_status,(paused_at IS NOT NULL) AS paused
+   FROM teamhub.projects WHERE organization_id=${org} AND archived_at IS NULL AND card_type='project' ORDER BY name,id LIMIT 501`;
+  if(rows.length>500)bad('Consulta excede 500 projetos.',413);
+  return reply(res,200,{schema_version:'1.0',projects:rows.map(x=>({id:x.id,name:String(x.name).trim().slice(0,200),card_type:'project',completion_status:x.completion_status,paused:x.paused===true}))});
+ }
  if(p==='/health/directory'&&req.method==='GET')return reply(res,200,{directory:await directoryHealth()});
- if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.1.92',check:'liveness'});
+ if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.1.93',check:'liveness'});
  if(!p.startsWith('/api/')){
   if(req.method!=='GET')return reply(res,405,{error:'Método não permitido'});
   const file=p==='/'?'/index.html':p;

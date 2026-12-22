@@ -63,9 +63,15 @@ try{
  await Promise.all([page.waitForResponse(r=>r.url().endsWith('/v1/student/submissions')&&r.request().method()==='POST'),quizCard.getByRole('button',{name:'Enviar entrega'}).click()]);
  await quizCard.getByText(/Entrega registrada/).waitFor();assert.ok(quizSubmitted);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
- await page.evaluate(()=>location.hash='turmas');await page.getByRole('heading',{name:'Minhas atividades'}).waitFor();
+ // Wait for the hashchange-triggered authorized reload to finish before
+ // changing the mocked grant; otherwise the outstanding GET may revoke the
+ // session before the refresh button is clicked.
+ await Promise.all([page.waitForResponse(r=>r.url().endsWith('/v1/student/activities')&&r.request().method()==='GET'&&r.status()===200),page.evaluate(()=>location.hash='turmas')]);
+ await page.getByRole('heading',{name:'Minhas atividades'}).waitFor();
+ await page.getByText(/Entrega registrada/).first().waitFor();
  assert.ok(studentCalls.every(path=>['/v1/student/activities','/v1/student/submissions'].includes(path)));
- studentRevoked=true;await page.getByRole('button',{name:'Atualizar dados'}).click();
+ studentRevoked=true;
+ await Promise.all([page.waitForResponse(r=>r.url().endsWith('/v1/student/activities')&&r.status()===403),page.getByRole('button',{name:'Atualizar dados'}).click()]);
  await page.locator('#auth-gate').waitFor({state:'visible'});assert.equal(await page.locator('#classroom-app').isVisible(),false);
  console.log('Interface móvel: vínculo, aprovação, resposta textual, quiz, privacidade e revogação aprovados.');
 }finally{await browser.close()}

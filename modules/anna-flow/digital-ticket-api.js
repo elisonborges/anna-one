@@ -26,7 +26,7 @@ async function issue(db,scope,ticket,providedToken){
  return {token,expiresAt:q.rows[0].expires_at,printQr:p.print_qr};
 }
 async function read(req,limit=2048){let body='';for await(const c of req){body+=c;if(body.length>limit)throw invalid(413,'Solicitação muito grande')}try{return JSON.parse(body)}catch{throw invalid(400,'Solicitação inválida')}}
-const states={issue:'em_espera',call:'chamada',recall:'chamada',transfer:'encaminhada',return_queue:'em_espera',no_show:'nao_comparecimento',finish:'concluida'};
+const states={issue:'em_espera',call:'chamada',recall:'chamada',transfer:'encaminhada',return_queue:'em_espera',no_show:'nao_comparecimento',finish:'concluida',cancel:'cancelada'};
 function project(ticket,events){
  // Never return database IDs, raw event fields, reason, health/payment or reception records.
  const timeline=events.slice().reverse().map(e=>({kind:e.kind,status:states[e.kind]||'em_espera',at:e.occurred_at,institution:e.institution,unit:e.unit_name,service:e.service_name,destination:['call','recall','finish','no_show'].includes(e.kind)?e.destination_name||null:null}));

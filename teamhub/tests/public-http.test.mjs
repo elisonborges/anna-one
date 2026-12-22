@@ -10,7 +10,7 @@ test('real Node HTTP entry point rejects unauthenticated access and limits CORS'
  try{
   let ready=false;
   for(let i=0;i<50;i++){try{const r=await fetch(base+'/health');if(r.ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,100))}
-  assert.ok(ready,'server ready');const health=await fetch(base+'/health');assert.deepEqual(await health.json(),{ok:true,service:'anna-nexus',version:'0.1.89',check:'liveness'});
+  assert.ok(ready,'server ready');const health=await fetch(base+'/health');assert.deepEqual(await health.json(),{ok:true,service:'anna-nexus',version:'0.1.90',check:'liveness'});
   for(const path of ['/api/me','/api/master/organizations','/api/projects?org=00000000-0000-4000-8000-000000000000','/api/projects/40000000-0000-4000-8000-000000000001/schedule?org=00000000-0000-4000-8000-000000000000']){
    assert.equal((await fetch(base+path)).status,401);
    assert.equal((await fetch(base+path,{headers:{Authorization:'Bearer invalid'}})).status,401);

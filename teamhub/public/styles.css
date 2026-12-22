@@ -1762,3 +1762,25 @@ body:has(#signin:not([hidden])) #signin-feedback:empty{display:none}
 .reuse-info strong{font-size:13px}.reuse-info small{font-size:11px}
 #reuse-feedback:empty,#template-select-feedback:empty{display:none}
 @media(max-width:750px){.reuse-grid{grid-template-columns:minmax(0,1fr)}.reuse-card button{width:100%}.reuse-row .reuse-actions{justify-content:flex-start}.reuse-actions button{min-height:44px}}
+
+/* v0.1.90 — capacidade semanal e estimativas de esforço */
+#capacity-panel{padding:14px;min-width:0}#capacity-panel[hidden],#capacity-content[hidden]{display:none!important}
+#capacity-panel .section-head{flex-wrap:wrap;gap:8px;margin-bottom:8px}#capacity-panel h2{font-size:18px}#capacity-panel p{font-size:12px;margin:5px 0;line-height:1.5}
+.capacity-toolbar{display:flex;align-items:end;flex-wrap:wrap;gap:7px;margin:8px 0}.capacity-toolbar label{margin:0;min-width:0;flex:0 1 185px}.capacity-toolbar :is(input,select),.capacity-filter input{display:block;width:100%;min-height:42px;min-width:0;padding:8px;margin-top:4px}.capacity-toolbar button{min-height:42px;padding:8px 12px}.capacity-toolbar span{font-size:12px;align-self:center}
+.capacity-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}
+.capacity-kpi{border:1px solid var(--line);background:var(--tint);border-radius:10px;padding:9px 11px;display:grid;gap:3px;min-width:0}.capacity-kpi small{font-size:11px;color:var(--muted);font-weight:750}.capacity-kpi strong{font-size:21px;color:var(--ink)}
+.capacity-section-title{display:flex;align-items:end;justify-content:space-between;gap:8px;flex-wrap:wrap}.capacity-section-title h3{font-size:15px;margin:8px 0}.capacity-filter{max-width:240px;margin:0}
+.capacity-person{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);min-width:0}
+.capacity-info,.capacity-meter{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}.capacity-info strong,.capacity-meter strong{font-size:13px}.capacity-info small,.capacity-meter small{font-size:11px}
+.capacity-status{font-weight:800;color:var(--muted)}.capacity-status.overloaded{color:#b42332}.capacity-status.near{color:#986100}.capacity-status.available{color:#168052}
+:root[data-theme="dark"] .capacity-status.overloaded{color:#ffb2b8}:root[data-theme="dark"] .capacity-status.near{color:#ffd28b}:root[data-theme="dark"] .capacity-status.available{color:#8fe2b1}
+.capacity-track{height:6px;background:var(--tint);border-radius:10px;overflow:hidden}.capacity-track span{display:block;height:100%;background:#158251}.capacity-track .overloaded{background:#bd3140}.capacity-track .near{background:#c98a17}
+.capacity-edit{display:flex;align-items:end;gap:6px;flex-wrap:wrap}.capacity-edit label{font-size:11px;margin:0;width:126px}.capacity-edit input{width:100%;padding:7px;margin-top:3px;min-height:40px}.capacity-edit button{min-height:40px;padding:7px 10px}
+.capacity-link{border:0;background:none;color:var(--accent);font-size:13px;font-weight:800;padding:0;text-align:left;overflow-wrap:anywhere}
+#capacity-activity-details{margin:12px 0;border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0}#capacity-activity-details summary{cursor:pointer;font-weight:800;font-size:14px}.capacity-note{font-size:11px!important}
+#capacity-feedback:empty{display:none}
+@media(max-width:850px){.capacity-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.capacity-person{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.capacity-person .capacity-edit{grid-column:1/-1}.capacity-toolbar button,.capacity-edit button{min-height:44px}}
+@media(max-width:460px){.capacity-person{grid-template-columns:minmax(0,1fr)}.capacity-person .capacity-edit{grid-column:auto}.capacity-toolbar label{flex:1 1 100%}.capacity-toolbar button{flex:1}.capacity-filter{width:100%;max-width:100%}.capacity-link{min-height:32px}}
+
+.capacity-person.readonly{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media(max-width:460px){.capacity-person.readonly{grid-template-columns:minmax(0,1fr)}}

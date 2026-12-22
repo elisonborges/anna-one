@@ -87,7 +87,7 @@ await cx.query(`INSERT INTO flow_user_units(user_id,client_id,unit_id)
 const sessionToken='f_'+crypto.randomBytes(32).toString('hex');
 await cx.query("INSERT INTO flow_sessions(user_id,token_hash,expires_at) VALUES($1,$2,now()+interval '1 hour')",[uid,digest(sessionToken)]);
 await cx.query('COMMIT');
-res.setHeader('Set-Cookie','flow_admin_session='+sessionToken+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=3600');
+res.setHeader('Set-Cookie',['flow_admin_session='+sessionToken+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=3600','flow_central_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0']);
 return send(res,200,{role:'admin',clientId:cid,token:sessionToken});
 }catch(e){await cx.query('ROLLBACK').catch(()=>{});throw e}finally{cx.release()}
 }catch(e){const status=e.status||(/inválid/.test(e.message)?400:503);return send(res,status,{error:status===503?'Não foi possível validar o acesso institucional':e.message})}

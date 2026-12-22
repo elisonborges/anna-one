@@ -21,11 +21,36 @@ return {id:user.id,email:email(user.email)};
 }finally{clearTimeout(timer)}
 }
 
+
+// Current Portal authority (Neon Auth + AnnA One authorization Worker).
+// Do not infer Master from client claims or fall back to a legacy identity provider.
+async function verifyNeonMaster(jwt,fetcher=fetch){
+ if(typeof jwt!=='string'||jwt.length>8192||!/^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(jwt))return null;
+ const base='https://anna-one-auditoria.elisonborg.workers.dev',ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),8000);
+ try{
+  const headers={Authorization:'Bearer '+jwt};const [identityRes,masterRes]=await Promise.all(['/v1/auth/verify','/v1/admin/authorize'].map(path=>fetcher(base+path,{headers,signal:ctrl.signal,redirect:'error',cache:'no-store'})));
+  if([identityRes,masterRes].some(r=>r.status===401||r.status===403))return null;
+  if(!identityRes.ok||!masterRes.ok)throw Error('Validação Master indisponível');
+  const [identity,authorization]=await Promise.all([identityRes.json(),masterRes.json()]);
+  if(identity?.authenticated!==true||authorization?.authenticated!==true||authorization?.admin_authorized!==true||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identity.user_id||''))return null;
+  return {id:identity.user_id,email:typeof identity.email==='string'&&/^\S+@\S+\.\S+$/.test(identity.email)&&identity.email.length<=254?identity.email.toLowerCase():null};
+ }finally{clearTimeout(timer)}
+}
+
 async function body(req){let s='';for await(const c of req){s+=c;if(s.length>4096)throw Error('Dados excessivos')}return JSON.parse(s)}
 async function session(req,pool){const secret=/^Bearer (fc_[a-f0-9]{64})$/i.exec(req.headers.authorization||'')?.[1]||/(?:^|;\s*)flow_central_session=(fc_[a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1];if(!secret)return null;const q=await pool.query('SELECT s.supabase_user_id AS id,s.id AS session_id,s.email FROM flow_master_sessions s WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now()',[digest(secret)]);return q.rows[0]||null}
 function cookie(res,secret){res.setHeader('Set-Cookie','flow_central_session='+secret+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=28800')}
 async function handle(req,res,{pool,send,legacyAuth}){try{
 const path=new URL(req.url,'http://localhost').pathname;
+if(path==='/api/central/neon-exchange'&&req.method==='POST'){
+ const jwt=/^Bearer (.+)$/i.exec(req.headers.authorization||'')?.[1];
+ const master=await verifyNeonMaster(jwt);
+ if(!master)return send(res,403,{error:'Acesso exclusivo ao Master autorizado no Portal AnnA One.'});
+ const secret='fc_'+crypto.randomBytes(32).toString('hex');
+ await pool.query("INSERT INTO flow_master_sessions(supabase_user_id,token_hash,email,expires_at) VALUES($1,$2,$3,now()+interval '1 hour')",[master.id,digest(secret),master.email]);
+ res.setHeader('Set-Cookie',['flow_central_session='+secret+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=3600','flow_admin_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0']);
+ return send(res,200,{authorized:true,provider:'neon'});
+}
 if(path==='/api/central/login'&&req.method==='POST'){
 const a=await body(req),mail=email(a.email),password=String(a.password||'');
 if(!/^\S+@\S+\.\S+$/.test(mail)||!password||password.length>128)return send(res,401,{error:'Credenciais inválidas'});
@@ -56,4 +81,4 @@ if(path==='/api/central/me'&&req.method==='GET'){const u=await session(req,pool)
 if(path==='/api/central/logout'&&req.method==='POST'){const u=await session(req,pool);if(u)await pool.query('UPDATE flow_master_sessions SET revoked_at=now() WHERE id=$1',[u.session_id]);res.setHeader('Set-Cookie','flow_central_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0');return send(res,200,{ok:true})}
 return send(res,405,{error:'Método não permitido'});
 }catch{return send(res,503,{error:'Não foi possível concluir a operação'})}}
-module.exports={session,handle,verifyMaster};
+module.exports={session,handle,verifyMaster,verifyNeonMaster};

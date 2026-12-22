@@ -9,8 +9,13 @@ async function getAuth(){
 }
 const $=id=>document.getElementById(id),msg=s=>$('msg').textContent=s;
 let token='',verifiedEmail='',institutions=[];
-function mode(production){$('institutionForm').hidden=production;$('centralForm').hidden=!production;$('institution').classList.toggle('active',!production);$('central').classList.toggle('active',production);msg('')}
-$('institution').onclick=()=>mode(false);$('central').onclick=()=>mode(true);
+function mode(kind){
+ const forms={instituicao:['institution','institutionForm'],producao:['central','centralForm'],master:['master','masterForm']};
+ for(const [k,[button,form]] of Object.entries(forms)){$(form).hidden=k!==kind;$(button).classList.toggle('active',k===kind);$(button).setAttribute('aria-pressed',String(k===kind))}
+ msg('');
+}
+$('institution').onclick=()=>mode('instituicao');$('central').onclick=()=>mode('producao');$('master').onclick=()=>mode('master');
+const initialMode=new URLSearchParams(location.search).get('modo');mode(['producao','master'].includes(initialMode)?initialMode:'instituicao');
 async function getJwt(session){let value=session?.data?.session?.access_token;if(typeof value==='string'&&value.split('.').length===3)return value;
 const r=await fetch('https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth/token',{credentials:'include',cache:'no-store'});
 if(!r.ok)throw Error('Não foi possível obter a autorização do Portal.');
@@ -109,7 +114,7 @@ $('institutionForm').onsubmit=async e=>{
   if(!institutions.some(i=>i.id===id))throw Error('Selecione uma instituição autorizada.');
   const d=await access('login',id);
   $('password').value='';
-  sessionStorage.setItem('flowInstitutionAdmin',JSON.stringify({token:d.token,clientId:d.clientId}));
+  sessionStorage.removeItem('flowProductionSession');sessionStorage.setItem('flowInstitutionAdmin',JSON.stringify({token:d.token,clientId:d.clientId}));
   location.replace('/admin.html#overview');
  }catch(e){msg(e.message)}finally{if(enter){enter.disabled=false;enter.textContent='Entrar';}}
 };
@@ -119,3 +124,22 @@ productionPending=(async()=>{try{const r=await fetch('/api/institutions-by-email
 $('centralEmail').addEventListener('input',()=>{productionLast='';$('productionClient').disabled=true;$('productionClient').replaceChildren(new Option('Informe o e-mail primeiro',''))});
 $('centralEmail').addEventListener('blur',resolveProduction);$('centralPassword').addEventListener('focus',resolveProduction);
 $('centralForm').onsubmit=async e=>{e.preventDefault();try{if(!await resolveProduction()||!$('productionClient').value)throw Error('Selecione a instituição.');const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clientId:Number($('productionClient').value),email:$('centralEmail').value,password:$('centralPassword').value})});const d=await r.json();$('centralPassword').value='';if(!r.ok)throw Error(d.error||'Acesso negado');if(d.role!=='atendente')throw Error('Perfil Atendimento necessário.');sessionStorage.setItem('flowProductionSession',JSON.stringify({token:d.token,clientId:d.clientId}));location.replace('/operator.html')}catch(e){msg(e.message)}};
+
+$('masterForm').onsubmit=async e=>{
+ e.preventDefault();
+ const btn=$('masterForm').querySelector('button[type="submit"]');if(btn.disabled)return;btn.disabled=true;btn.textContent='Verificando Master…';
+ try{
+  const auth=await getAuth(),mail=$('masterEmail').value.trim().toLowerCase(),password=$('masterPassword').value;
+  let signed=await auth.getSession(),user=signed?.data?.user||signed?.data?.session?.user;
+  if(!user||mail&&String(user.email||'').toLowerCase()!==mail){
+   if(!mail||!password||!$('masterEmail').validity.valid)throw Error('Entre com sua conta Master do Portal ou informe e-mail e senha do Portal.');
+   const result=await auth.signIn.email({email:mail,password});if(result?.error)throw Error('E-mail ou senha do Portal inválidos.');
+   if(result?.data?.user&&String(result.data.user.email||'').toLowerCase()===mail){user=result.data.user;signed={data:{user,session:result.data.session||null}}}else{signed=await auth.getSession();user=signed?.data?.user||signed?.data?.session?.user;}
+   if(!user||String(user.email||'').toLowerCase()!==mail)throw Error('Sessão do Portal não confirmada.');
+  }
+  const jwt=await getJwt(signed);
+  const response=await fetch('/api/central/neon-exchange',{method:'POST',headers:{Authorization:'Bearer '+jwt,'Content-Type':'application/json'},cache:'no-store',body:'{}'});
+  const data=await response.json();if(!response.ok||data.authorized!==true)throw Error(data.error||'Master não autorizado.');
+  sessionStorage.removeItem('flowInstitutionAdmin');sessionStorage.removeItem('flowProductionSession');location.replace('/admin.html#overview');
+ }catch(err){msg(err.message||'Não foi possível validar o Master.')}finally{$('masterPassword').value='';btn.disabled=false;btn.textContent='Acessar como Master';}
+};

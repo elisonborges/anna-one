@@ -19,19 +19,19 @@
 main{max-width:1190px;margin:0 auto;padding:29px 30px}
 h1{font-size:27px;margin:0 0 7px;font-weight:800}h1 span{color:#4ca8ff}
 .lead{color:#9eb6cc;font-size:14px;margin:0 0 26px;line-height:1.6}
-.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-.card{display:flex;flex-direction:column;gap:10px;text-decoration:none;color:#eaf4ff;background:#122b46;border:1px solid #284762;border-radius:14px;padding:23px;min-height:178px;transition:border-color .15s,background .15s}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.card{display:flex;flex-direction:column;gap:10px;text-decoration:none;color:#eaf4ff;background:#122b46;border:1px solid #284762;border-radius:14px;padding:17px;min-height:142px;transition:border-color .15s,background .15s}
 .card:hover,.card:focus-visible{border-color:#34dcca;background:#193a59;outline:2px solid #34dcca;outline-offset:1px}
 .card .glyph{color:#34dcca;font-size:23px;line-height:1}.card h2{font-size:20px;margin:0;font-weight:800}.card p{color:#b5cadf;font-size:14px;line-height:1.55;margin:0}
 .note{font-size:13px;color:#9eb6cc;line-height:1.6;margin-top:25px}
-@media(max-width:850px){.layout{grid-template-columns:76px minmax(0,1fr)}.sidebar{padding:14px 7px}.brand{padding:0;justify-content:center}.brand span,.sidefoot{display:none}.nav a{text-align:center;font-size:11px;padding:10px 4px}main{padding:20px}.topbar{padding:17px 20px}}
+@media(max-width:980px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:850px){.layout{grid-template-columns:76px minmax(0,1fr)}.sidebar{padding:14px 7px}.brand{padding:0;justify-content:center}.brand span,.sidefoot{display:none}.nav a{text-align:center;font-size:11px;padding:10px 4px}main{padding:20px}.topbar{padding:17px 20px}}
 @media(max-width:600px){.layout{display:block}.sidebar{gap:12px;padding:12px;position:static}.brand{justify-content:start}.brand span{display:block}.nav{display:flex;gap:7px;overflow-x:auto}.nav a{white-space:nowrap;padding:9px;font-size:12px}.cards{grid-template-columns:1fr}.topbar{padding:15px}main{padding:18px}.card{min-height:135px}}
 </style>
 <link rel="icon" href="/anna-symbol.svg" type="image/svg+xml"><link rel="stylesheet" href="/anna-institutional.css"><link rel="stylesheet" href="/flow-shell.css"></head>
 <body class="flow-shell access-shell"><header class="anna-institutional-header"><div class="anna-head-inner"><a class="anna-brand" href="/access.html" aria-label="AnnA One — Central de acesso"><img src="/anna-symbol.svg" alt=""><span><strong>AnnA <span>One</span></strong><small>TECNOLOGIA E EDUCAÇÃO JUNTAS</small></span></a><button class="anna-menu" type="button" aria-controls="anna-nav" aria-expanded="false">Menu</button><nav class="anna-nav" id="anna-nav" aria-label="Navegação do AnnA Flow"><a href="/access.html">Central de acesso</a><a href="/flow-login.html">Acesso institucional</a></nav></div></header>
 <div class="layout">
 <aside class="sidebar">
-<a class="brand" href="/"><img src="anna-symbol.svg" alt=""><span><strong>AnnA <span style="color:#4ca8ff">Flow</span></strong><small>Central de Acesso</small></span></a>
+<a class="brand" href="/access.html"><img src="anna-symbol.svg" alt=""><span><strong>AnnA <span style="color:#4ca8ff">Flow</span></strong><small>Central de Acesso</small></span></a>
 <nav class="nav" aria-label="Módulos do AnnA Flow">
 <a class="active" href="/access.html" aria-current="page">▦ Central</a>
 <a href="/device.html">▣ Ativar equipamento</a>
@@ -40,20 +40,20 @@ h1{font-size:27px;margin:0 0 7px;font-weight:800}h1 span{color:#4ca8ff}
 <a href="/issue.html">▧ Emissão</a>
 <a href="/local-media.html">▣ Mídias</a>
 </nav>
-<div class="sidefoot">AnnA One · Homologação</div>
+<div class="sidefoot">AnnA Flow · v1.6.0</div>
 </aside>
 <div class="workspace">
-<header class="topbar"><strong>AnnA Flow · Central de Acesso</strong><a href="/">Painel público</a></header>
+<header class="topbar"><strong>AnnA Flow · Central de Acesso</strong><a href="/panel-demo.html">Demonstração do painel</a></header>
 <main>
 <h1>Bem-vindo ao <span>AnnA Flow</span></h1>
 <p class="lead">Selecione o ambiente de trabalho. Cada módulo mantém suas próprias regras de acesso e permissões.</p>
 <div class="cards">
-<a class="card" href="/flow-login.html"><span class="glyph" aria-hidden="true">▤</span><h2>Instituição e Produção</h2><p>Administradores configuram sua instituição. Funcionários autorizados acessam a operação.</p></a>
-<a class="card" href="/flow-login.html"><span class="glyph" aria-hidden="true">◉</span><h2>Acesso dos funcionários</h2><p>Abra a guia Produção para entrar com sua conta autorizada.</p></a>
+<a class="card" href="/flow-login.html?modo=master"><span class="glyph" aria-hidden="true">▦</span><h2>Master</h2><p>Administração geral e disponibilização de recursos por instituição.</p></a><a class="card" href="/flow-login.html?modo=instituicao"><span class="glyph" aria-hidden="true">▤</span><h2>Administração institucional</h2><p>Configure unidades, serviços, guichês, equipe e recursos autorizados.</p></a>
+<a class="card" href="/flow-login.html?modo=producao"><span class="glyph" aria-hidden="true">◉</span><h2>Produção · atendente</h2><p>Entre com sua conta de funcionário para realizar chamadas e atendimentos.</p></a>
 <a class="card" href="/issue.html"><span class="glyph" aria-hidden="true">▧</span><h2>Emissão de senhas</h2><p>Acesso rápido à emissão de senhas na recepção ou totem vinculado.</p></a>
-<a class="card" href="/panel.html"><span class="glyph" aria-hidden="true">▣</span><h2>Exibir chamadas</h2><p>Acesso rápido ao painel de TV. Utilize o vínculo ou a chave do painel configurado.</p></a>
+<a class="card" href="/panel.html"><span class="glyph" aria-hidden="true">▣</span><h2>Exibir chamadas</h2><p>Acesso rápido ao painel de TV. Utilize o vínculo ou a chave do painel configurado.</p></a><a class="card" href="/device.html"><span class="glyph" aria-hidden="true">▣</span><h2>Ativar dispositivo</h2><p>Vincule totem, recepção, terminal ou TV à unidade autorizada.</p></a><a class="card" href="/features.html"><span class="glyph" aria-hidden="true">▤</span><h2>Recursos e integrações</h2><p>Consulte permissões e configurações com a sessão administrativa autorizada.</p></a>
 </div>
-<p><a href="/features.html">Recursos e integrações (Master / administrador)</a></p><p class="note">Master: gestão pelo Portal AnnA One. Instituição: administração local. Produção: funcionários autorizados. Emissão e TV: dispositivos vinculados.</p>
+<p><a href="/panel-demo.html">Ver demonstração de TV</a> · <a href="/local-media.html">Configurar mídia local</a> · <a href="https://annaone.com.br/app/anna-flow-apresentacao.html">Conhecer a plataforma</a></p><p class="note">Master: gestão pelo Portal AnnA One. Instituição: administração local. Produção: funcionários autorizados. Emissão e TV: dispositivos vinculados.</p>
 </main>
 </div>
 </div>

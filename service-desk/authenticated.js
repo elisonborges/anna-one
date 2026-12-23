@@ -580,13 +580,13 @@ if(!current){logout();}else{
  const detailContent=document.getElementById('real-ticket-detail-content');
  const statusNames={open:'Aberto',in_progress:'Em atendimento',pending:'Pendente',resolved:'Resolvido',closed:'Fechado'};
  const priorityNames={low:'Baixa',normal:'Normal',high:'Alta'};
- document.getElementById('real-detail-close')?.addEventListener('click',()=>{detail.hidden=true;detailContent.replaceChildren();});
+ document.getElementById('real-detail-close')?.addEventListener('click',()=>{detail.hidden=true;detailContent.replaceChildren();document.getElementById('real-evidence').replaceChildren();});
  function showTicketDetail(ticket){
   detailContent.replaceChildren();
   const date=ticket.created_at?new Date(ticket.created_at):null;
   const fields=[['Protocolo',ticket.public_protocol],['Organização / unidade',[ticket.tenant_name,ticket.unit_name].filter(Boolean).join(' · ')],['Assunto',ticket.title],['Descrição',ticket.description],['Categoria',ticket.category_label],['Situação',statusNames[ticket.status]||ticket.status],['Prioridade',priorityNames[ticket.priority]||ticket.priority],['SLA de resposta',(slaLabels[ticket.response_sla]||'Sem meta')+(ticket.response_due_at?' · '+formatDate(ticket.response_due_at):'')],['SLA de solução',(slaLabels[ticket.resolution_sla]||'Sem meta')+(ticket.resolution_due_at?' · '+formatDate(ticket.resolution_due_at):'')],['Criado em',date&&!Number.isNaN(date.valueOf())?date.toLocaleString('pt-BR'):'']];
   for(const [label,value] of fields){const dt=document.createElement('dt');dt.textContent=label;const dd=document.createElement('dd');dd.textContent=value||'—';detailContent.append(dt,dd);}
-  detail.hidden=false;detail.scrollIntoView({behavior:'smooth',block:'nearest'});
+  document.getElementById('real-evidence').replaceChildren(window.annaSdEvidencePanel(ticket));detail.hidden=false;detail.scrollIntoView({behavior:'smooth',block:'nearest'});
  }
  let pending=false;
  async function loadTickets(){
@@ -595,7 +595,7 @@ if(!current){logout();}else{
   if(!auth){logout();return;}
   pending=true;status.textContent='Consultando chamados autorizados...';
   tbody.replaceChildren();
-  detail.hidden=true;detailContent.replaceChildren();
+  detail.hidden=true;detailContent.replaceChildren();document.getElementById('real-evidence').replaceChildren();
   try{
    const response=await sdFetch(API,{headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{})},cache:'no-store',mode:'cors'});
    if(response.status===401){logout();return;}

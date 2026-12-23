@@ -235,5 +235,29 @@ test('Portal scope and legacy identity links in isolated PostgreSQL', {skip:!url
   const runConcurrent=async ticket=>{const c=new Client({connectionString:url});await c.connect();try{await c.query('BEGIN');await c.query('SET LOCAL ROLE anna_sd_api_runtime');await c.query("SELECT set_config('anna_sd.actor_id',$1,true)",[multi]);const r=await c.query('SELECT anna_sd.routing_apply_v5($1,$2,$3::uuid[]) applied',[unitLink.unit_id,ticket,[tech3]]);await c.query('COMMIT');return r.rows[0].applied;}finally{await c.end();}};
   assert.equal((await Promise.all([runConcurrent(concurrentA.id),runConcurrent(concurrentB.id)])).filter(Boolean).length,1);
 
+  // Stage 6: opt-in evidence, exact scope, attachment integrity/quota and referential asset history.
+  await db.query(fs.readFileSync(__dirname+'/evidence-inventory-v6.sql','utf8'));
+  const settings6=async(scope)=>(await q('SELECT anna_sd.scoped_evidence_settings_v6($1) data',scope)).rows[0].data;
+  const save6=(scope,admin,files,assets)=>q('SELECT anna_sd.scoped_save_evidence_settings_v6($1,$2,$3,$4)',scope,admin,files,assets);
+  const evidence6=async(scope,ticket)=>(await q('SELECT anna_sd.scoped_evidence_v6($1,$2) data',scope,ticket)).rows[0].data;
+  const png=Buffer.from('89504e470d0a1a0a000000','hex');
+  const upload6=async(scope,ticket,name,content=png,mime='image/png')=>(await q('SELECT anna_sd.scoped_add_evidence_v6($1,$2,$3,$4,$5) id',scope,ticket,name,mime,content)).rows[0].id;
+  const download6=async(scope,ticket,id)=>(await q('SELECT * FROM anna_sd.scoped_download_evidence_v6($1,$2,$3)',scope,ticket,id)).rows;
+  const context6=async(scope,ticket)=>(await q('SELECT anna_sd.scoped_inventory_context_v6($1,$2) org',scope,ticket)).rows[0].org;
+  const ref6=async(scope,ticket,state,reference,id=null,name=null,category=null)=>q('SELECT anna_sd.scoped_set_asset_ref_v6($1,$2,$3,$4,$5,$6,$7)',scope,ticket,state,reference,id,name,category);
+  await q('SET ROLE anna_sd_api_runtime');await actor(multi);assert.deepEqual(await settings6(unitLink.unit_id),{attachments_enabled:false,inventory_enabled:false});
+  await assert.rejects(upload6(unitLink.unit_id,manual.id,'disabled.png'),{code:'42501'});await assert.rejects(save6(unitLink.unit_id,true,true,true),{code:'42501'});await assert.rejects(context6(unitLink.unit_id,manual.id),{code:'42501'});
+  await actor(localMaster);await save6(unitLink.unit_id,false,true,true);await save6(unitLink.unit_id,false,true,true);
+  await actor(multi);assert.deepEqual(await settings6(unitLink.unit_id),{attachments_enabled:true,inventory_enabled:true});assert.equal(await context6(unitLink.unit_id,manual.id),inst);await assert.rejects(context6(root.unit_id,manual.id),{code:'42501'});
+  const id6=await upload6(unitLink.unit_id,manual.id,'evidência.png');assert.equal(await upload6(unitLink.unit_id,manual.id,'evidência.png'),id6);assert.equal((await evidence6(unitLink.unit_id,manual.id)).attachments.length,1);assert.deepEqual(Buffer.from((await download6(unitLink.unit_id,manual.id,id6))[0].content_base64,'base64'),png);
+  await assert.rejects(upload6(unitLink.unit_id,manual.id,'../bad.png'),{code:'22023'});await assert.rejects(upload6(unitLink.unit_id,manual.id,'wrong.pdf',png,'application/pdf'),{code:'22023'});await assert.rejects(upload6(root.unit_id,manual.id,'scope.png'),{code:'42501'});await assert.rejects(download6(root.unit_id,manual.id,id6),{code:'42501'});assert.equal((await download6(unitLink.unit_id,manual.id,randomUUID())).length,0);
+  for(let i=0;i<4;i++)await upload6(unitLink.unit_id,manual.id,'foto'+i+'.png');await assert.rejects(upload6(unitLink.unit_id,manual.id,'quota.png'),{code:'54000'});
+  await ref6(unitLink.unit_id,manual.id,'pending','PATR-123');assert.equal((await evidence6(unitLink.unit_id,manual.id)).asset.state,'pending');assert.equal((await evidence6(unitLink.unit_id,manual.id)).asset.asset_id,null);
+  await actor(tech3);await assert.rejects(upload6(unitLink.unit_id,manual.id,'não atribuído.png'),{code:'42501'});assert.equal((await evidence6(unitLink.unit_id,manual.id)).attachments.length,5);
+  await actor(localMaster);assert.equal((await evidence6('all',manual.id)).attachments.length,5);await assert.rejects(upload6('all',manual.id,'global.png'),{code:'42501'});const assetId=randomUUID();await ref6(unitLink.unit_id,manual.id,'verified','PATR-123',assetId,'Computador fictício','Tecnologia');assert.equal((await evidence6(unitLink.unit_id,manual.id)).asset.asset_id,assetId);
+  await actor(multi);await assert.rejects(ref6(unitLink.unit_id,manual.id,'pending','PATR-999'),{code:'42501'});await actor(localMaster);await ref6(unitLink.unit_id,manual.id,'unlinked','Vínculo removido');assert.equal((await evidence6(unitLink.unit_id,manual.id)).asset,null);assert.equal((await evidence6(unitLink.unit_id,manual.id)).asset_history.length,3);
+  await save6(unitLink.unit_id,false,false,false);assert.equal((await evidence6(unitLink.unit_id,manual.id)).attachments.length,5);assert.equal((await download6(unitLink.unit_id,manual.id,id6)).length,1);await assert.rejects(ref6(unitLink.unit_id,manual.id,'pending','Desativado'),{code:'42501'});
+  await assert.rejects(q('SELECT * FROM anna_sd.ticket_evidence_v6'),{code:'42501'});await assert.rejects(q('SELECT * FROM anna_sd.ticket_asset_ref_v6'),{code:'42501'});await q('RESET ROLE');assert.equal((await q('SELECT count(*)::int n FROM anna_sd.evidence_settings_events_v6')).rows[0].n,2);
+
  }finally{await db.end();}
 });

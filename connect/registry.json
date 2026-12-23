@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "catalog_version": "0.4.2",
+  "catalog_version": "0.4.3",
   "updated_on": "2026-12-22",
   "scope": "Metadados de arquitetura sem segredos; nao equivale a disponibilidade",
   "evidence_legend": {
@@ -224,6 +224,14 @@
       "state": "verified",
       "environment": "web",
       "notes": "Studio/Player empresariais; escopo de tela autenticada e aviso institucional pelo Worker central, sem persistencia de feed na tela."
+    },
+    {
+      "id": "classroom",
+      "name": "AnnA Classroom",
+      "kind": "application",
+      "state": "verified",
+      "environment": "web",
+      "notes": "Portal central, política Master por instituição e avisos institucionais de modelos fixos; sem dados individuais."
     }
   ],
   "connections": [
@@ -441,6 +449,15 @@
       "type": "private_screen_feed",
       "state": "verified",
       "evidence": "RPC displayScreenEntitlementV1 opcional, identidade derivada da tela no servidor Display e validade máxima de 20 s; 6 testes Display aprovados e código publicado. Homologação de tela real pendente.",
+      "verified_operation": false
+    },
+    {
+      "id": "c25",
+      "from": "classroom",
+      "to": "connect",
+      "type": "authorized_institutional_notice",
+      "state": "verified",
+      "evidence": "Classroom v0.3.5: seleção interna por turma/atividade liberada, política Master e revogação por geração; projeção fixa pelo contrato privado existente do Display. Homologação com tela física pendente.",
       "verified_operation": false
     }
   ]

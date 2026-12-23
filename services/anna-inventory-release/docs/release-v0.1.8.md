@@ -1,0 +1,6 @@
+# AnnA Inventory v0.1.8 — integração Service Desk
+A ficha do equipamento consulta chamados vinculados por referência verificada. O Service Desk v0.26.0 confirma o JWT do Portal, a organização e a permissão de seu próprio módulo, valida novamente o ativo no Inventory com o mesmo token, e lê somente o recorte autorizado no banco. Master/admin/gestores consultam a unidade autorizada; técnico vê os seus chamados ou atribuídos a ele, solicitante os próprios. A projeção contém protocolo curto, categoria, situação e datas; não contém dados pessoais, descrição, mensagens internas ou anexos. O protocolo abre o acompanhamento autenticado.
+
+Em Service Desk > Evidências e ativos, um administrador autorizado habilita o vínculo por unidade. A pesquisa aceita nome, patrimônio, série ou código INV. Referências pendentes, removidas ou de outra instituição não são listadas como manutenção do ativo. O histórico de alterações de vínculo permanece no Service Desk. Desativar a integração bloqueia a projeção, não apaga registros. Nenhuma situação patrimonial é alterada por chamados.
+
+Sem novos serviços pagos, sem cópia de ativos ou chamados. A validação operacional usa dados sintéticos; habilitação e piloto real são decisões institucionais.

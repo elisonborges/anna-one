@@ -301,12 +301,12 @@ window.addEventListener('load',async function(){
  function comparativeReport(){
   const now=Date.now(),span=period*86400000,services=['anna_one','projetos_escolares','central_labpc','supabase_auth_labpc','agenda_educacional','neon_agenda'];
   const sample=(code,from,to)=>rows.filter(r=>r.service_code===code&&new Date(r.checked_at).getTime()>=from&&new Date(r.checked_at).getTime()<to);
-  const summarize=(records)=>{const success=records.filter(r=>r.healthy),latencies=success.map(r=>Number(r.latency_ms)).filter(n=>Number.isFinite(n)&&n>=0);return {count:records.length,rate:records.length?100*success.length/records.length:null,failures:records.length-success.length,latency:latencies.length?latencies.reduce((a,b)=>a+b,0)/latencies.length:null};};
+  const summarize=(records)=>{const success=records.filter(r=>r.healthy),latencies=success.filter(r=>r.latency_ms!=null).map(r=>Number(r.latency_ms)).filter(n=>Number.isFinite(n)&&n>=0);return {count:records.length,rate:records.length?100*success.length/records.length:null,failures:records.length-success.length,latency:latencies.length?latencies.reduce((a,b)=>a+b,0)/latencies.length:null};};
   return services.map(code=>({code,current:summarize(sample(code,now-span,now+1)),previous:summarize(sample(code,now-2*span,now-span))}));
  }
- function comparativeText(name,metric,now,prior,unit){
-  if(now===null||prior===null)return name+': dados insuficientes';
-  const delta=now-prior;return name+': '+now.toFixed(1)+unit+' vs '+prior.toFixed(1)+unit+' ('+(delta>0?'+':'')+delta.toFixed(1)+unit+')';
+ function comparativeText(name,now,prior,unit){
+  if(now===null||prior===null||!Number.isFinite(Number(now))||!Number.isFinite(Number(prior)))return name+': dados insuficientes';
+  now=Number(now);prior=Number(prior);const delta=now-prior;return name+': '+now.toFixed(1)+unit+' vs '+prior.toFixed(1)+unit+' ('+(delta>0?'+':'')+delta.toFixed(1)+unit+')';
  }
  function availabilitySamples(code,days){
   const cutoff=Date.now()-days*86400000;

@@ -43,10 +43,12 @@ if(shareNonce&&/^[a-f0-9]{48}$/.test(shareNonce)){
 }
 
 function blocked(text){
- ++renderVersion;accessToken=null;activeInstitution=null;activeRole=null;authorizedInstitutions=[];
+ ++renderVersion;accessToken=null;activeInstitution=null;activeRole=null;authorizedInstitutions=[];selectedReview=null;
+ institutionSelect.replaceChildren();document.querySelector(".top small").textContent="Ambiente pedagógico da AnnA One";
  document.querySelector("#module-cards").replaceChildren();
  gate.hidden=false;app.hidden=true;message.textContent=text;link.hidden=false;
 }
+const roleFor=institution=>institution.administrator===true?"institution_admin":institution.student===true?"student":"teacher";
 function show(institution){
  if(activeInstitution?.id!==institution.id)selectedReview=null;
  activeInstitution=institution;
@@ -54,7 +56,7 @@ function show(institution){
   const option=element("option",item.name);option.value=item.id;return option;
  }));
  institutionSelect.value=institution.id;
- activeRole=institution.administrator===true?'institution_admin':institution.student===true?'student':'teacher';
+ activeRole=roleFor(institution);
  document.querySelector(".top small").textContent=(activeRole==='teacher'?'Professor · ':activeRole==='student'?'Estudante · ':'Instituição: ')+institution.name;
  document.querySelectorAll('[data-view]').forEach(button=>{
   const view=button.dataset.view;
@@ -94,7 +96,7 @@ function makeField(label,name,type="text",maxLength=150){
  const field=element("label",null,"classroom-field");
  field.append(element("span",label));
  const control=document.createElement(type==="textarea"?"textarea":"input");
- control.name=name;control.setAttribute("aria-label",label);
+ control.name=name;control.setAttribute("aria-label",label);if(["date","datetime-local","time"].includes(type))control.lang="pt-BR";
  if(type!=="textarea")control.type=type;
  if(type==="text"||type==="textarea")control.maxLength=maxLength;
  if(type!=="datetime-local")control.required=true;
@@ -161,10 +163,33 @@ async function apiRequest(path,init={}){
  }catch{throw Error("Não foi possível conectar à API do Classroom.");}
  if(!response.ok){
   if(response.status===401){if(activeInstitution?.id===requestInstitution&&accessToken===requestToken)showLogin("Sessão expirada. Entre novamente pelo Portal.");throw Error("Sessão expirada.");}
-  if(response.status===403){if(activeRole==='student'&&activeInstitution?.id===requestInstitution&&accessToken===requestToken)showLogin("Acesso do estudante não está mais autorizado. Consulte a instituição.");throw Error("Acesso não autorizado pelo Master.");}
+  if(response.status===403){
+   if(activeInstitution?.id===requestInstitution&&accessToken===requestToken){
+    if(activeRole==='student')showLogin("Acesso do estudante não está mais autorizado. Consulte a instituição.");
+    else{
+     // Recheck the actual central scope, not just the failing individual operation.
+     const current=()=>activeInstitution?.id===requestInstitution&&accessToken===requestToken&&!switching;
+     try{
+      const check=await fetch(API_BASE+"/v1/access",{headers:{Authorization:"Bearer "+requestToken},cache:"no-store"});
+      if(current()){
+       if(!check.ok)showLogin("O acesso institucional não pôde ser confirmado. Entre novamente pelo Portal.");
+       else{
+        const data=await check.json();const scopes=Array.isArray(data?.institutions)?data.institutions:[];const selected=scopes.find(x=>x.id===requestInstitution);
+        if(current()){
+         if(data.authorized!==true||!selected)showLogin("O acesso a esta instituição foi revogado. Consulte o Master.");
+         else if(roleFor(selected)!==activeRole){authorizedInstitutions=scopes;show(selected);}
+        }
+       }
+      }
+     }catch{if(current())showLogin("Não foi possível confirmar a autorização vigente. Entre novamente pelo Portal.");}
+    }
+   }
+   throw Error("Operação não autorizada para este acesso.");
+  }
   const payload=await response.json().catch(()=>({}));
   throw Error(payload.error||"Operação não concluída (HTTP "+response.status+").");
  }
+ if(activeInstitution?.id!==requestInstitution||accessToken!==requestToken||switching)throw Error("A instituição mudou durante a consulta.");
  return response.json();
 }
 function renderList(pane,items,formatter,emptyMessage,rowAction=null){
@@ -559,7 +584,7 @@ function renderAtividades(target,{lessons,assignments}){
  target.append(list);
 }
 function renderStudentReceipts(target,items){
- const pane=makeCard("Histórico das minhas entregas");
+ const pane=makeCard("Histórico das minhas entregas");pane.classList.add("classroom-receipts");
  addStatus(pane,"Aqui aparecem seus recibos e somente as notas e devolutivas já liberadas. Se uma atividade foi retirada, o recibo permanece.");
  if(!items?.length)addStatus(pane,"Nenhuma entrega registrada.");
  const list=element("ul",null,"classroom-record-list");
@@ -756,7 +781,7 @@ const formatScreenDate=x=>typeof x==="string"&&/^20[0-9]{2}-[0-9]{2}-[0-9]{2}$/.
 const formatScreenStamp=x=>new Date(x).toLocaleString("pt-BR",{timeZone:"America/Fortaleza"});
 function renderDisplayNotices(target,config,stamp){
  const inst=activeInstitution.id,current=()=>activeInstitution?.id===inst&&stamp===renderVersion;
- const policy=makeCard("Integração Connect e Display");
+ const policy=makeCard("Integração Connect e Display");policy.classList.add("classroom-screen-policy");
  addStatus(policy,config.enabled?"Integração habilitada pelo Master.":"Integração desabilitada. O Classroom funciona normalmente sem Display.");
  addStatus(policy,"Somente modelos institucionais, data e horário são exibidos. Turma e atividade servem para controle interno; nunca são enviados nomes, notas, presença, respostas, títulos livres, arquivos ou links.");
  if(config.master){
@@ -768,7 +793,7 @@ function renderDisplayNotices(target,config,stamp){
  }
  target.append(policy);
  if(config.enabled&&config.module_enabled){
-  const pane=makeCard("Programar aviso");
+  const pane=makeCard("Programar aviso");pane.classList.add("classroom-screen-form");
   const studio=element("a","Abrir Studio AnnA Display ↗","classroom-resource-link");studio.href="https://display.annaone.com.br/";studio.target="_blank";studio.rel="noopener noreferrer";pane.append(studio);
   const help=addStatus(pane,"Selecione a tela empresarial vinculada no Studio. Use os identificadores do canal e da tela ou cole o link de Agendar aviso nesta tela (sem chave). Horário de Brasília.");
   const importField=makeField("Link de agendamento do Display (opcional)","display_link","url");importField.querySelector("input").required=false;pane.append(importField);
@@ -801,7 +826,7 @@ function renderDisplayNotices(target,config,stamp){
   });
   target.append(pane);
  }
- const history=makeCard("Publicações e histórico");
+ const history=makeCard("Publicações e histórico");history.classList.add("classroom-screen-history");
  addStatus(history,"A janela autorizada não confirma exibição física. Após retirada ou desconexão, o aviso expira em até 20 segundos; avisos da Agenda têm prioridade.");
  renderList(history,config.notices||[],x=>[screenTemplates[x.template]+" · "+formatScreenDate(x.event_date)+(x.event_time?" · "+x.event_time.slice(0,5):""),(x.class_name||"Unidade inteira")+" · "+screenStates[x.status]+" · "+formatScreenStamp(x.starts_at)+" a "+formatScreenStamp(x.ends_at)],"Nenhum aviso programado.",(row,x)=>{
   if(x.revoked_at||x.status==="expired")return;
@@ -820,9 +845,9 @@ function display(key){
  const version=++renderVersion;
  document.querySelector("#page-title").textContent=d[0];
  document.querySelector("#page-description").textContent="Ambiente de ensino da AnnA One";
- document.querySelector("#section-title").textContent=view==="inicio"?"Áreas do módulo":view==="turmas"?"Gestão de turmas, alunos e matrículas":view==="atribuicoes"?"Turmas, disciplinas e histórico":view==="estudantes"?"Contas, matrículas e histórico":view==="minhas-atividades"?"Atividades publicadas para suas turmas":view==="minhas-entregas"?"Recibos e devolutivas oficiais":view==="telas"?"Avisos institucionais autorizados":view==="biblioteca"?"Gestão e liberação de materiais digitais":view==="meus-materiais"?"Materiais publicados para suas turmas":view==="aulas"?"Planejamento de aulas":view==="atividades"?"Atividades pedagógicas":"Áreas do módulo";
+ document.querySelector("#section-title").textContent=view==="inicio"?"Áreas do módulo":view==="turmas"?"Gestão de turmas, alunos e matrículas":view==="atribuicoes"?"Turmas, disciplinas e histórico":view==="estudantes"?"Contas, matrículas e histórico":view==="minhas-atividades"?"Atividades publicadas para suas turmas":view==="minhas-entregas"?"Recibos e devolutivas oficiais":view==="telas"?"Avisos institucionais autorizados":view==="biblioteca"?"Gestão e liberação de materiais digitais":view==="meus-materiais"?"Materiais publicados para suas turmas":view==="aulas"?"Planejamento de aulas":view==="atividades"?"Atividades pedagógicas":view==="correcoes"?"Correção e devolutiva":view==="configuracoes"?"Instituição e perfil":"Áreas do módulo";
  document.querySelector(".notice").hidden=activeRole==="student"||view!=="inicio";
- const target=document.querySelector("#module-cards");target.replaceChildren();
+ const target=document.querySelector("#module-cards");target.dataset.workspace=view;target.replaceChildren();
  if(["inicio","turmas","atribuicoes","estudantes","minhas-atividades","minhas-entregas","meus-materiais","biblioteca","telas","aulas","atividades","correcoes"].includes(view)){
   const toolbar=element("div",null,"classroom-view-actions");
   const refresh=element("button","Atualizar dados","classroom-refresh");

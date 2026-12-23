@@ -89,7 +89,7 @@ test('Simulação integrada: UI real, API real, PostgreSQL descartável e identi
  async function tokenFor(actor){if(!tokens.has(actor))await call(actor,'access','GET',null,200);return tokens.get(actor);}
  async function pageFor(actor){
   const token=await tokenFor(actor);
-  const page=await browser.newPage({viewport:{width:1280,height:900},timezoneId:'America/Fortaleza'});
+  const page=await browser.newPage({viewport:{width:1280,height:900},timezoneId:'America/Fortaleza',locale:'pt-BR'});
   page.on('dialog',d=>d.accept());
   await page.route('https://esm.sh/**',r=>r.fulfill({contentType:'application/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:'export const createAuthClient=()=>({getSession:async()=>({data:{user:{id:"'+actor+'"},session:{access_token:'+JSON.stringify(token)+'}}}),signOut:async()=>({})});'}));
   await page.route('https://annaone.com.br/assets/**',r=>r.fulfill({contentType:'application/javascript',body:''}));
@@ -222,6 +222,9 @@ test('Simulação integrada: UI real, API real, PostgreSQL descartável e identi
  await call(teacher,'evaluations/action','POST',{submission_id:submission,expected_version:5,action:'submit',confirmed:true});
  await call(manager,'evaluations/action','POST',{submission_id:submission,expected_version:6,action:'release',confirmed:true});
  await student.locator('[data-view=minhas-entregas]').click();await student.getByText('Nota: 94 / 100',{exact:true}).waitFor();
+ const receiptWidth=await student.locator('.classroom-receipts').evaluate(e=>e.getBoundingClientRect().width/e.parentElement.getBoundingClientRect().width);
+ assert.ok(receiptWidth>0.95,'recibos devem ocupar a largura útil');
+ assert.equal(await student.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  if(process.env.CLASSROOM_SIM_OUTPUT)await student.screenshot({path:join(dir,'recibo-estudante.png'),fullPage:true});
  const gradingHistory=(await call(manager,'evaluations/history?submission_id='+submission)).items;
  assert.equal(gradingHistory.length,7);assert.equal(Number(gradingHistory[0].previous_official_grade),90);
@@ -263,6 +266,13 @@ test('Simulação integrada: UI real, API real, PostgreSQL descartável e identi
  const feed=async()=> (await owner.query('SELECT agenda_display.screen_feed($1,$2,$3) AS items',[a,channel,screen])).rows[0].items;
  const f=await feed();assert.equal(f.length,1);assert.deepEqual(Object.keys(f[0]).sort(),['event_date','event_time','template','ttl_seconds']);assert.equal(f[0].template,'avaliacoes');assert.ok(f[0].ttl_seconds<=20);
  assert.equal((await owner.query('SELECT agenda_display.screen_feed($1,$2,$3) AS items',[b,channel,screen])).rows[0].items.length,0);
+ const policyWidth=await adminPage.locator('.classroom-screen-policy').evaluate(e=>e.getBoundingClientRect().width/e.parentElement.getBoundingClientRect().width);
+ assert.ok(policyWidth>0.95,'política deve ocupar largura compacta horizontal');
+ assert.equal(await adminPage.locator('.classroom-screen-form form').evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length),2);
+ await adminPage.setViewportSize({width:390,height:844});
+ assert.equal(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ assert.equal(await adminPage.locator('.classroom-screen-form form').evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length),1);
+ await adminPage.setViewportSize({width:1280,height:900});
  if(process.env.CLASSROOM_SIM_OUTPUT)await adminPage.screenshot({path:join(dir,'avisos-institucionais.png'),fullPage:true});
  let widgetChecked=false;
  if(process.env.CLASSROOM_DISPLAY_WIDGET_PATH){
@@ -302,7 +312,7 @@ test('Simulação integrada: UI real, API real, PostgreSQL descartável e identi
  await tutor.waitForURL('https://annaone.com.br/app/login-neon.html?next=classroom&signed_out=1');
  assert.ok(centralSignoutRedirect);
  step('10 Saída da sessão','Interface encerrou sessão simulada e encaminhou ao login central; nenhuma sessão real foi encerrada.');
- const result={version:'0.3.6',checks,browserCalls,directCalls,widgetChecked,final,scope:'Banco e contas sintéticos; UI e API reais do código publicado. Login/Portal e registro do dispositivo simulados; sem autenticação externa real nem TV física.'};
+ const result={version:'0.3.7',checks,browserCalls,directCalls,widgetChecked,final,scope:'Banco e contas sintéticos; UI e API reais do código publicado. Login/Portal e registro do dispositivo simulados; sem autenticação externa real nem TV física.'};
  await writeFile(join(dir,'resultado.json'),JSON.stringify(result,null,2));
  console.log('RESULTADO '+JSON.stringify(result));
 });

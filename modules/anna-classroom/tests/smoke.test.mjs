@@ -117,7 +117,7 @@ test('páginas públicas refletem o Classroom publicado e mantêm a entrada cent
  const page=read('../../app/classroom-apresentacao.html'),gateway=read('../../app/classroom-acesso.html');
  assert.match(gateway,/IDENTIDADE CENTRAL · ANNA CLASSROOM/);
  assert.doesNotMatch(gateway,/IDENTIDADE CENTRAL · ANNA AGENDA/);
- assert.match(page,/AnnA Classroom · v0\.3\.6/);
+ assert.match(page,/AnnA Classroom · v0\.3\.7/);
  assert.match(page,/Biblioteca digital/);
  assert.match(page,/Ambiente do estudante/);
  assert.match(page,/Avisos nas telas/);

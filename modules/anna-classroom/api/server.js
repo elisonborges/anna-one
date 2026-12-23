@@ -99,7 +99,7 @@ return async function handler(req,res){
  res.setHeader('X-Frame-Options','DENY');
  if(req.method==='OPTIONS')return requestedOrigin&&allowedOrigins.has(requestedOrigin)?send(res,204,{}):send(res,403,{error:'Origem não autorizada'});
  const requestUrl=new URL(req.url||'/', 'http://localhost'),pathname=requestUrl.pathname;
- if(pathname==='/health'&&req.method==='GET')return send(res,200,{status:'ok',service:'anna-classroom-api',version:'0.3.6'});
+ if(pathname==='/health'&&req.method==='GET')return send(res,200,{status:'ok',service:'anna-classroom-api',version:'0.3.7'});
  if(!['GET','POST'].includes(req.method))return send(res,405,{error:'Método não permitido'});
  if(!['/v1/classes','/v1/students','/v1/enrollments','/v1/lessons','/v1/assignments','/v1/submissions','/v1/overview','/v1/access','/v1/eduplay/share','/v1/resources/share','/v1/teaching-assignments','/v1/teaching-assignments/status','/v1/teaching-assignments/history','/v1/teacher-directory','/v1/student-directory','/v1/student-accounts','/v1/student-accounts/status','/v1/student-accounts/history','/v1/assignments/visibility','/v1/student/activities','/v1/student/submissions','/v1/student/receipts','/v1/rubrics','/v1/evaluations','/v1/evaluations/history','/v1/evaluations/save','/v1/evaluations/action','/v1/materials','/v1/materials/history','/v1/materials/action','/v1/student/materials','/v1/display','/v1/display/policy','/v1/display/revoke'].includes(pathname))return send(res,404,{error:'Rota inexistente'});
  try{

@@ -335,3 +335,40 @@
 #classroom-app .section-title{margin:19px 0 10px}
 #classroom-app .notice{padding:12px 16px;margin-top:14px}
 @media(max-width:690px){#classroom-app .hero{padding:15px 17px}#classroom-app .hero .icon{display:none}}
+
+/* Distribuição por área: nenhuma única ficha fica presa a um terço da tela. */
+#classroom-app .hero{min-height:108px}
+#classroom-app #module-cards[data-workspace="minhas-entregas"],
+#classroom-app #module-cards[data-workspace="meus-materiais"],
+#classroom-app #module-cards[data-workspace="configuracoes"]{grid-template-columns:minmax(0,1fr)}
+#classroom-app .classroom-receipts .classroom-record-list{
+ max-height:none;overflow:visible;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:10px;margin-top:12px
+}
+#classroom-app .classroom-receipts .classroom-record-list li{
+ min-width:0;padding:13px;border:1px solid #dce6f2;border-radius:9px;background:#f8fbff;align-content:start
+}
+#classroom-app #module-cards[data-workspace="telas"],
+#classroom-app #module-cards[data-workspace="biblioteca"]{
+ grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)
+}
+#classroom-app .classroom-screen-policy{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 14px;align-items:start}
+#classroom-app .classroom-screen-policy h2,#classroom-app .classroom-screen-policy p{grid-column:1;margin:0}
+#classroom-app .classroom-screen-policy button{grid-column:2;grid-row:1/span 3;align-self:center;width:auto}
+#classroom-app .classroom-screen-policy+.classroom-screen-history{grid-column:1/-1}
+#classroom-app .classroom-screen-form .classroom-data-form{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#classroom-app .classroom-screen-form .classroom-data-form .classroom-confirm,
+#classroom-app .classroom-screen-form .classroom-data-form button,
+#classroom-app .classroom-screen-form .classroom-data-form .panel-feedback,
+#classroom-app .classroom-screen-form .classroom-field:has([name="template"]){grid-column:1/-1}
+#classroom-app .classroom-screen-history .classroom-record-list{max-height:none;overflow:visible}
+#classroom-app .classroom-screen-form [name="starts_at"],#classroom-app .classroom-screen-form [name="ends_at"]{min-width:0}
+@media(max-width:1000px){
+ #classroom-app #module-cards[data-workspace="telas"],#classroom-app #module-cards[data-workspace="biblioteca"]{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:690px){
+ #classroom-app .hero{min-height:100px}
+ #classroom-app .classroom-screen-policy{display:block}
+ #classroom-app .classroom-screen-policy p{margin:6px 0}
+ #classroom-app .classroom-screen-policy button{margin-top:5px;width:100%}
+ #classroom-app .classroom-screen-form .classroom-data-form{grid-template-columns:minmax(0,1fr)}
+}

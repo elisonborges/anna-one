@@ -10,6 +10,8 @@ const sections={
  aulas:["Aulas","Planejamento","Materiais"],
  atividades:["Atividades","Criar atividade","Entregas"],
  correcoes:["Correções","Feedback","Avaliações"],
+ biblioteca:["Biblioteca","Materiais digitais"],
+ "meus-materiais":["Meus materiais","Biblioteca da turma"],
  configuracoes:["Configurações","Instituição","Perfil"]
 };
 const gate=document.querySelector("#auth-gate");
@@ -55,7 +57,7 @@ function show(institution){
  document.querySelector(".top small").textContent=(activeRole==='teacher'?'Professor · ':activeRole==='student'?'Estudante · ':'Instituição: ')+institution.name;
  document.querySelectorAll('[data-view]').forEach(button=>{
   const view=button.dataset.view;
-  button.hidden=activeRole==='student'?!['minhas-atividades','minhas-entregas','configuracoes'].includes(view):['minhas-atividades','minhas-entregas'].includes(view)||(activeRole==='teacher'&&['turmas','estudantes'].includes(view));
+  button.hidden=activeRole==='student'?!['minhas-atividades','minhas-entregas','meus-materiais','configuracoes'].includes(view):['minhas-atividades','minhas-entregas','meus-materiais'].includes(view)||(activeRole==='teacher'&&['turmas','estudantes'].includes(view));
  });
  document.querySelector(".notice").hidden=activeRole==='student';
  document.querySelector(".hero .eyebrow").textContent=activeRole==='student'?"Ambiente do estudante":"Gestão escolar";
@@ -242,7 +244,8 @@ function renderHome(target){
   ["Acesso dos estudantes","Vincule contas do Portal às matrículas.","estudantes"],
   ["Aulas","Planeje aulas vinculadas às turmas.","aulas"],
   ["Atividades","Crie atividades para suas aulas.","atividades"],
-  ["Correções","Rubricas, avaliação e devolutivas com liberação institucional.","correcoes"]
+  ["Correções","Rubricas, avaliação e devolutivas com liberação institucional.","correcoes"],
+  ["Biblioteca","Materiais digitais por turma e disciplina.","biblioteca"]
  ]){
   if(activeRole==='teacher'&&['turmas','estudantes'].includes(item[2]))continue;
   const card=makeCard(item[0]);
@@ -259,6 +262,10 @@ async function renderWorkspace(key,target,version){
  const message=addStatus(status,"Consultando registros autorizados...");
  target.append(status);
  try{
+  if(["biblioteca","meus-materiais"].includes(key)){
+   const lists=key==="biblioteca"?await Promise.all([apiRequest("/v1/classes"),apiRequest("/v1/teaching-assignments")]):[];
+   if(version!==renderVersion)return;status.remove();renderLibrary(target,lists,version);return;
+  }
   const needs=key==="turmas"?["classes","students","enrollments"]:key==="atribuicoes"?(activeRole==="teacher"?["teaching-assignments"]:["classes","teacher-directory","teaching-assignments","teaching-assignments/history"]):key==="estudantes"?["students","enrollments","student-directory","student-accounts","student-accounts/history"]:key==="minhas-atividades"?["student/activities"]:key==="minhas-entregas"?["student/receipts"]:key==="aulas"?["classes","lessons","teaching-assignments"]:key==="atividades"?["lessons","assignments"]:["rubrics","evaluations"];
   const result=await Promise.all(needs.map(name=>apiRequest("/v1/"+name)));
   if(version!==renderVersion)return;
@@ -651,18 +658,107 @@ function renderCorrecoes(target,{rubrics,evaluations}){
   });
  };select.addEventListener("change",draw);draw();
 }
+const materialKinds={text:"Texto",link:"Link",ebook:"E-book (link)",video:"Vídeo (link)"};
+const materialStates={draft:"Rascunho",pending:"Aguardando liberação",published:"Publicado",withdrawn:"Retirado"};
+function libraryLink(row,url){
+ try{
+  const target=new URL(url);if(target.protocol!=="https:"||target.username||target.password)return;
+  const link=element("a","Abrir material ↗","classroom-resource-link");
+  link.href=target.href;link.target="_blank";link.rel="noopener noreferrer";row.append(link);
+ }catch{}
+}
+function renderLibrary(target,lists,stamp){
+ const student=activeRole==="student",admin=activeRole==="institution_admin",institution=activeInstitution.id;
+ const current=()=>stamp===renderVersion&&activeInstitution?.id===institution;
+ const editor=makeCard("Novo material"),pane=makeCard(student?"Biblioteca da turma":"Catálogo de materiais");
+ const assignments=(lists[1]?.items||[]).filter(x=>x.active);
+ const choices=assignments.map(x=>({id:x.id,label:x.class_name+" · "+x.school_year+" · "+x.subject+(admin?" · "+(x.teacher_name||"Professor"):"")}));
+ if(admin)choices.push(...(lists[0]?.items||[]).map(x=>({id:"class:"+x.id,label:x.name+" · "+x.school_year+" · Material institucional"})));
+ const drawEditor=(item=null)=>{
+  editor.replaceChildren(element("h2",item?"Editar rascunho":"Novo material"));
+  addStatus(editor,"Textos e links HTTPS para materiais autorizados. A liberação e retirada são controladas pela administração; não há envio de arquivos nesta etapa.");
+  if(!item&&!choices.length){addStatus(editor,"Cadastre uma turma ou solicite uma atribuição docente.");return;}
+  const scope=makeSelect("Turma e disciplina","scope_id",choices,"Selecione uma atribuição");
+  const kind=makeSelect("Tipo de material","kind",Object.entries(materialKinds).map(([id,label])=>({id,label})),"Selecione o tipo");
+  const title=makeField("Título do material","title","text",150);
+  const desc=makeField("Texto ou descrição","description","textarea",5000);
+  const url=makeField("Endereço HTTPS","url","url");url.querySelector("input").maxLength=2048;
+  makeForm(editor,[...(item?[]:[scope]),kind,title,desc,url],item?"Salvar alterações":"Salvar rascunho","/v1/materials",data=>{
+   const a=assignments.find(x=>x.id===data.scope_id);
+   return {id:item?.id??null,class_id:item?item.class_id:a?a.class_id:data.scope_id.replace(/^class:/,""),teaching_assignment_id:item?item.teaching_assignment_id:a?.id??null,
+    title:data.title,kind:data.kind,description:data.description,url:data.kind==="text"?null:data.url,expected_version:item?.version??0};
+  },"biblioteca");
+  const form=editor.querySelector("form"),type=form.elements.kind;
+  if(item){
+   type.value=item.kind;form.elements.title.value=item.title;form.elements.description.value=item.description;form.elements.url.value=item.url||"";
+   const cancel=element("button","Cancelar edição","classroom-link-button");cancel.type="button";cancel.addEventListener("click",()=>drawEditor());editor.append(cancel);
+  }else type.value="text";
+  const update=()=>{const text=type.value==="text";url.hidden=text;form.elements.url.required=!text;form.elements.description.required=text;};
+  type.addEventListener("change",update);update();
+ };
+ if(!student){drawEditor();target.append(editor);}
+ const searchForm=element("form",null,"classroom-list-tools");
+ const search=element("input");search.type="search";search.maxLength=150;search.placeholder="Título, turma ou disciplina";search.setAttribute("aria-label","Pesquisar materiais");
+ const find=element("button","Pesquisar","classroom-action");find.type="submit";searchForm.append(search,find);pane.append(searchForm);
+ const result=element("div"),paging=element("div",null,"classroom-list-tools");pane.append(result,paging);target.append(pane);
+ let offset=0,sequence=0;
+ const load=async(pageOffset=0)=>{
+  const request=++sequence;offset=pageOffset;result.replaceChildren(element("p","Consultando materiais...","panel-feedback"));paging.replaceChildren();
+  try{
+   const response=await apiRequest("/v1/"+(student?"student/materials":"materials")+"?"+new URLSearchParams({q:search.value.trim(),offset:String(offset)}));
+   if(!current()||request!==sequence)return;
+   result.replaceChildren();const list=element("ul",null,"classroom-record-list");result.append(list);
+   if(!response.items.length)list.append(element("li","Nenhum material encontrado.","panel-feedback"));
+   for(const m of response.items){
+    const row=element("li");row.append(element("strong",m.title),element("span",[m.class_name,m.subject,materialKinds[m.kind],!student?materialStates[m.state]:null].filter(Boolean).join(" · ")));
+    if(m.description){const detail=element("details");detail.append(element("summary",m.kind==="text"?"Ler texto":"Ver descrição"),element("p",m.description,"material-text"));row.append(detail);}
+    if(m.url)libraryLink(row,m.url);
+    if(!student){
+     const actions=element("div",null,"classroom-list-tools");row.append(actions);
+     function button(label,fn){const btn=element("button",label,"classroom-link-button");btn.type="button";btn.addEventListener("click",()=>fn(btn));actions.append(btn);}
+     if(m.state==="draft")button("Editar",()=>{drawEditor(m);editor.scrollIntoView({block:"start"});});
+     const transitions=[];
+     if(m.state==="draft"&&!admin)transitions.push(["submit","Enviar à administração"]);
+     if(admin&&["draft","pending","withdrawn"].includes(m.state))transitions.push(["publish","Publicar"]);
+     if(admin&&m.state==="pending")transitions.push(["return","Devolver ao rascunho"]);
+     if(admin&&m.state==="published")transitions.push(["withdraw","Retirar"]);
+     for(const [action,label] of transitions)button(label,async btn=>{
+      if(!current()||!confirm(label+" este material? O histórico será preservado."))return;
+      btn.disabled=true;try{await apiRequest("/v1/materials/action",{method:"POST",body:JSON.stringify({id:m.id,expected_version:m.version,action,confirmed:true})});if(current()){drawEditor();await load(offset);}}catch(e){if(current())addStatus(row,e.message);}finally{btn.disabled=false;}
+     });
+     button("Histórico",async btn=>{
+      btn.disabled=true;try{
+       const history=await apiRequest("/v1/materials/history?id="+encodeURIComponent(m.id));if(!current())return;
+       const details=element("details");details.open=true;details.append(element("summary","Histórico preservado"));
+       const labels={created:"Criado",edited:"Editado",submitted:"Enviado",returned:"Devolvido",published:"Publicado",withdrawn:"Retirado"};
+       for(const h of history.items)details.append(element("p",labels[h.action]+" · v"+h.version+" · "+new Date(h.occurred_at).toLocaleString("pt-BR")+" · "+h.title+" — "+h.description+(h.url?" · "+h.url:""),"material-text"));
+       row.append(details);
+      }catch(e){if(current())addStatus(row,e.message);}finally{btn.disabled=false;}
+     });
+    }
+    list.append(row);
+   }
+   paging.append(element("span","Página "+(Math.floor(offset/50)+1),"panel-count"));
+   for(const [label,enabled,next] of [["Anterior",offset>0,offset-50],["Próxima",response.has_more,offset+50]]){
+    const btn=element("button",label,"classroom-link-button");btn.type="button";btn.disabled=!enabled;btn.addEventListener("click",()=>load(next));paging.append(btn);
+   }
+  }catch(e){if(current()&&request===sequence)result.replaceChildren(element("p",e.message,"panel-feedback"));}
+ };
+ searchForm.addEventListener("submit",e=>{e.preventDefault();load(0);});load(0);
+}
+
 function display(key){
  let view=sections[key]?key:"inicio";
- if(activeRole==='student'&&!['minhas-atividades','minhas-entregas','configuracoes'].includes(view))view='minhas-atividades';
- if(activeRole!=='student'&&['minhas-atividades','minhas-entregas'].includes(view))view='inicio';
+ if(activeRole==='student'&&!['minhas-atividades','minhas-entregas','meus-materiais','configuracoes'].includes(view))view='minhas-atividades';
+ if(activeRole!=='student'&&['minhas-atividades','minhas-entregas','meus-materiais'].includes(view))view='inicio';
  if(activeRole==='teacher'&&['turmas','estudantes'].includes(view))view='aulas';
  const d=sections[view];
  const version=++renderVersion;
  document.querySelector("#page-title").textContent=d[0];
  document.querySelector("#page-description").textContent="Ambiente de ensino da AnnA One";
- document.querySelector("#section-title").textContent=view==="inicio"?"Áreas do módulo":view==="turmas"?"Gestão de turmas, alunos e matrículas":view==="atribuicoes"?"Turmas, disciplinas e histórico":view==="estudantes"?"Contas, matrículas e histórico":view==="minhas-atividades"?"Atividades publicadas para suas turmas":view==="minhas-entregas"?"Recibos e devolutivas oficiais":view==="aulas"?"Planejamento de aulas":view==="atividades"?"Atividades pedagógicas":"Áreas do módulo";
+ document.querySelector("#section-title").textContent=view==="inicio"?"Áreas do módulo":view==="turmas"?"Gestão de turmas, alunos e matrículas":view==="atribuicoes"?"Turmas, disciplinas e histórico":view==="estudantes"?"Contas, matrículas e histórico":view==="minhas-atividades"?"Atividades publicadas para suas turmas":view==="minhas-entregas"?"Recibos e devolutivas oficiais":view==="biblioteca"?"Gestão e liberação de materiais digitais":view==="meus-materiais"?"Materiais publicados para suas turmas":view==="aulas"?"Planejamento de aulas":view==="atividades"?"Atividades pedagógicas":"Áreas do módulo";
  const target=document.querySelector("#module-cards");target.replaceChildren();
- if(["inicio","turmas","atribuicoes","estudantes","minhas-atividades","minhas-entregas","aulas","atividades","correcoes"].includes(view)){
+ if(["inicio","turmas","atribuicoes","estudantes","minhas-atividades","minhas-entregas","meus-materiais","biblioteca","aulas","atividades","correcoes"].includes(view)){
   const toolbar=element("div",null,"classroom-view-actions");
   const refresh=element("button","Atualizar dados","classroom-refresh");
   refresh.type="button";
@@ -671,7 +767,7 @@ function display(key){
   target.append(toolbar);
  }
  if(view==="inicio")renderHome(target);
- else if(["turmas","atribuicoes","estudantes","minhas-atividades","minhas-entregas","aulas","atividades","correcoes"].includes(view))renderWorkspace(view,target,version);
+ else if(["turmas","atribuicoes","estudantes","minhas-atividades","minhas-entregas","meus-materiais","biblioteca","aulas","atividades","correcoes"].includes(view))renderWorkspace(view,target,version);
  else{
   const pane=makeCard("Instituição e perfil");
   addStatus(pane,"Instituição: "+(activeInstitution?.name||"não identificada")+". Acesso controlado pelo Master AnnA One.");

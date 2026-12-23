@@ -1,0 +1,6 @@
+# Health Monitor v5.7 — cobertura e histórico por serviço
+- Preserva 19 códigos e adiciona 9: Nexus, Classroom, Recepção, Inventory, Connect, Display (páginas públicas com marcador) e APIs públicas de saúde Flow, Classroom, Recepção (contrato JSON). 28 sondagens; o indicador público continua com 9 códigos.
+- RPC invoker restrita service_role: cobertura explícita inclusive sem dados, última observação e 12 amostras por serviço, contagens e latência média exatas das amostras em 1/7/30 dias; futuros excluídos, ausência de amostra não é falha. Não modifica histórico. Limite 500 serviços, não 3.000 amostras globais.
+- API exige autorização central Master em toda consulta. Visão Geral e Gestão à Vista utilizam amostras por serviço; painel de métricas apresenta agregados exatos do período, exportação de resumo CSV e exportação de amostras brutas separada, explicitamente limitada a 3.000. Relatório legado v5.2 continua com o limite declarado.
+- Testes: 22 coletor, 8 Edge, 3 PostgreSQL isolado e 9 Chromium. Consulta de origem não equivale a validação de login, operação integral ou SLA.
+- Pendências próximas: controle de alertas e prevenção, maior cobertura dos módulos somente leitura conforme autorização, verificação cadência real GitHub e aceite institucional.

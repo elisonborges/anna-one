@@ -40,6 +40,16 @@ Deno.serve(async(req:Request)=>{
  const h={apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json"};
  async function rest(table:string,query:Record<string,string>,method="GET",body?:any){const u=new URL(sb+"/rest/v1/"+table);for(const [k,v] of Object.entries(query))u.searchParams.set(k,v);const r=await fetch(u,{method,headers:{...h,...(method==="GET"?{}:{Prefer:"return=representation"})},...(body?{body:JSON.stringify(body)}:{}),cache:"no-store",signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error("storage_unavailable");const d=await r.json();if(!Array.isArray(d))throw Error("storage_invalid");return d}
  try{
+  if(mode==="summary"){
+   if(req.method!=="GET")return reply({error:"method_denied"},405);
+   if(!master)return reply({error:"master_required"},403);
+   const days=Number(p.get("days")||7);
+   if(![1,7,30].includes(days)||[...p.keys()].some(x=>!["mode","days"].includes(x)))return reply({error:"invalid_period"},400);
+   const r=await fetch(sb+"/rest/v1/rpc/health_monitor_summary_v1",{method:"POST",headers:h,body:JSON.stringify({p_days:days}),cache:"no-store",signal:AbortSignal.timeout(15000)});
+   if(!r.ok)throw Error("summary_unavailable");
+   const rows=await r.json();if(!Array.isArray(rows))throw Error("summary_invalid");
+   return reply({data:rows.slice(0,500),days,service_limit:500,truncated:rows.length>500,source:"exact_stored_samples"});
+  }
   if(Object.hasOwn(SPECS,mode)){
    if(req.method!=="GET")return reply({error:"method_denied"},405);
    if(!master)return reply({error:"master_required"},403);

@@ -87,7 +87,7 @@ body.tv-mode .insight{padding:12px 15px}
 .insights.single{grid-template-columns:1fr}
 .screen-dialog[hidden]{display:none!important}
 </style>
-<script type="module" src="./central.mjs?v=5.6"></script>
+<script type="module" src="./central.mjs?v=5.7"></script>
 <link rel="icon" href="https://annaone.com.br/assets/anna-symbol.svg" type="image/svg+xml">
 </head>
 <body>
@@ -109,7 +109,7 @@ body.tv-mode .insight{padding:12px 15px}
 <div id="warning" hidden role="alert"></div>
 <div id="services" class="services" aria-label="Estado dos serviços"></div>
 <div class="insights" aria-label="Análise das verificações"><section class="insight" id="incidentPanel"><div class="insight-head"><h2>Ocorrências observadas</h2><span>Últimas 24 horas</span></div><div id="incidents" class="insight-list"></div></section><section class="insight" id="trendPanel"><div class="insight-head"><h2>Tendência de latência</h2><span>Comparação entre amostras</span></div><div id="trends" class="insight-list"></div></section></div>
-<p class="foot">Atualização automática a cada 60 segundos com esta guia visível. Verde indica uma sondagem positiva, não disponibilidade contínua. Testes de páginas públicas não comprovam funcionamento de login, banco ou operações internas. Dados com mais de 60 minutos são considerados desatualizados. Ocorrências e tendências são inferidas de amostras, não de acompanhamento contínuo.</p>
+<p class="foot">Atualização automática a cada 60 segundos com esta guia visível. Verde indica uma sondagem positiva, não disponibilidade contínua. Testes de páginas públicas não comprovam funcionamento de login, banco ou operações internas. Dados com mais de 60 minutos são considerados desatualizados. Ocorrências e tendências são inferidas das últimas 12 amostras por serviço, não de acompanhamento contínuo.</p>
 </div>
 </main>
 <section id="screensModal" class="screen-dialog" hidden aria-label="Gerenciar telas da Gestão à Vista"><div class="screen-dialog-card" role="dialog" aria-modal="true" aria-labelledby="screensHeading"><div class="screen-dialog-header"><div><h2 id="screensHeading">Gerenciar telas</h2><p>Configure o conteúdo de cada TV e abra um endereço exclusivo.</p></div><button id="closeScreens" type="button">Fechar</button></div><div class="screen-dialog-columns"><div><h3>Telas salvas neste navegador</h3><div id="savedScreens" class="saved-screens"></div><button id="newScreen" type="button">+ Nova tela</button></div><form id="screenForm"><h3 id="editScreenHeading">Configurar tela</h3><label class="screen-field">Nome da tela<input id="screenName" maxlength="60" required placeholder="Ex.: TV Infraestrutura"></label><div class="screen-field"><strong>Configuração rápida</strong><div class="screen-presets"><button type="button" data-preset="all">Geral</button><button type="button" data-preset="infra">Infraestrutura</button><button type="button" data-preset="apps">Aplicações</button><button type="button" data-preset="alerts">Ocorrências</button></div></div><fieldset><legend>Informações exibidas</legend><div id="screenWidgets" class="screen-checks"></div></fieldset><fieldset><legend>Serviços monitorados</legend><div id="screenServices" class="screen-checks"></div></fieldset><p id="screenMessage" class="screen-message" role="status"></p><div class="screen-form-actions"><button type="submit" id="saveScreen">Salvar configuração</button><button type="button" id="openScreen">Abrir em outra guia</button><button type="button" id="copyScreen">Copiar link da tela</button><button type="button" id="deleteScreen">Excluir tela</button></div></form></div><p class="screen-dialog-foot">Cada tela tem endereço e filtros independentes. Os perfis salvos ficam neste navegador; para outras TVs, abra o link e autentique a conta Master. Alterações não são sincronizadas remotamente nesta versão.</p></div></section>
@@ -119,14 +119,15 @@ body.tv-mode .insight{padding:12px 15px}
 const names={
  anna_one:'AnnA One',projetos_escolares:'Projetos Escolares',agenda_educacional:'Agenda Educacional',neon_agenda:'Neon Agenda',central_labpc:'Central LabPC',supabase_auth_labpc:'Supabase Auth LabPC',
  anna_one_master_page:'Portal Master',anna_virtual_widget:'AnnA Virtual',labpc_portal:'LabPC',anna_flow_public:'AnnA Flow',health_monitor_page:'Health Monitor v5.3',service_desk_portal:'Service Desk',agenda_portal:'Agenda',eduplay_portal:'AnnA EduPlay (portal)',eduplay_quiz_arena:'EduPlay Quiz Arena',eduplay_gamelab:'AnnA GameLab (página)',anna_home_page:'Portal principal oficial',anna_login_page:'Login AnnA One (página)',anna_health_widget:'Indicador de status (JS)'
-};
-const publicCodes=new Set(['anna_one_master_page','anna_virtual_widget','labpc_portal','anna_flow_public','health_monitor_page','service_desk_portal','agenda_portal','eduplay_portal','eduplay_quiz_arena','eduplay_gamelab','anna_home_page','anna_login_page','anna_health_widget']);
+,nexus_portal:'AnnA Nexus (portal)',classroom_portal:'AnnA Classroom (portal)',reception_portal:'AnnA Recepção (portal)',inventory_portal:'AnnA Inventory (portal)',connect_portal:'AnnA Connect (catálogo)',display_portal:'AnnA Display (portal)',flow_api_health:'AnnA Flow (API saúde)',classroom_api_health:'AnnA Classroom (API saúde)',reception_api_health:'AnnA Recepção (API saúde)'};
+const publicCodes=new Set(['anna_one_master_page','anna_virtual_widget','labpc_portal','anna_flow_public','health_monitor_page','service_desk_portal','agenda_portal','eduplay_portal','eduplay_quiz_arena','eduplay_gamelab','anna_home_page','anna_login_page','anna_health_widget','nexus_portal','classroom_portal','reception_portal','inventory_portal','connect_portal','display_portal']);
+const apiCodes=new Set(['flow_api_health','classroom_api_health','reception_api_health']);
 const $=id=>document.getElementById(id);
 let busy=false,master=false;
 
 const widgetLabels={metrics:'Indicadores principais',services:'Lista de serviços',incidents:'Ocorrências observadas',trends:'Tendências de latência'};
 const allCodes=Object.keys(names);
-const infraCodes=['anna_one','neon_agenda','supabase_auth_labpc'];
+const infraCodes=['anna_one','neon_agenda','supabase_auth_labpc','flow_api_health','classroom_api_health','reception_api_health'];
 const appCodes=allCodes.filter(code=>!infraCodes.includes(code));
 const defaultConfig=()=>({name:'Visão Geral',widgets:Object.keys(widgetLabels),services:allCodes.slice()});
 const safeList=(list,allowed)=>Array.isArray(list)?[...new Set(list.filter(v=>typeof v==='string'&&allowed.includes(v)))]:[];
@@ -317,8 +318,8 @@ function render(rows){
  for(const x of list){
   const card=document.createElement('article'),info=document.createElement('div'),title=document.createElement('strong'),details=document.createElement('small'),badge=document.createElement('span');
   card.className='service';info.className='meta';title.textContent=names[x.code]||x.code;
-  details.textContent=(publicCodes.has(x.code)?'Página/recurso público':'Sondagem de serviço')+' · '+date(x.row.checked_at)+(x.row.latency_ms==null?'':' · '+x.row.latency_ms+' ms');
-  badge.className='state '+(x.status==='bad'?'bad':x.status==='stale'?'muted':'');badge.textContent=x.status==='stale'?'Dado antigo':x.status==='bad'?'Falha':publicCodes.has(x.code)?'Acessível':'Saudável';
+  details.textContent=(publicCodes.has(x.code)?'Página/recurso público':apiCodes.has(x.code)?'Contrato público da API':'Sondagem de serviço')+' · '+date(x.row.checked_at)+(x.row.latency_ms==null?'':' · '+x.row.latency_ms+' ms');
+  badge.className='state '+(x.status==='bad'?'bad':x.status==='stale'?'muted':'');badge.textContent=x.status==='stale'?(x.row.checked_at?'Dado antigo':'Sem dados'):x.status==='bad'?'Falha':publicCodes.has(x.code)?'Acessível':'Saudável';
   info.append(title,details);card.append(info,badge);root.append(card);
  }
  if(!list.length){const text=document.createElement('p');text.textContent='Nenhum registro disponível.';root.append(text);}
@@ -329,10 +330,10 @@ async function refresh(){
  try{
   if(!await authorize())return;
   showStatus('Consultando as últimas verificações...');
-  const response=await HM.read('checks',1000);
+  const response=await HM.summary(1);
   if(response.error)throw new Error(response.error.message);
   if(!master)return;
-  render(response.data||[]);
+  render(HM.summarySamples(response.data||[]));
   showStatus('Consulta concluída às '+new Date().toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo'})+' · Dados de sondagens periódicas.');
  }catch(e){showStatus('Não foi possível atualizar: '+(e.message||'Erro de conexão'));}
  finally{busy=false;$('refresh').disabled=false;}

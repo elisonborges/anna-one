@@ -12,13 +12,13 @@ async function request(mode,{method='GET',institution='',body}={}){
  if(!jwt||locked)throw Error('sessao_indisponivel');
  const url=new URL(API);url.searchParams.set('mode',mode);if(institution)url.searchParams.set('institution_id',institution);
  const token=jwt;
- const res=await fetch(url,{method,headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store',signal:AbortSignal.timeout(mode.startsWith('governance_native')?65000:20000)});
+ const res=await fetch(url,{method,headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store',signal:AbortSignal.timeout((mode.startsWith('governance_native')||mode==='governance_review_master')?65000:20000)});
  const data=await res.json().catch(()=>null);if(token!==jwt||locked)throw Error('sessao_indisponivel');
  return {http:res.status,data};
 }
 const mode=()=>master?'governance_master':'governance_institution';
 function fillOrgs(items){orgs=items;const select=$('institution');select.replaceChildren(new Option('Selecione a instituição',''),...items.map(x=>new Option(x.name,x.id)));if(items.some(x=>x.id===selected))select.value=selected;else selected='';if(!selected&&items.length===1){selected=items[0].id;select.value=selected}}
-function setBusy(value){busy=value;$('institution').disabled=value;$('refresh').disabled=value;$('native-refresh').disabled=value;for(const b of document.querySelectorAll('#cards button,#native-cards button'))b.disabled=value}
+function setBusy(value){busy=value;$('institution').disabled=value;$('refresh').disabled=value;$('native-refresh').disabled=value;for(const b of document.querySelectorAll('#cards button,#native-cards button,#native-history button'))b.disabled=value}
 function button(label,action,row,cls=''){const b=node('button',label,cls);b.type='button';b.addEventListener('click',()=>mutate(action,row));return b}
 function showRows(data){clearRows();if(!Array.isArray(data?.rows)||!Array.isArray(data?.history))throw Error('resposta_invalida');
  for(const row of data.rows){
@@ -69,10 +69,41 @@ async function loadNative(){
   if(r.http===403||r.http===401){$('native-message').textContent='Sem autorização para consultar as fontes. Atualize as permissões.';return}
   if(r.http!==200||!Array.isArray(r.data?.rows))throw Error('source');
   for(const row of r.data.rows){if(Object.hasOwn(contracts,row.contract_code))$('native-cards').append(nativeCard(row))}
-  if(master&&Array.isArray(r.data.recent)&&r.data.recent.length){$('native-history').append(node('h3','Comandos recentes nas fontes'));for(const x of r.data.recent){const label={confirmed:'Confirmado',pending:'Pendente (não reenviar)',uncertain:'Resultado incerto',rejected:'Recusado'}[x.status]||x.status;$('native-history').append(node('p',(contracts[x.contract_code]||x.contract_code)+' · '+(x.requested_enabled?'Habilitar':'Desativar')+' · '+label+' · '+new Date(x.created_at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}),'muted'))}}
+  
+  if(master&&Array.isArray(r.data.recent)){
+   $('native-history').append(node('h3','Comandos e reconciliação'));
+   if(!r.data.recent.length)$('native-history').append(node('p','Nenhum comando nativo registrado nesta instituição.','muted'));
+   for(const x of r.data.recent){
+    const row=node('article','','history-row');const info=node('div','');
+    const label={confirmed:'Confirmado',pending:'Pendente (não reenviar)',uncertain:'Resultado incerto',rejected:'Recusado'}[x.status]||x.status;
+    info.append(node('strong',(contracts[x.contract_code]||x.contract_code)+' · '+(x.requested_enabled?'Habilitar':'Desativar')),node('div','Resultado original: '+label+' · '+new Date(x.created_at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}),'muted'));
+    const review=x.latest_review;
+    if(review){const lab={matches_requested:'Estado atual coincide com o solicitado',differs_from_requested:'Estado atual diverge do solicitado',source_unavailable:'Fonte ainda sem resposta'}[review.outcome]||'Reconciliação registrada';info.append(node('div','Última conferência: '+lab+' · '+new Date(review.reviewed_at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}),'muted'))}
+    row.append(info);const actions=node('div','','actions');
+    if(x.reviewable===true){const b=node('button','Conferir estado atual','secondary');b.type='button';b.addEventListener('click',()=>reviewCommand(x));actions.append(b)}
+    if(x.status==='pending'&&x.reviewable!==true)info.append(node('div','Aguarde 3 minutos antes de conferir um comando pendente.','muted'));
+    if(review?.event_id&&/^[1-9]\d{0,14}$/.test(String(review.event_id))){const link=node('a','Ver evento de conferência','btn secondary');link.href='admin.html?event_id='+encodeURIComponent(String(review.event_id))+'#events';actions.append(link)}
+    row.append(actions);$('native-history').append(row)
+   }
+   if(r.data.review_history_limited)$('native-history').append(node('p','Histórico de conferências limitado aos 200 registros mais recentes.','muted'));
+   $('native-history').append(node('p','Conferir o estado não reexecuta o comando nem altera seu resultado original. Divergências e indisponibilidade geram um evento técnico vinculado, sem abrir chamado automaticamente.','legend'))
+  }
   $('native-message').textContent='Consulta em '+new Date(r.data.checked_at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+'. Nenhuma mudança executada pela consulta.'
  }catch{if(scope===selected&&!locked)$('native-message').textContent='Não foi possível consultar o estado real. Não presuma ativação ou desativação.'}
 }
+
+async function reviewCommand(command){
+ if(!master||busy||locked||!selected||command.reviewable!==true)return;
+ const scope=selected;setBusy(true);$('native-message').textContent='Consultando o estado atual, sem reenviar o comando…';
+ try{
+  const r=await request('governance_review_master',{method:'POST',body:{institution_id:scope,operation_id:command.operation_id,review_id:crypto.randomUUID()}});
+  if(scope!==selected||locked)return;await loadNative();
+  if(r.http===200&&r.data?.ok){const names={matches_requested:'Estado atual coincide com o solicitado',differs_from_requested:'Estado atual diverge do solicitado',source_unavailable:'Fonte ainda não respondeu'};$('native-message').textContent=(names[r.data.result?.outcome]||'Conferência registrada')+'. O resultado original foi preservado.'}
+  else $('native-message').textContent='Não foi possível registrar a conferência. Atualize a consulta antes de tentar novamente.'
+ }catch{if(scope===selected&&!locked)$('native-message').textContent='Conferência indisponível. Nenhum comando foi reenviado.'}
+ finally{if(!locked)setBusy(false)}
+}
+
 async function nativeMutate(row){
  if(!master||busy||locked||!selected||row.state!=='observed'||!row.can_change)return;
  const scope=selected,desired=!row.enabled,label=contracts[row.contract_code];

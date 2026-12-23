@@ -25,7 +25,7 @@ const exactKeys=(data:any,keys:string[])=>Object.keys(data).length===keys.length
 
 
 const GOVERNANCE_CODES=["agenda-correspondence","agenda-display","classroom-display","reception-flow","reception-display","inventory-service-desk"];
-const governanceModes=new Set(["governance_master","governance_context","governance_institution","governance_native_master","governance_native_institution"]);
+const governanceModes=new Set(["governance_master","governance_context","governance_institution","governance_native_master","governance_native_institution","governance_review_master"]);
 
 const NATIVE_CODES=["agenda-display","classroom-display","reception-flow","reception-display"];
 function nativeSpec(code:string,org:string):{read:string,write:string,method:string,headers:Record<string,string>,kind:string}|null{
@@ -54,6 +54,30 @@ async function nativeRead(code:string,org:string,auth:string,origin:string):Prom
   return nativeProjection(code,await r.json())||{contract_code:code,state:"unavailable"}
  }catch{return {contract_code:code,state:"unavailable"}}
 }
+
+async function reconcileNative(req:Request,origin:string,auth:string,actor:string,master:boolean,valid:Map<string,{id:string,name:string}>,read:(table:string,query:Record<string,string>)=>Promise<any[]>,sb:string,h:Record<string,string>,reply:(data:unknown,status?:number)=>Response){
+ if(req.method!=="POST")return reply({error:"method_denied"},405);
+ if(!master)return reply({error:"master_required"},403);
+ const p=await boundedJson(req,2048);if(p.error)return reply({error:p.error},p.status??400);const body=p.data;
+ if(!exactKeys(body,["institution_id","operation_id","review_id"])||[body.institution_id,body.operation_id,body.review_id].some(x=>typeof x!=="string"||!UUID.test(x)))return reply({error:"invalid_review"},400);
+ const org=body.institution_id.toLowerCase(),operation=body.operation_id.toLowerCase(),review=body.review_id.toLowerCase();
+ if(!valid.has(org))return reply({error:"institution_denied"},403);
+ try{
+  const commands=await read("connect_native_commands",{select:"operation_id,contract_code,status,created_at",operation_id:"eq."+operation,institution_id:"eq."+org,limit:"1"});
+  const c=commands[0];if(!c||!NATIVE_CODES.includes(c.contract_code))return reply({error:"command_not_found"},404);
+  const prior=await read("connect_native_command_reviews",{select:"review_id,operation_id,institution_id,actor_id,outcome,observed_enabled,event_id",review_id:"eq."+review,limit:"1"});
+  if(prior.length){const priorRow=prior[0];if(priorRow.operation_id!==operation||priorRow.institution_id!==org||priorRow.actor_id!==actor)return reply({error:"review_conflict"},409);return reply({ok:true,result:{review_id:review,outcome:priorRow.outcome,observed_enabled:priorRow.observed_enabled,event_id:priorRow.event_id,replayed:true}})}
+  if(!["uncertain","rejected","pending"].includes(c.status)||(c.status==="pending"&&(!Number.isFinite(Date.parse(c.created_at))||Date.now()-Date.parse(c.created_at)<180000)))return reply({error:"command_not_reviewable"},409);
+  // GET only: never repeat or recover by issuing the original mutation.
+  const current=await nativeRead(c.contract_code,org,auth,origin);
+  const observed=current.state==="observed"&&typeof current.enabled==="boolean"?current.enabled:null;
+  const result=await fetch(sb+"/rest/v1/rpc/connect_native_reconcile_v1",{method:"POST",headers:h,signal:AbortSignal.timeout(10000),body:JSON.stringify({p_operation:operation,p_review:review,p_institution:org,p_actor:actor,p_observed:observed})});
+  const data=await result.json().catch(()=>null);
+  if(!result.ok){const msg=data?.message;if(msg==="command_not_found")return reply({error:msg},404);if(["command_not_reviewable","review_conflict"].includes(msg)||result.status===409)return reply({error:"review_conflict_or_not_ready"},409);return reply({error:"review_unavailable"},503)}
+  return reply({ok:true,result:data,read_only_native:true})
+ }catch{return reply({error:"review_unavailable"},503)}
+}
+
 async function nativeGovernance(req:Request,origin:string,auth:string,actor:string,master:boolean,valid:Map<string,{id:string,name:string}>,read:(table:string,query:Record<string,string>)=>Promise<any[]>,sb:string,h:Record<string,string>,reply:(data:unknown,status?:number)=>Response){
  const params=new URL(req.url).searchParams;
  let body:any=null;
@@ -74,8 +98,13 @@ async function nativeGovernance(req:Request,origin:string,auth:string,actor:stri
     const d=await nativeRead(code,org,auth,origin);return {...d,can_change:master&&d.can_change===true,can_enable:master&&d.can_enable===true}
    });
    const rows=await Promise.all(tasks);
-   let recent:any[]=[];if(master){try{recent=await read("connect_native_commands",{select:"operation_id,contract_code,requested_enabled,status,observed_enabled,created_at,finished_at",institution_id:"eq."+org,order:"created_at.desc",limit:"20"})}catch{/* Source status is still shown. */}}
-   return reply({institution:valid.get(org),rows,recent,checked_at:new Date().toISOString(),source:"native_controls"})
+   let recent:any[]=[];let review_history_limited=false;if(master){try{recent=await read("connect_native_commands",{select:"operation_id,contract_code,requested_enabled,status,observed_enabled,created_at,finished_at",institution_id:"eq."+org,order:"created_at.desc",limit:"20"});
+    const ids=recent.map(x=>x.operation_id).filter(x=>typeof x==="string"&&UUID.test(x));
+    if(ids.length){const reviews=await read("connect_native_command_reviews",{select:"review_id,operation_id,outcome,observed_enabled,event_id,reviewed_at",institution_id:"eq."+org,operation_id:"in.("+ids.join(",")+")",order:"reviewed_at.desc,review_id.desc",limit:"200"});
+     review_history_limited=reviews.length===200;recent=recent.map(x=>({...x,latest_review:reviews.find(y=>y.operation_id===x.operation_id)||null,reviewable:["uncertain","rejected"].includes(x.status)||(x.status==="pending"&&Number.isFinite(Date.parse(x.created_at))&&Date.now()-Date.parse(x.created_at)>=180000)}))
+    }
+   }catch{/* Source status is still shown; never infer a review. */}}
+   return reply({institution:valid.get(org),rows,recent,checked_at:new Date().toISOString(),source:"native_controls",review_history_limited})
   }
   const query={select:"operation_id,institution_id,contract_code,actor_id,requested_enabled,expected_enabled,expected_revision,status,observed_enabled",operation_id:"eq."+body.operation_id,limit:"1"};
   const existing=await read("connect_native_commands",query);
@@ -110,7 +139,7 @@ async function nativeGovernance(req:Request,origin:string,auth:string,actor:stri
 async function governance(req:Request,origin:string,auth:string,mode:string,reply:(data:unknown,status?:number)=>Response){
  const actor=actorFromVerifiedToken(auth);
  const params=new URL(req.url).searchParams;
- const master=mode==="governance_master"||mode==="governance_native_master";
+ const master=mode==="governance_master"||mode==="governance_native_master"||mode==="governance_review_master";
  if(mode==="governance_context"&&req.method!=="GET")return reply({error:"method_denied"},405);
  let institutions:Array<{id:string,name:string}>=[];
  try{
@@ -143,6 +172,7 @@ async function governance(req:Request,origin:string,auth:string,mode:string,repl
   const r=await fetch(url,{headers:h,cache:"no-store",signal:AbortSignal.timeout(8500)});
   if(!r.ok)throw Error("source_unavailable");const data=await r.json();if(!Array.isArray(data))throw Error("source_invalid");return data;
  };
+ if(mode==="governance_review_master")return reconcileNative(req,origin,auth,actor,master,valid,read,sb,h,reply);
  if(mode.startsWith("governance_native_"))return nativeGovernance(req,origin,auth,actor,master,valid,read,sb,h,reply);
  const defaultRows=()=>GOVERNANCE_CODES.map(contract_code=>({contract_code,allowed:false,request_state:"none",revision:0,changed_at:null}));
  const fields="contract_code,allowed,request_state,revision,changed_at";

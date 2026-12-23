@@ -45,4 +45,8 @@ jobs:
           export CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]')"
           test -n "$CLOUDFLARE_API_TOKEN"
           npx wrangler deploy --keep-vars
-          curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 5 https://anna-inventory-homolog.elisonborg.workers.dev/api/v1/health | jq -e '.version == "0.1.4" and .database == "reachable" and .institutional_authority == "reachable"'
+          for attempt in $(seq 1 12); do
+            if curl --fail --silent --show-error --max-time 15 https://anna-inventory-homolog.elisonborg.workers.dev/api/v1/health | jq -e '.version == "0.1.5" and .database == "reachable" and .institutional_authority == "reachable" and .movements == "reachable"'; then exit 0; fi
+            sleep 5
+          done
+          exit 1

@@ -1,5 +1,6 @@
 import {importAssets} from './import-assets.js';
 import {assets} from './assets.js';
+import {locations,movements} from './movements.js';
 import {authorize,context} from './auth.js';
 const ORIGIN='https://annaone.com.br';
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
@@ -16,13 +17,17 @@ export default {
    if(env.DATABASE_URL)try{const {neon}=await import('@neondatabase/serverless');const rows=await neon(env.DATABASE_URL)`SELECT 1 AS ok`;database=rows[0]?.ok===1?'reachable':'unavailable';}catch{database='unavailable';}
    let institutionalAuthority='not_configured';
    if(env.INVENTORY_AUTHORITY_DATABASE_URL)try{const {neon}=await import('@neondatabase/serverless');const rows=await neon(env.INVENTORY_AUTHORITY_DATABASE_URL)`SELECT count(*)::int AS n FROM anna_inventory_authority.context_v1('00000000-0000-4000-8000-000000000000'::uuid,NULL::uuid)`;institutionalAuthority=rows[0]?.n===0?'reachable':'unavailable';}catch{institutionalAuthority='unavailable';}
-   return json({service:'anna-inventory',version:'0.1.4',status:'ok',stage:'institutional',database,institutional_authority:institutionalAuthority,authentication:env.AUTHORITY?'portal-only':'not_configured'});
+   let movementHealth='not_configured';
+   if(env.DATABASE_URL)try{const {neon}=await import('@neondatabase/serverless');const rows=await neon(env.DATABASE_URL)`SELECT has_function_privilege(current_user,'inventory.move_asset_v1(uuid,uuid,uuid,bigint,text)','EXECUTE') AS ok`;movementHealth=rows[0]?.ok===true?'reachable':'unavailable';}catch{movementHealth='unavailable';}
+   return json({service:'anna-inventory',version:'0.1.5',status:'ok',stage:'locations-movements',database,movements:movementHealth,institutional_authority:institutionalAuthority,authentication:env.AUTHORITY?'portal-only':'not_configured'});
   }
   if(path==='/api/v1/context'||path==='/api/v1/session'){
    if(request.method!=='GET')return json({error:'method_not_allowed'},405,{Allow:'GET'});
    const result=path.endsWith('/context')?await context(request,env):await authorize(request,env,'inventory.read');
    return result.status===200?json(result.context):json({error:result.error},result.status);
   }
+  if(/^\/api\/v1\/locations(?:\/[^/]+)?$/.test(path))return locations(request,env,json);
+  if(/^\/api\/v1\/assets\/[^/]+\/movements$/.test(path))return movements(request,env,json);
   if(path==='/api/v1/import')return importAssets(request,env,json);
   if(/^\/api\/v1\/assets(?:\/[^/]+)?$/.test(path))return assets(request,env,json);
   if(path.startsWith('/api/'))return json({error:'not_found'},404);

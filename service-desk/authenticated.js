@@ -9,47 +9,74 @@ function session(){
  }catch(_){return null;}
 }
 function logout(revoked=false){
- sessionStorage.removeItem(SESSION_KEY);
+ sessionStorage.removeItem(SESSION_KEY);sessionStorage.removeItem('anna_sd_scope');
  window.location.replace(revoked?'login.html?revoked=1':'login.html');
 }
-async function sdFetch(url,options){
- const r=await fetch(url,options);
+const SCOPE_KEY='anna_sd_scope';
+let selectedScope=sessionStorage.getItem(SCOPE_KEY)||'';
+const BASE='https://anna-service-desk-api.elisonborg.workers.dev/api/v1/';
+const names={master:'Administrador Master',manager:'Administrador institucional',requester:'Solicitante',technician:'Técnico',supervisor:'Supervisor'};
+let activeProfile=null;
+async function sdFetch(url,options={}){
+ const headers=new Headers(options.headers||{});
+ if(selectedScope)headers.set('X-Unit-Id',selectedScope);
+ const r=await fetch(url,{...options,headers});
  if(r.status===401||r.status===403){
   const d=await r.clone().json().catch(()=>null);
   if(r.status===401||['central_authorization_required','identity_mismatch'].includes(d?.error))logout(true);
+  else if(d?.error==='scope_forbidden'&&url===API){sessionStorage.removeItem(SCOPE_KEY);location.reload();}
  }
  return r;
 }
 window.annaSdFetch=sdFetch;
+window.annaSdScope=()=>selectedScope;
 const current=session();
-if(!current){logout();}
-else{
- const user=document.getElementById('session-user');
- if(user){
-  user.textContent=current.email||'Conta autenticada';
-  const auth=session();
-  sdFetch('https://anna-service-desk-api.elisonborg.workers.dev/api/v1/auth/profile',{headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{})},cache:'no-store'})
-   .then(response=>{if(!response.ok)throw Error('profile unavailable');return response.json();})
-   .then(data=>{
-    const names={master:'Administrador Master',manager:'Administrador institucional',requester:'Solicitante',technician:'Técnico',supervisor:'Supervisor'};
-    if(!session()||!names[data.profile]){logout(true);return;}
-    document.documentElement.dataset.sdAuthorized='true';
-    user.replaceChildren();
-    const email=document.createElement('span');email.textContent=current.email||'Conta autenticada';
-    const profile=document.createElement('strong');profile.textContent='Perfil: '+names[data.profile];profile.style.display='block';
-    user.append(email,profile);
-    const demo=document.getElementById('demo-navigation');
-    if(demo)demo.open=false;
-    if(['manager','technician','supervisor'].includes(data.profile)){
-     const roleControl=document.querySelector('.role-control');
-     if(roleControl)roleControl.hidden=true;
-     const demoNew=document.getElementById('new-top');
-     if(demoNew)demoNew.hidden=true;
-     const realNav=document.querySelector('.sidebar [data-view="reais"]');
-     if(realNav && !new URLSearchParams(location.search).has('monitor'))realNav.click();
-    }
-   }).catch(()=>{const status=document.getElementById('sd-access-status');if(status){status.replaceChildren(document.createTextNode('Não foi possível verificar seu acesso. '));const link=document.createElement('a');link.href='login.html';link.textContent='Acessar novamente pelo Portal';status.append(link);}});
- }
+function showView(view){
+ const nav=document.querySelector('.sidebar [data-view="'+view+'"]');
+ if(!nav||nav.hidden||!activeProfile)return;
+ document.querySelectorAll('.view').forEach(s=>s.hidden=s.id!==view);
+ document.querySelectorAll('.sidebar [data-view]').forEach(b=>b.classList.toggle('active',b===nav));
+ document.getElementById('page-title').textContent=nav.textContent.trim();
+ document.querySelector('.main').scrollTo({top:0});
+}
+for(const nav of document.querySelectorAll('.sidebar [data-view]'))nav.addEventListener('click',()=>showView(nav.dataset.view));
+async function initScope(){
+ const select=document.getElementById('sd-scope'),notice=document.getElementById('sd-scope-status');
+ const auth=session();if(!auth){logout();return null;}
+ const request=async()=>{const r=await sdFetch(BASE+'auth/profile',{headers:{Authorization:'Bearer '+auth.token,'X-Portal-Authorization':'Bearer '+auth.portalToken},cache:'no-store'});if(!r.ok)throw Error('Acesso indisponível');return r.json();};
+ try{
+  let data=await request();
+  if(!Array.isArray(data.scopes)||typeof data.master!=='boolean')throw Error('Resposta inválida');
+  const options=data.scopes.map(o=>({id:o.unit_id,label:o.tenant_name===o.name?o.name:o.tenant_name+' · '+o.name,role:o.role}));
+  if(data.master)options.unshift({id:'all',label:'Todas as organizações · Master',role:'master'});
+  if(!options.some(o=>o.id===selectedScope))selectedScope=data.master?'all':options.length===1?options[0].id:'';
+  if(selectedScope&&data.profile!==options.find(o=>o.id===selectedScope)?.role){data=await request();}
+  if(!names[data.profile]||!selectedScope){activeProfile=null;selectedScope='';sessionStorage.removeItem(SCOPE_KEY);}else{activeProfile=data.profile;sessionStorage.setItem(SCOPE_KEY,selectedScope);}
+  select.replaceChildren(new Option('Selecione a organização',''),...options.map(o=>new Option(o.label,o.id)));select.value=selectedScope;select.disabled=options.length===0;
+  select.options[0].disabled=true;
+  select.addEventListener('change',()=>{
+   const next=select.value;
+   if(document.getElementById('real-title')?.value.trim()||document.getElementById('real-description')?.value.trim()){
+    if(!confirm('Trocar de organização? O rascunho não salvo será descartado.')){select.value=selectedScope;return;}
+   }
+   sessionStorage.setItem(SCOPE_KEY,next);location.reload();
+  });
+  document.documentElement.dataset.sdAuthorized='true';
+  const user=document.getElementById('session-user');user.replaceChildren();
+  const email=document.createElement('span');email.textContent=current.email||'Conta autenticada';const profile=document.createElement('strong');profile.textContent=activeProfile?'Perfil: '+names[activeProfile]:'Selecione a organização';profile.style.display='block';user.append(email,profile);
+  for(const n of document.querySelectorAll('.sidebar [data-view]'))n.hidden=true;
+  if(!activeProfile){notice.textContent=options.length?'Escolha uma organização para consultar os seus chamados.':'Nenhuma unidade operacional autorizada. Solicite a liberação ao administrador do Portal.';return null;}
+  for(const v of ['reais','painel-institucional','relatorios-institucionais'])document.querySelector('[data-view="'+v+'"]').hidden=false;
+  const all=selectedScope==='all';
+  notice.textContent=all?'Visão global Master: consulta de todas as organizações e do histórico. Selecione uma unidade para operar.':'';
+  document.querySelector('.real-create').hidden=all;document.getElementById('new-top').hidden=all;
+  if(activeProfile==='master')document.getElementById('master-companies-nav').hidden=false;
+  if(activeProfile!=='requester')document.getElementById('technical-nav').hidden=false;
+  return data;
+ }catch(_){const status=document.getElementById('sd-access-status');status.replaceChildren(document.createTextNode('Não foi possível verificar seu acesso. '));const link=document.createElement('a');link.href='login.html';link.textContent='Acessar novamente pelo Portal';status.append(link);return null;}
+}
+window.annaSdScopeReady=current?initScope():Promise.resolve(null);
+if(!current){logout();}else{
  document.getElementById('session-logout')?.addEventListener('click',()=>logout());
  const masterNav=document.getElementById('master-companies-nav');
  const masterForm=document.getElementById('master-company-form');
@@ -241,7 +268,7 @@ else{
      try{
       const r=await sdFetch(organizationApi,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({id:o.id,action:disable?'disable':'link',confirm:true}),cache:'no-store'});
       if(!r.ok)throw Error(r.status===409?'Vincule a matriz antes da unidade.':'Não foi possível alterar o vínculo.');
-      await loadPortalOrganizations();await loadMasterCompanies();
+      await loadPortalOrganizations();await loadMasterCompanies();location.reload();
      }catch(e){alert(e.message);b.disabled=false;}
     });row.append(b);list.append(row);
    }
@@ -252,7 +279,7 @@ else{
  document.getElementById('portal-org-reload')?.addEventListener('click',loadPortalOrganizations);
  masterNav?.addEventListener('click',loadPortalOrganizations);
   document.getElementById('master-reload')?.addEventListener('click',loadMasterCompanies);
- loadMasterCompanies();
+ window.annaSdScopeReady.then(d=>{if(d?.master)loadMasterCompanies();});
 
  const brandingNav=document.getElementById('branding-nav');
  const brandingTenant=document.getElementById('branding-tenant');
@@ -326,7 +353,7 @@ else{
    await loadBranding();
   }catch(_){/* Non-managers never see the editor. */}
  }
- initBranding();
+ window.annaSdScopeReady.then(d=>{if(d&&['manager','master'].includes(d.profile)&&selectedScope!=='all')initBranding();});
 
  const unitSelect=document.getElementById('real-unit');
  const createForm=document.getElementById('real-create-form');
@@ -352,6 +379,7 @@ else{
    for(const unit of data.units){
     if(typeof unit.id==='string'&&typeof unit.name==='string')unitSelect.add(new Option(unit.tenant_code+' · '+unit.name,unit.id));
    }
+   if(data.units.length===1)unitSelect.value=data.units[0].id;
    unitsLoaded=true;
   }catch(_){unitSelect.replaceChildren(new Option('Não foi possível carregar unidades',''));unitsLoaded=false;}
  }
@@ -371,7 +399,7 @@ else{
    if(protocol){successProtocol.textContent=protocol;success.hidden=false;copyFeedback.textContent='';success.scrollIntoView({behavior:'smooth',block:'start'});}
    const emailInfo=result.email_status==='sent'?' Confirmação enviada por e-mail.':result.email_status==='failed'?' Chamado salvo, mas não foi possível confirmar o envio do e-mail.':result.email_status==='not_configured'?' Envio por e-mail aguardando configuração do servidor.':' E-mail do solicitante indisponível.';
    createStatus.textContent=(protocol?'Cadastro concluído. Protocolo destacado acima.':'Cadastro concluído. Consulte o protocolo na lista.')+emailInfo;
-   createForm.reset();
+   createForm.reset();unitSelect.value=selectedScope;
    await loadTickets();
   }catch(_){createStatus.textContent='Falha de conexão ao registrar. Confira a lista antes de tentar novamente para evitar duplicação.';}
   finally{createButton.disabled=false;}
@@ -464,7 +492,7 @@ else{
    const body=document.getElementById('institutional-report-body');body.replaceChildren();
    for(const ticket of institutionalTickets){
     const tr=document.createElement('tr');
-    for(const value of [ticket.public_protocol||'—',ticket.title||'—',({open:'Aberto',in_progress:'Em atendimento',pending:'Pendente',resolved:'Resolvido',closed:'Fechado'})[ticket.status]||ticket.status||'—',({low:'Baixa',normal:'Normal',high:'Alta'})[ticket.priority]||ticket.priority||'—',formatDate(ticket.created_at)]){
+    for(const value of [ticket.public_protocol||'—',[ticket.tenant_name,ticket.unit_name].filter(Boolean).join(' · '),ticket.title||'—',({open:'Aberto',in_progress:'Em atendimento',pending:'Pendente',resolved:'Resolvido',closed:'Fechado'})[ticket.status]||ticket.status||'—',({low:'Baixa',normal:'Normal',high:'Alta'})[ticket.priority]||ticket.priority||'—',formatDate(ticket.created_at)]){
      const td=document.createElement('td');td.textContent=value;tr.append(td);
     }body.append(tr);
    }
@@ -472,7 +500,7 @@ else{
    document.getElementById('institutional-monitor-updated').textContent='Última atualização: '+new Date().toLocaleString('pt-BR');
    reportStatus.textContent='Consulta limitada aos 50 chamados mais recentes visíveis para sua conta.';
    document.getElementById('institutional-report-export').disabled=!institutionalTickets.length;
-  }catch(_){institutionalTickets=[];dashboardStatus.textContent='Não foi possível carregar os indicadores.';reportStatus.textContent='Não foi possível carregar o relatório.';}
+  }catch(_){institutionalTickets=[];for(const id of ['institutional-report-body','institutional-status-breakdown','institutional-priority-breakdown','institutional-category-breakdown','institutional-weekly-breakdown'])document.getElementById(id).replaceChildren();for(const id of ['institutional-total','institutional-open','institutional-progress','institutional-resolved','institutional-pending','institutional-closed','institutional-critical','institutional-completion'])document.getElementById(id).textContent='—';dashboardStatus.textContent='Não foi possível carregar os indicadores.';reportStatus.textContent='Não foi possível carregar o relatório.';}
  }
  const monitorFocus=document.getElementById('institutional-monitor-focus');
  const params=new URLSearchParams(location.search);
@@ -483,9 +511,7 @@ else{
  if(['all','active','high'].includes(requestedFocus)&&monitorFocus){
   monitorFocus.value=requestedFocus;
   // Navigation module is loaded separately; use the existing view button.
-  const showDashboard=()=>document.querySelector('.sidebar [data-view="painel-institucional"]')?.click();
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',showDashboard,{once:true});
-  else showDashboard();
+
  }
  document.getElementById('institutional-monitor-focus')?.addEventListener('change',loadInstitutionalReports);
  monitorPeriod?.addEventListener('change',loadInstitutionalReports);
@@ -527,7 +553,7 @@ else{
  });
  if(['all','active','high'].includes(requestedFocus)){
   // Open directly in branded monitoring mode; fullscreen depends on browser permission.
-  activateMonitoring();
+  window.annaSdScopeReady.then(d=>{if(d){document.querySelector('[data-view="painel-institucional"]').click();activateMonitoring();}});
  }
  document.addEventListener('fullscreenchange',()=>{
   if(!document.fullscreenElement&&document.body.classList.contains('institutional-monitor-mode'))stopMonitoring();
@@ -538,7 +564,7 @@ else{
  document.getElementById('institutional-report-export')?.addEventListener('click',()=>{
   if(!institutionalTickets.length)return;
   const quote=value=>'"'+String(value??'').replace(/"/g,'""')+'"';
-  const rows=[['Protocolo','Assunto','Situação','Prioridade','Criado em'],...institutionalTickets.map(t=>[t.public_protocol,t.title,t.status,t.priority,formatDate(t.created_at)])];
+  const rows=[['Protocolo','Organização / unidade','Assunto','Situação','Prioridade','Criado em'],...institutionalTickets.map(t=>[t.public_protocol,[t.tenant_name,t.unit_name].filter(Boolean).join(' · '),t.title,t.status,t.priority,formatDate(t.created_at)])];
   const csv='\uFEFF'+rows.map(row=>row.map(quote).join(';')).join('\r\n');
   const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
   const link=document.createElement('a');link.href=url;link.download='anna-service-desk-relatorio.csv';link.click();
@@ -554,7 +580,7 @@ else{
  function showTicketDetail(ticket){
   detailContent.replaceChildren();
   const date=ticket.created_at?new Date(ticket.created_at):null;
-  const fields=[['Protocolo',ticket.public_protocol],['Assunto',ticket.title],['Descrição',ticket.description],['Categoria',ticket.category_label],['Situação',statusNames[ticket.status]||ticket.status],['Prioridade',priorityNames[ticket.priority]||ticket.priority],['Criado em',date&&!Number.isNaN(date.valueOf())?date.toLocaleString('pt-BR'):'']];
+  const fields=[['Protocolo',ticket.public_protocol],['Organização / unidade',[ticket.tenant_name,ticket.unit_name].filter(Boolean).join(' · ')],['Assunto',ticket.title],['Descrição',ticket.description],['Categoria',ticket.category_label],['Situação',statusNames[ticket.status]||ticket.status],['Prioridade',priorityNames[ticket.priority]||ticket.priority],['Criado em',date&&!Number.isNaN(date.valueOf())?date.toLocaleString('pt-BR'):'']];
   for(const [label,value] of fields){const dt=document.createElement('dt');dt.textContent=label;const dd=document.createElement('dd');dd.textContent=value||'—';detailContent.append(dt,dd);}
   detail.hidden=false;detail.scrollIntoView({behavior:'smooth',block:'nearest'});
  }
@@ -577,7 +603,7 @@ else{
     const tr=document.createElement('tr');
     const date=ticket.created_at?new Date(ticket.created_at):null;
     const first=document.createElement('td');const open=document.createElement('button');open.type='button';open.className='real-protocol-button';open.textContent=ticket.public_protocol||ticket.id||'Consultar';open.title='Consultar detalhes do chamado';open.addEventListener('click',()=>showTicketDetail(ticket));first.append(open);tr.append(first);
-    for(const value of [ticket.title||'',statusNames[ticket.status]||ticket.status||'',priorityNames[ticket.priority]||ticket.priority||'',date&&!Number.isNaN(date.valueOf())?date.toLocaleString('pt-BR'):'']){
+    for(const value of [[ticket.tenant_name,ticket.unit_name].filter(Boolean).join(' · '),ticket.title||'',statusNames[ticket.status]||ticket.status||'',priorityNames[ticket.priority]||ticket.priority||'',date&&!Number.isNaN(date.valueOf())?date.toLocaleString('pt-BR'):'']){
      const td=document.createElement('td');td.textContent=String(value);tr.append(td);
     }
     tbody.append(tr);
@@ -587,5 +613,6 @@ else{
  }
  document.getElementById('reload-real-tickets')?.addEventListener('click',loadTickets);
  document.querySelector('[data-view="reais"]')?.addEventListener('click',()=>{loadTickets();loadUnits();});
- // Never fetch private records while showing the public demonstration.
+ document.getElementById('new-top').addEventListener('click',()=>{document.querySelector('[data-view="reais"]').click();document.querySelector('.real-create').open=true;document.getElementById('real-title').focus();});
+ window.annaSdScopeReady.then(d=>{if(d&&!new URLSearchParams(location.search).has('monitor'))document.querySelector('[data-view="reais"]').click();});
 }

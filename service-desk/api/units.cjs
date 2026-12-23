@@ -14,7 +14,7 @@ function createUnitsReader(poolFactory,config=process.env){
    await client.query('BEGIN READ ONLY');
    await client.query('SET LOCAL ROLE anna_sd_api_runtime');
    await client.query("SELECT set_config('anna_sd.actor_id',$1,true)",[identity.id]);
-   const result=await client.query('SELECT id,name,tenant_code FROM anna_sd.available_ticket_units_v1()');
+   const result=await client.query('SELECT unit_id AS id,name,tenant_name AS tenant_code FROM anna_sd.scope_options_v3() WHERE unit_id::text=$1 AND anna_sd.scope_role_v3($1) IS NOT NULL',[req.headers['x-unit-id']||'']);
    await client.query('COMMIT');
    return send(200,{units:result.rows});
   }catch(_){if(client){try{await client.query('ROLLBACK');}catch(_){}}return send(503,{error:'service_unavailable'});}

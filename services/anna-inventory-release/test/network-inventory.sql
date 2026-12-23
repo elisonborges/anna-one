@@ -1,0 +1,53 @@
+\set ON_ERROR_STOP on
+\ir ../db/migrations/015_network_inventory.sql
+BEGIN;
+SET LOCAL ROLE inventory_app;
+SELECT set_config('inventory.organization_id','55555555-5555-4555-8555-555555555555',true),set_config('inventory.actor_id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',true),set_config('inventory.actor_role','institution_admin',true);
+DO $$
+DECLARE org uuid:='55555555-5555-4555-8555-555555555555';other uuid:='66666666-6666-4666-8666-666666666666';a uuid;b uuid;ret uuid;r jsonb;bh text;ah text;t timestamptz:=now()-interval '1 minute';oid text:='1.3.6.1.4.1.123.1';
+BEGIN
+ INSERT INTO inventory.assets(organization_id,name,category,patrimony,serial) VALUES(org,'Impressora teste','Impressora','NET-1','SER-1') RETURNING id INTO a;
+ INSERT INTO inventory.assets(organization_id,name,category,patrimony) VALUES(org,'Switch teste','Rede','NET-2') RETURNING id INTO b;
+ INSERT INTO inventory.assets(organization_id,name,category,patrimony,status) VALUES(org,'Baixado','Rede','NET-3','retired') RETURNING id INTO ret;
+ SELECT md5(string_agg(to_jsonb(z)::text,'|' ORDER BY id)) INTO bh FROM inventory.assets z;
+ r:=inventory.network_dashboard_v1(org,'all','all',0);IF (r->'settings'->>'enabled')::boolean THEN RAISE EXCEPTION 'default enabled';END IF;
+ BEGIN PERFORM inventory.network_profile_v1(org,a,0,'printer','192.168.1.20',oid,true,true,'Cadastro');RAISE EXCEPTION 'disabled profile';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'network_disabled' THEN RAISE;END IF;END;
+ PERFORM inventory.network_config_v1(org,true,true,30,20);
+ BEGIN PERFORM inventory.network_profile_v1(org,a,0,'printer','8.8.8.8',oid,true,true,'Cadastro');RAISE EXCEPTION 'public target accepted';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'invalid_network_profile' THEN RAISE;END IF;END;
+ PERFORM inventory.network_profile_v1(org,a,0,'printer','192.168.1.20',oid,true,true,'Cadastro');
+ BEGIN PERFORM inventory.network_profile_v1(org,b,0,'switch','192.168.1.20','',true,true,'Duplicado');RAISE EXCEPTION 'duplicate target';EXCEPTION WHEN unique_violation THEN NULL;END;
+ PERFORM inventory.network_profile_v1(org,b,0,'switch','10.0.0.10','',true,false,'Cadastro');
+ BEGIN PERFORM inventory.network_profile_v1(org,ret,0,'switch',NULL,'',true,false,'Baixado');RAISE EXCEPTION 'retired profile';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'retired_asset' THEN RAISE;END IF;END;
+ PERFORM set_config('inventory.actor_role','operator',true);
+ BEGIN PERFORM inventory.network_profile_v1(org,a,1,'printer','192.168.1.21',oid,true,true,'Alteração');RAISE EXCEPTION 'operator profile';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM inventory.network_record_v1(org,a,1,'manual',NULL,t,'{"serial":"OTHER"}');RAISE EXCEPTION 'serial mismatch';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'serial_mismatch' THEN RAISE;END IF;END;
+ BEGIN PERFORM inventory.network_record_v1(org,b,1,'manual',NULL,t,'{"pages":10}');RAISE EXCEPTION 'printer metrics on switch';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'invalid_network_report' THEN RAISE;END IF;END;
+ BEGIN PERFORM inventory.network_record_v1(org,a,1,'manual',NULL,t,'{"password":"secret"}');RAISE EXCEPTION 'secret accepted';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'invalid_network_report' THEN RAISE;END IF;END;
+ PERFORM inventory.network_record_v1(org,a,1,'manual',NULL,t,'{"serial":"SER-1","manufacturer":"Teste","pages":99,"supply_pct":10}');
+ BEGIN PERFORM inventory.network_record_v1(org,a,1,'snmpv3','192.168.1.21',t,jsonb_build_object('object_id',oid));RAISE EXCEPTION 'target mismatch';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'network_target_denied' THEN RAISE;END IF;END;
+ BEGIN PERFORM inventory.network_record_v1(org,a,1,'snmpv3','192.168.1.20',t,'{"object_id":"1.2.3"}');RAISE EXCEPTION 'OID mismatch';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'network_oid_mismatch' THEN RAISE;END IF;END;
+ BEGIN PERFORM inventory.network_record_v1(org,b,1,'snmpv3','10.0.0.10',t,'{"object_id":"1.2.3"}');RAISE EXCEPTION 'missing per-device grant';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'network_target_denied' THEN RAISE;END IF;END;
+ r:=inventory.network_record_v1(org,a,1,'snmpv3','192.168.1.20',t,jsonb_build_object('object_id',oid,'uptime_ticks',1000,'interfaces',2));
+ IF (r->>'already_recorded')::boolean THEN RAISE EXCEPTION 'first record replay';END IF;
+ r:=inventory.network_record_v1(org,a,1,'snmpv3','192.168.1.20',t,jsonb_build_object('object_id',oid,'uptime_ticks',1000,'interfaces',2));IF NOT (r->>'already_recorded')::boolean THEN RAISE EXCEPTION 'retry duplicate';END IF;
+ BEGIN PERFORM inventory.network_record_v1(org,a,1,'snmpv3','192.168.1.20',t,jsonb_build_object('object_id',oid,'uptime_ticks',2000));RAISE EXCEPTION 'conflicting replay';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'network_conflict' THEN RAISE;END IF;END;
+ r:=inventory.network_dashboard_v1(org,'all','all',0);IF (r->'summary'->>'active')::int<>2 OR (r->'summary'->>'printers')::int<>1 OR (r->'summary'->>'low_supply')::int<>1 OR (r->'summary'->>'missing')::int<>1 OR (r->'summary'->>'snmp_allowed')::int<>1 THEN RAISE EXCEPTION 'summary wrong %',r;END IF;
+ IF r::text LIKE '%192.168.1.20%' THEN RAISE EXCEPTION 'dashboard should not disclose IP';END IF;
+ r:=inventory.network_detail_v1(org,a,0);IF jsonb_array_length(r->'items')<>2 THEN RAISE EXCEPTION 'history wrong';END IF;
+ BEGIN PERFORM * FROM inventory.network_reports;RAISE EXCEPTION 'raw read allowed';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM set_config('inventory.actor_role','viewer',true);
+ BEGIN PERFORM inventory.network_detail_v1(org,a,0);RAISE EXCEPTION 'viewer network data';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM set_config('inventory.actor_role','institution_admin',true);
+ PERFORM inventory.network_profile_v1(org,a,1,'printer','192.168.1.22',oid,true,true,'Mudança autorizada');
+ BEGIN PERFORM inventory.network_record_v1(org,a,1,'snmpv3','192.168.1.20',t,jsonb_build_object('object_id',oid));RAISE EXCEPTION 'stale profile';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'stale_revision' THEN RAISE;END IF;END;
+ r:=inventory.network_dashboard_v1(org,'printer','missing',0);IF (r->>'filtered_total')::int<>1 THEN RAISE EXCEPTION 'old report considered current';END IF;
+ PERFORM inventory.network_config_v1(org,false,false,30,20);
+ BEGIN PERFORM inventory.network_record_v1(org,a,2,'manual',NULL,t,'{"pages":100}');RAISE EXCEPTION 'disabled collect';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'network_disabled' THEN RAISE;END IF;END;
+ IF jsonb_array_length(inventory.network_detail_v1(org,a,0)->'items')<>2 THEN RAISE EXCEPTION 'history lost';END IF;
+ SELECT md5(string_agg(to_jsonb(z)::text,'|' ORDER BY id)) INTO ah FROM inventory.assets z;IF bh<>ah THEN RAISE EXCEPTION 'assets changed';END IF;
+ PERFORM set_config('inventory.organization_id',other::text,true);
+ BEGIN PERFORM inventory.network_detail_v1(org,a,0);RAISE EXCEPTION 'cross org';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ r:=inventory.network_dashboard_v1(other,'all','all',0);IF (r->'summary'->>'total')::int<>0 THEN RAISE EXCEPTION 'cross leak';END IF;
+END $$;
+RESET ROLE;
+ROLLBACK;

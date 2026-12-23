@@ -14,7 +14,9 @@ export default {
    if(request.method!=='GET')return json({error:'method_not_allowed'},405,{Allow:'GET'});
    let database='not_configured';
    if(env.DATABASE_URL)try{const {neon}=await import('@neondatabase/serverless');const rows=await neon(env.DATABASE_URL)`SELECT 1 AS ok`;database=rows[0]?.ok===1?'reachable':'unavailable';}catch{database='unavailable';}
-   return json({service:'anna-inventory',version:'0.1.3',status:'ok',stage:'master-pilot',database,authentication:env.AUTHORITY?'portal-only':'not_configured'});
+   let institutionalAuthority='not_configured';
+   if(env.INVENTORY_AUTHORITY_DATABASE_URL)try{const {neon}=await import('@neondatabase/serverless');const rows=await neon(env.INVENTORY_AUTHORITY_DATABASE_URL)`SELECT count(*)::int AS n FROM anna_inventory_authority.context_v1('00000000-0000-4000-8000-000000000000'::uuid,NULL::uuid)`;institutionalAuthority=rows[0]?.n===0?'reachable':'unavailable';}catch{institutionalAuthority='unavailable';}
+   return json({service:'anna-inventory',version:'0.1.4',status:'ok',stage:'institutional',database,institutional_authority:institutionalAuthority,authentication:env.AUTHORITY?'portal-only':'not_configured'});
   }
   if(path==='/api/v1/context'||path==='/api/v1/session'){
    if(request.method!=='GET')return json({error:'method_not_allowed'},405,{Allow:'GET'});

@@ -1,72 +1,62 @@
-// Central Portal identity; no local accounts or client-supplied role/actor.
-// Master is established by the existing verified Portal context and active organization list.
-// For other profiles require a fresh, explicit Inventory authorization from the authority.
+// Verified Portal identity, never a role, user or organization asserted by the client.
+import {readInstitutionalContext} from './institutional-authority.js';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const bad=(status,error)=>({status,error});
 function tokenOf(request){const t=request.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/i)?.[1];return t&&t.length<=8192?t:null;}
-async function central(env,token,path,body){
+async function central(env,token,path){
  if(!env?.AUTHORITY||typeof env.AUTHORITY.fetch!=='function')return bad(503,'authority_not_configured');
  try{
-  const r=await env.AUTHORITY.fetch(new Request('https://authority.internal'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})}));
-  if(r.status===401)return bad(401,'invalid_session');
-  if(r.status===403)return bad(403,'forbidden');
-  if(!r.ok)return bad(503,'authority_unavailable');
-  return {status:200,data:await r.json()};
+  const r=await env.AUTHORITY.fetch(new Request('https://authority.internal'+path,{headers:{Authorization:'Bearer '+token}}));
+  if(r.status===401)return bad(401,'invalid_session');if(r.status===403)return bad(403,'forbidden');
+  if(!r.ok)return bad(503,'authority_unavailable');return {status:200,data:await r.json()};
  }catch{return bad(503,'authority_unavailable');}
 }
 async function identity(env,token){
- // Existing live Portal endpoint verifies JWT, e-mail confirmation and account not banned.
- // Flow entitlements are never used; only stable verified identity and Master flag.
- const x=await central(env,token,'/v1/flow/context');
- if(x.status!==200)return x;
+ // Live Portal endpoint verifies JWT, e-mail confirmation and blocked accounts.
+ // Entitlements of Flow are never used.
+ const x=await central(env,token,'/v1/flow/context');if(x.status!==200)return x;
  const d=x.data;
  if(d.authenticated!==true||d.scope!=='flow-context-v1'||!uuid.test(d.user_id??'')||typeof d.master!=='boolean')return bad(403,'forbidden');
  return {status:200,userId:d.user_id.toLowerCase(),master:d.master};
 }
 async function masterOrganizations(env,token){
- const x=await central(env,token,'/v1/admin/institutions');
- if(x.status!==200)return x;
+ const x=await central(env,token,'/v1/admin/institutions');if(x.status!==200)return x;
  if(!Array.isArray(x.data.items))return bad(503,'authority_unavailable');
- return {status:200,items:x.data.items.filter(o=>o.status==='active'&&uuid.test(o.id)&&typeof o.name==='string').map(o=>({id:o.id.toLowerCase(),name:o.name,role:'master',canWrite:true}))};
+ return {status:200,items:x.data.items.filter(o=>o.status==='active'&&uuid.test(o.id)&&typeof o.name==='string').map(o=>({id:o.id.toLowerCase(),name:o.name,role:'master',canWrite:true,canAdmin:true}))};
 }
-async function explicitDecision(env,token,userId,organizationId,permission){
- const x=await central(env,token,'/v1/inventory/authorize',{organizationId,permission});
- if(x.status!==200)return x;
- const d=x.data;
- if(d.authorized!==true||d.organizationId!==organizationId||d.permission!==permission||d.userId?.toLowerCase()!==userId||d.scope!=='organization')return bad(403,'forbidden');
- return {status:200};
-}
-export async function context(request,env){
- const token=tokenOf(request);if(!token)return bad(401,'authentication_required');
- const me=await identity(env,token);if(me.status!==200)return me;
- if(me.master){
-   const list=await masterOrganizations(env,token);if(list.status!==200)return list;
-   return {status:200,context:{userId:me.userId,master:true,organizations:list.items}};
+const roles={institution_admin:{canWrite:true,canAdmin:true},operator:{canWrite:true,canAdmin:false},viewer:{canWrite:false,canAdmin:false}};
+function normalize(rows,org){
+ if(!Array.isArray(rows)||rows.length>100)throw Error('invalid_authority');
+ const seen=new Set(),out=[];
+ for(const r of rows){
+  const role=roles[r?.role],id=r?.organization_id?.toLowerCase();
+  if(!role||!uuid.test(id??'')||typeof r.organization_name!=='string'||r.can_write!==role.canWrite||r.can_admin!==role.canAdmin||seen.has(id)||(org&&id!==org))throw Error('invalid_authority');
+  seen.add(id);out.push({id,name:r.organization_name,role:r.role,...role});
  }
- const memberships=await central(env,token,'/v1/institution/me');
- if(memberships.status!==200)return memberships;
- if(!Array.isArray(memberships.data.institutions))return bad(503,'authority_unavailable');
- const items=[];let unavailable=false;
- // Exact per-institution decision, never the aggregated module codes in institution/me.
- for(const o of memberships.data.institutions.slice(0,50)){
-   if(!uuid.test(o.id)||typeof o.name!=='string')continue;
-   const org=o.id.toLowerCase(),r=await explicitDecision(env,token,me.userId,org,'inventory.read');
-   if(r.status===503){unavailable=true;continue;}if(r.status===401)return r;if(r.status!==200)continue;
-   const w=await explicitDecision(env,token,me.userId,org,'inventory.write');
-   items.push({id:org,name:o.name,role:o.role,canWrite:w.status===200});
- }
- return {status:200,context:{userId:me.userId,master:false,organizations:items,authorityPending:unavailable}};
+ return out;
 }
-export async function authorize(request,env,permission){
- const token=tokenOf(request);if(!token)return bad(401,'authentication_required');
- const org=request.headers.get('X-Organization-Id')?.toLowerCase();if(!org||!uuid.test(org))return bad(400,'organization_required');
- if(!['inventory.read','inventory.write'].includes(permission))return bad(403,'forbidden');
- const me=await identity(env,token);if(me.status!==200)return me;
- if(me.master){
-   const list=await masterOrganizations(env,token);if(list.status!==200)return list;
-   if(!list.items.some(o=>o.id===org))return bad(403,'forbidden');
- }else{
-   const d=await explicitDecision(env,token,me.userId,org,permission);if(d.status!==200)return d;
+export function createAuthorization(query=readInstitutionalContext){
+ async function institutions(env,me,token,org=null){
+  if(me.master)return masterOrganizations(env,token);
+  try{return {status:200,items:normalize(await query(env,me.userId,org),org)};}
+  catch{return bad(503,'authority_unavailable');}
  }
- return {status:200,context:{organizationId:org,userId:me.userId,permission,scope:'organization',master:me.master}};
+ async function context(request,env){
+  const token=tokenOf(request);if(!token)return bad(401,'authentication_required');
+  const me=await identity(env,token);if(me.status!==200)return me;
+  const list=await institutions(env,me,token);if(list.status!==200)return list;
+  return {status:200,context:{userId:me.userId,master:me.master,organizations:list.items}};
+ }
+ async function authorize(request,env,permission){
+  const token=tokenOf(request);if(!token)return bad(401,'authentication_required');
+  const org=request.headers.get('X-Organization-Id')?.toLowerCase();if(!org||!uuid.test(org))return bad(400,'organization_required');
+  if(!['inventory.read','inventory.write','inventory.admin'].includes(permission))return bad(403,'forbidden');
+  const me=await identity(env,token);if(me.status!==200)return me;
+  const list=await institutions(env,me,token,org);if(list.status!==200)return list;
+  const role=list.items.find(o=>o.id===org);
+  if(!role||(permission==='inventory.write'&&!role.canWrite)||(permission==='inventory.admin'&&!role.canAdmin))return bad(403,'forbidden');
+  return {status:200,context:{organizationId:org,userId:me.userId,permission,scope:'organization',master:me.master,role:role.role,canWrite:role.canWrite,canAdmin:role.canAdmin}};
+ }
+ return {context,authorize};
 }
+export const {context,authorize}=createAuthorization();

@@ -23,6 +23,79 @@ async function boundedJson(req:Request,max:number):Promise<{data?:any,error?:str
 }
 const exactKeys=(data:any,keys:string[])=>Object.keys(data).length===keys.length&&keys.every(k=>Object.hasOwn(data,k));
 
+
+const GOVERNANCE_CODES=["agenda-correspondence","agenda-display","classroom-display","reception-flow","reception-display","inventory-service-desk"];
+const governanceModes=new Set(["governance_master","governance_context","governance_institution"]);
+async function governance(req:Request,origin:string,auth:string,mode:string,reply:(data:unknown,status?:number)=>Response){
+ const actor=actorFromVerifiedToken(auth);
+ const params=new URL(req.url).searchParams;
+ const master=mode==="governance_master";
+ if(mode==="governance_context"&&req.method!=="GET")return reply({error:"method_denied"},405);
+ let institutions:Array<{id:string,name:string}>=[];
+ try{
+  if(master){
+   const check=await fetch(WORKER+"/v1/admin/authorize",{headers:{Authorization:auth,Origin:origin},cache:"no-store",signal:AbortSignal.timeout(9000)});
+   if(!check.ok)return reply({error:"authorization_denied_or_unavailable"},[401,403].includes(check.status)?403:503);
+   if((await check.json())?.admin_authorized!==true)return reply({error:"forbidden"},403);
+   const orgs=await fetch(WORKER+"/v1/admin/institutions",{headers:{Authorization:auth,Origin:origin},cache:"no-store",signal:AbortSignal.timeout(9000)});
+   if(!orgs.ok)return reply({error:"institutions_unavailable"},[401,403].includes(orgs.status)?403:503);
+   const raw=await orgs.json();if(!Array.isArray(raw?.items))return reply({error:"institutions_invalid"},503);
+   institutions=raw.items.filter((x:any)=>typeof x.id==="string"&&UUID.test(x.id)).map((x:any)=>({id:x.id.toLowerCase(),name:String(x.name||"").slice(0,160)}))
+  }else{
+   const check=await fetch(WORKER+"/v1/institution/me",{headers:{Authorization:auth,Origin:origin},cache:"no-store",signal:AbortSignal.timeout(9000)});
+   if(!check.ok)return reply({error:"authorization_denied_or_unavailable"},[401,403].includes(check.status)?403:503);
+   const access=await check.json();
+   if(access?.authorized!==true||!Array.isArray(access.institutions))return reply({error:"forbidden"},403);
+   // A lista combinada de módulos nunca é usada para inferir vínculo institucional.
+   institutions=access.institutions.filter((x:any)=>x.role==="institution_admin"&&typeof x.id==="string"&&UUID.test(x.id)&&x.active!==false&&(!x.status||x.status==="active")).map((x:any)=>({id:x.id.toLowerCase(),name:String(x.name||"").slice(0,160)}))
+  }
+ }catch{return reply({error:"authorization_unavailable"},503)}
+ if(!actor)return reply({error:"actor_required"},403);
+ const valid=new Map(institutions.map(x=>[x.id,x]));
+ institutions=[...valid.values()].slice(0,200);
+ if(mode==="governance_context"&&!institutions.length)return reply({authorized:false,institutions:[]});
+ const sb=Deno.env.get("SUPABASE_URL"),key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+ if(!sb||!key)return reply({error:"governance_storage_unavailable"},503);
+ const h={apikey:key,Authorization:"Bearer "+key,"content-type":"application/json"};
+ const read=async(table:string,query:Record<string,string>)=>{
+  const url=new URL(sb+"/rest/v1/"+table);for(const [k,v] of Object.entries(query))url.searchParams.set(k,v);
+  const r=await fetch(url,{headers:h,cache:"no-store",signal:AbortSignal.timeout(8500)});
+  if(!r.ok)throw Error("source_unavailable");const data=await r.json();if(!Array.isArray(data))throw Error("source_invalid");return data;
+ };
+ const defaultRows=()=>GOVERNANCE_CODES.map(contract_code=>({contract_code,allowed:false,request_state:"none",revision:0,changed_at:null}));
+ const fields="contract_code,allowed,request_state,revision,changed_at";
+ try{
+  if(mode==="governance_context"){
+   const grants=await read("connect_governance_policies",{select:"institution_id",institution_id:"in.("+institutions.map(x=>x.id).join(",")+")",allowed:"eq.true",limit:"1200"});
+   const allowed=new Set(grants.map((x:any)=>x.institution_id));const items=institutions.filter(x=>allowed.has(x.id));
+   return reply({authorized:items.length>0,institutions:items})
+  }
+  if(master&&req.method==="GET"&&!params.has("institution_id"))return reply({institutions,contracts:GOVERNANCE_CODES});
+  let body:any=null;
+  if(req.method==="POST"){const p=await boundedJson(req,2048);if(p.error)return reply({error:p.error},p.status??400);body=p.data;
+   if(!exactKeys(body,["institution_id","contract","action","expected_revision"])||typeof body.institution_id!=="string"||typeof body.contract!=="string"||!GOVERNANCE_CODES.includes(body.contract)||!Number.isInteger(body.expected_revision)||body.expected_revision<0||body.expected_revision>=2147483647||typeof body.action!=="string")return reply({error:"invalid_governance"},400);
+   const actions=master?["grant","revoke","review"]:["request_activation","request_pause","withdraw"];
+   if(!actions.includes(body.action))return reply({error:"forbidden_action"},403)
+  }
+  const institution=String(req.method==="POST"?body.institution_id:params.get("institution_id")||"").toLowerCase();
+  if(!UUID.test(institution)||!valid.has(institution))return reply({error:"institution_denied"},403);
+  if(req.method==="GET"){
+   const rows=await read("connect_governance_policies",{select:fields,institution_id:"eq."+institution,limit:"6"});
+   const selected=defaultRows().map(x=>rows.find((y:any)=>y.contract_code===x.contract_code)||x);
+   const active=selected.filter((x:any)=>x.allowed===true);
+   if(!master&&!active.length)return reply({error:"grant_required"},403);
+   const historyQuery:Record<string,string>={select:"contract_code,revision,action,actor_role,allowed,request_state,changed_at"+(master?",actor_id":""),institution_id:"eq."+institution,order:"changed_at.desc,id.desc",limit:"50"};
+   if(!master)historyQuery.contract_code="in.("+active.map((x:any)=>x.contract_code).join(",")+")";
+   const history=await read("connect_governance_history",historyQuery);
+   return reply({institution:valid.get(institution),rows:master?selected:active,history,native_activation:false})
+  }
+  const r=await fetch(sb+"/rest/v1/rpc/connect_governance_change_v1",{method:"POST",headers:h,signal:AbortSignal.timeout(8500),body:JSON.stringify({p_institution:institution,p_contract:body.contract,p_action:body.action,p_expected:body.expected_revision,p_actor:actor,p_role:master?"master":"institution_admin"})});
+  const data=await r.json().catch(()=>null);
+  if(!r.ok){const msg=data?.message;if(msg==="revision_conflict")return reply({error:msg},409);if(["grant_required","forbidden_action"].includes(msg))return reply({error:msg},403);if(msg==="invalid_governance")return reply({error:msg},400);return reply({error:"governance_write_unavailable"},503)}
+  return reply({ok:true,result:data,native_activation:false})
+ }catch{return reply({error:"governance_source_unavailable"},503)}
+}
+
 Deno.serve(async(req:Request)=>{
  const origin=req.headers.get("origin"),head=headers(origin);
  const reply=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:head});
@@ -31,6 +104,8 @@ Deno.serve(async(req:Request)=>{
  if(!["GET","POST"].includes(req.method))return reply({error:"method_denied"},405);
  const auth=req.headers.get("authorization")||"";
  if(!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(auth)||auth.length>8192)return reply({error:"unauthorized"},401);
+ const route=new URL(req.url).searchParams.get("mode");
+ if(route&&governanceModes.has(route))return governance(req,origin,auth,route,reply);
  try{
   const check=await fetch(WORKER+"/v1/admin/authorize",{headers:{Authorization:auth,Origin:origin},signal:AbortSignal.timeout(9000),cache:"no-store"});
   if(!check.ok)return reply({error:"authorization_unavailable_or_denied"},check.status===401||check.status===403?403:503);

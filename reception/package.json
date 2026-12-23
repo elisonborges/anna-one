@@ -1,26 +1,19 @@
 {
   "name": "anna-reception",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "postinstall": "esbuild auth-client-entry.js --bundle --format=esm --platform=browser --target=es2022 --outfile=public/auth-bundle.js && node -e \"const c=require('child_process');const r=c.spawnSync('npm',['audit','--json'],{encoding:'utf8'});try{const a=JSON.parse(r.stdout);console.log('AUDIT_DETAILS',JSON.stringify(Object.entries(a.vulnerabilities||{}).map(([k,v])=>({name:k,severity:v.severity,via:v.via.map(q=>typeof q==='string'?q:q.name),fix:v.fixAvailable}))))}catch{console.log('Audit details unavailable')}\""
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "express": "5.1.0",
     "pg": "8.16.3",
     "helmet": "8.1.0",
-    "express-rate-limit": "8.7.2",
-    "jose": "6.1.0",
-    "@neondatabase/auth": "0.7.0-beta",
-    "esbuild": "0.25.12"
+    "express-rate-limit": "8.7.2"
   },
-  "devDependencies": {},
-  "overrides": {
-    "better-auth": "1.7.15",
-    "zod": "4.6.7",
-    "html-to-text": "10.0.1",
-    "deepmerge": "npm:@stackline/deepmerge@1.1.0"
+  "devDependencies": {
+    "@electric-sql/pglite": "0.4.1"
   }
 }

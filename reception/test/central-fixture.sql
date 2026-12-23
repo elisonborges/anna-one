@@ -1,0 +1,10 @@
+CREATE SCHEMA neon_auth;
+CREATE SCHEMA business;
+CREATE TABLE neon_auth."user"(id uuid PRIMARY KEY,name text,email text,"emailVerified" boolean,banned boolean);
+CREATE TABLE public.modules(id uuid DEFAULT gen_random_uuid() PRIMARY KEY,code text UNIQUE,name text,status text);
+CREATE TABLE public.platform_admins(user_id uuid PRIMARY KEY);
+CREATE TABLE public.institutions(id uuid PRIMARY KEY,name text,status text,parent_institution_id uuid);
+CREATE TABLE public.memberships(institution_id uuid,user_id uuid,role text,active boolean);
+CREATE TABLE public.user_module_permissions(institution_id uuid,user_id uuid,module_id uuid,enabled boolean);
+CREATE TABLE business.master_effective_institution_modules(institution_id uuid,module_id uuid,enabled boolean);
+CREATE ROLE anna_reception_authority_runtime NOLOGIN NOINHERIT NOBYPASSRLS;

@@ -242,3 +242,13 @@ Fluxo: Simulação isolada → Publicação validada → Master consulta real �
 ### Regras e cuidados
 - Nenhum vínculo, concessão, contrato, ativo, e-mail institucional ou novo chamado real foi criado apenas para homologação.
 - Diferenciar: escopo técnico concluído; piloto real e automação de incidentes via Connect/Display/Infra pendentes.
+
+## 17. Complemento operacional v0.22.0 — comunicação e avaliação
+Fluxo: Abertura → Encaminhamento / início → Pendência ou retomada → Solução → Encerramento → Avaliação do solicitante.
+
+1. Master ou administrador institucional: em **Relatórios → Comunicação do chamado por e-mail**, marque Abertura, Condução e Finalização conforme a política da unidade selecionada. A abertura permanece ativa por padrão; as demais fases exigem configuração. A escolha não envia e-mails antigos.
+2. Solicitante: registra o chamado e recebe o protocolo. O e-mail contém o acesso ao Portal central e não reproduz a descrição potencialmente sensível.
+3. Técnico: no Painel Técnico, ao salvar situação Pendente ou Resolvido, informe a mensagem própria para o solicitante, separada da observação interna. Não inclua dados restritos na mensagem pública. As outras mudanças reais de status e encaminhamento geram aviso correspondente quando habilitado.
+4. Gestor encerra o chamado; solicitante consulta **Chamados → protocolo → Acompanhamento do atendimento**, e avalia de 1 a 5. Uma avaliação por encerramento; uma reabertura conserva as avaliações anteriores.
+5. Master/administrador acompanha registros recentes e média de satisfação em Relatórios. “Aceito pelo Resend” indica aceite do provedor, não entrega final. Em caso de indisponibilidade ou falta de autorização, o chamado segue salvo; não há reenvio automático que possa duplicar a comunicação.
+6. O teste de remetente continua disponível em Identidade e Comunicação (Master), sem criar chamado. A cópia criptografada com duas chaves independentes foi testada em banco descartável na v0.21; a primeira cópia real ainda deve ser feita no HD/computador institucional.

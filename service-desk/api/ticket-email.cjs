@@ -25,4 +25,8 @@ async function sendEmailDiagnostic(principal,config=process.env,fetcher=fetch,cl
  const message=ticketEmail({protocol:'TESTE-EMAIL',title:'Teste de configuração do remetente',category:'Homologação',description:'Mensagem de teste solicitada pelo administrador Master. Nenhum chamado novo foi criado.',diagnostic:true,...branding(config)});
  return deliver({to:principal.email,message,config,fetcher,idempotencyKey:'sd-email-test-'+principal.centralId+'-'+day});
 }
-module.exports={sendTicketConfirmation,sendEmailDiagnostic,emailConfigured,DEFAULT_FROM,DEFAULT_PORTAL};
+async function sendLifecycleEmail({to,protocol,kind,title='',category='',publicMessage='',eventId,config=process.env,fetcher=fetch}){
+ const message=ticketEmail({protocol,title,category,lifecycle:kind,publicMessage,...branding(config)});
+ return deliver({to,message,config,fetcher,idempotencyKey:'sd-lifecycle-'+eventId});
+}
+module.exports={sendLifecycleEmail,sendTicketConfirmation,sendEmailDiagnostic,emailConfigured,DEFAULT_FROM,DEFAULT_PORTAL};

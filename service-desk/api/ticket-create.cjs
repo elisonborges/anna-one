@@ -2,7 +2,7 @@
 const {verifyToken}=require('./auth.cjs');
 const {routeNewTicket}=require('./routing.cjs');
 const {verifyCoverage}=require('./coverage.cjs');
-const {sendTicketConfirmation}=require('./ticket-email.cjs');
+const {deliverLifecycle}=require('./lifecycle-email.cjs');
 function send(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));}
 function createTicketWriter(poolFactory,config=process.env){
  return async function writeTicket(req,res,principal){
@@ -35,20 +35,11 @@ function createTicketWriter(poolFactory,config=process.env){
    let coverageStatus='none';
    await client.query('SAVEPOINT sd_coverage');
    try{coverageStatus=await verifyCoverage(client,req.headers['x-unit-id']||'',result.rows[0].id,principal,false,false,config);await client.query('RELEASE SAVEPOINT sd_coverage');}catch(_){coverageStatus='unavailable';await client.query('ROLLBACK TO SAVEPOINT sd_coverage');await client.query('RELEASE SAVEPOINT sd_coverage');}
+   const scope=req.headers['x-unit-id']||'';
+   const event=(await client.query('SELECT anna_sd.lifecycle_opening_v11($1,$2) id',[scope,result.rows[0].id])).rows[0]?.id;
    await client.query('COMMIT');
-   // A confirmed ticket must never be rolled back because of an email delivery failure.
-   // Resolve recipient in a separate restricted transaction after committing the ticket.
-   let emailStatus='not_configured';
-   if(config.RESEND_API_KEY){
-    try{
-     await client.query('BEGIN READ ONLY');
-     await client.query('SET LOCAL ROLE anna_sd_api_runtime');
-     await client.query("SELECT set_config('anna_sd.actor_id',$1,true)",[identity.id]);
-     const emailResult=await client.query('SELECT anna_sd.ticket_recipient_email_v1() AS email');
-     await client.query('COMMIT');
-     emailStatus=(await sendTicketConfirmation({to:emailResult.rows[0]?.email,protocol:result.rows[0].public_protocol,title:data.title,category:result.rows[0].category_label,description:data.description,config})).status;
-    }catch(_){try{await client.query('ROLLBACK');}catch(_){}emailStatus='failed';}
-   }
+   // Notification state is independent from the committed ticket.
+   const emailStatus=await deliverLifecycle(client,identity.id,scope,event,config);
    return send(res,201,{ticket:result.rows[0],email_status:emailStatus,routing_status:routingStatus,coverage_status:coverageStatus});
   }catch(e){
    if(client){try{await client.query('ROLLBACK');}catch(_){}}

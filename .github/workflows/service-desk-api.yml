@@ -78,13 +78,13 @@ jobs:
           python3 backup.py backup --master-key "$tmp/master.key" --admin-key "$tmp/admin.key" --out "$tmp/synthetic.sdenc"
           python3 backup.py verify "$tmp/synthetic.sdenc" --key "$tmp/master.key"
           python3 backup.py verify "$tmp/synthetic.sdenc" --key "$tmp/admin.key"
-          source_counts=$(docker exec "$POSTGRES_CONTAINER" psql -U sd_test -d sd_test -Atc "SELECT (SELECT count(*) FROM anna_sd.tickets),(SELECT count(*) FROM anna_sd.ticket_events),(SELECT count(*) FROM anna_sd.incident_keys_v10),(SELECT count(*) FROM anna_sd.ticket_request_keys_v9),(SELECT count(*) FROM anna_sd.platform_users)")
+          source_counts=$(docker exec "$POSTGRES_CONTAINER" psql -U sd_test -d sd_test -Atc "SELECT (SELECT count(*) FROM anna_sd.tickets),(SELECT count(*) FROM anna_sd.ticket_events),(SELECT count(*) FROM anna_sd.incident_keys_v10),(SELECT count(*) FROM anna_sd.ticket_request_keys_v9),(SELECT count(*) FROM anna_sd.platform_users),(SELECT count(*) FROM anna_sd.lifecycle_events_v11),(SELECT count(*) FROM anna_sd.ticket_ratings_v11),(SELECT count(*) FROM anna_sd.email_preferences_v11)")
           for profile in master admin; do
             db="sd_restore_$profile"
             docker exec "$POSTGRES_CONTAINER" createdb -U sd_test "$db"
             export SD_RESTORE_DSN="postgresql://sd_test:sd_test@127.0.0.1:5432/$db?sslmode=disable"
             python3 backup.py restore "$tmp/synthetic.sdenc" --key "$tmp/$profile.key" --confirm "RESTAURAR $db"
-            target_counts=$(docker exec "$POSTGRES_CONTAINER" psql -U sd_test -d "$db" -Atc "SELECT (SELECT count(*) FROM anna_sd.tickets),(SELECT count(*) FROM anna_sd.ticket_events),(SELECT count(*) FROM anna_sd.incident_keys_v10),(SELECT count(*) FROM anna_sd.ticket_request_keys_v9),(SELECT count(*) FROM anna_sd.platform_users)")
+            target_counts=$(docker exec "$POSTGRES_CONTAINER" psql -U sd_test -d "$db" -Atc "SELECT (SELECT count(*) FROM anna_sd.tickets),(SELECT count(*) FROM anna_sd.ticket_events),(SELECT count(*) FROM anna_sd.incident_keys_v10),(SELECT count(*) FROM anna_sd.ticket_request_keys_v9),(SELECT count(*) FROM anna_sd.platform_users),(SELECT count(*) FROM anna_sd.lifecycle_events_v11),(SELECT count(*) FROM anna_sd.ticket_ratings_v11),(SELECT count(*) FROM anna_sd.email_preferences_v11)")
             test "$source_counts" = "$target_counts"
             if python3 backup.py restore "$tmp/synthetic.sdenc" --key "$tmp/$profile.key" --confirm "RESTAURAR $db"; then exit 1; fi
           done

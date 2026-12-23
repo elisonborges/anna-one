@@ -13,6 +13,10 @@ on:
       - 'service-desk/evidence-real.js'
       - 'service-desk/coverage-real.js'
       - 'service-desk/index.html'
+      - 'service-desk/login.html'
+      - 'service-desk/chamado.html'
+      - 'service-desk/chamado.js'
+      - 'app/login-neon.html'
       - '.github/workflows/service-desk-api.yml'
   pull_request:
     paths:
@@ -27,6 +31,10 @@ on:
       - 'service-desk/evidence-real.js'
       - 'service-desk/coverage-real.js'
       - 'service-desk/index.html'
+      - 'service-desk/login.html'
+      - 'service-desk/chamado.html'
+      - 'service-desk/chamado.js'
+      - 'app/login-neon.html'
       - '.github/workflows/service-desk-api.yml'
   workflow_dispatch:
 permissions:
@@ -99,3 +107,4 @@ jobs:
           npm install --no-save --ignore-scripts --no-audit --no-fund playwright
           npx playwright install --with-deps chromium
           node tests/scoped-ui.mjs
+          node tests/deep-link-ui.mjs

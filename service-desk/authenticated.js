@@ -407,105 +407,66 @@ if(!current){logout();}else{
  });
  const reportStatus=document.getElementById('institutional-report-status');
  const dashboardStatus=document.getElementById('institutional-dashboard-status');
- let institutionalTickets=[];
+ let institutionalTickets=[],reportPage=1,reportTotal=0,reportGeneration=0,lastReportQuery=null;
  const slaLabels={not_configured:'Sem meta',pending:'No prazo',overdue:'Vencido',met:'Cumprido',late:'Fora do prazo'};
- const formatDate=value=>{const date=value?new Date(value):null;return date&&!Number.isNaN(date.valueOf())?date.toLocaleString('pt-BR'):'—';};
+ const formatDate=value=>{const date=value?new Date(value):null;return date&&!Number.isNaN(date.valueOf())?date.toLocaleString('pt-BR',{timeZone:'America/Fortaleza'}):'—';};
+ const brazilDay=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Fortaleza',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const shiftDay=(day,n)=>{const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+ function reportQuery(report){
+  const p=new URLSearchParams();
+  if(report){for(const k of ['from','to','status','priority']){const v=document.getElementById('report-'+k).value;if(v)p.set(k,v);}p.set('page',String(reportPage));}
+  else{const focus=document.getElementById('institutional-monitor-focus').value,period=document.getElementById('institutional-monitor-period').value;p.set('focus',focus);if(period!=='all'){p.set('from',shiftDay(brazilDay(),1-Number(period)));p.set('to',brazilDay());}}
+  return p;
+ }
+ async function reportRequest(query){
+  const auth=session();if(!auth){logout();throw Error('session');}
+  const r=await sdFetch(BASE+'reports?'+query.toString(),{headers:{Authorization:'Bearer '+auth.token,'X-Portal-Authorization':'Bearer '+auth.portalToken},cache:'no-store'});
+  if(!r.ok)throw Error(r.status===422?'Limite de exportação: 1.000 registros. Reduza o período ou use a exportação por página.':r.status===400?'Confira as datas e filtros.':'Não foi possível consultar os dados.');
+  return r.json();
+ }
  async function loadInstitutionalReports(){
-  const auth=session();if(!auth){logout();return;}
+  const g=++reportGeneration,report=!document.getElementById('relatorios-institucionais').hidden;
   dashboardStatus.textContent='Consultando indicadores autorizados...';
   reportStatus.textContent='Consultando registros autorizados...';
   document.getElementById('institutional-report-export').disabled=true;
+  document.getElementById('report-export-page').disabled=true;
+  document.getElementById('report-previous').disabled=true;document.getElementById('report-next').disabled=true;
   try{
-   const response=await sdFetch(API,{headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{})},cache:'no-store'});
-   if(response.status===401){logout();return;}
-   if(!response.ok)throw Error('HTTP '+response.status);
-   const data=await response.json();if(!Array.isArray(data.tickets))throw Error('Resposta inválida');
-   institutionalTickets=data.tickets;
-   const focus=document.getElementById('institutional-monitor-focus').value;
-   const period=document.getElementById('institutional-monitor-period').value;
-   const start=new Date();start.setHours(0,0,0,0);
-   if(period==='7'||period==='30')start.setDate(start.getDate()-Number(period)+1);
-   const dashboardTickets=institutionalTickets.filter(t=>{
-    const matchesFocus=focus==='active'?!['resolved','closed'].includes(t.status):focus==='high'?(t.priority==='high'&&!['resolved','closed'].includes(t.status)):true;
-    if(!matchesFocus)return false;
-    if(period==='all')return true;
-    const created=new Date(t.created_at);
-    return !Number.isNaN(created.getTime())&&created>=start&&created<=new Date();
-   });
-   const count=status=>dashboardTickets.filter(t=>t.status===status).length;
-   for(const [id,value] of [['institutional-total',dashboardTickets.length],['institutional-open',count('open')],['institutional-progress',count('in_progress')],['institutional-resolved',count('resolved')],['institutional-pending',count('pending')],['institutional-closed',count('closed')]])document.getElementById(id).textContent=String(value);
-   document.getElementById('sla-response-overdue').textContent=String(dashboardTickets.filter(t=>t.response_sla==='overdue').length);
-   document.getElementById('sla-resolution-overdue').textContent=String(dashboardTickets.filter(t=>t.resolution_sla==='overdue').length);
-   const critical=dashboardTickets.filter(t=>t.priority==='high'&&!['resolved','closed'].includes(t.status)).length;
-   document.getElementById('institutional-critical').textContent=String(critical);
-   document.querySelector('.institutional-priority-alert').dataset.alert=String(critical>0);
-   document.getElementById('institutional-completion').textContent=dashboardTickets.length?Math.round(100*(count('resolved')+count('closed'))/dashboardTickets.length)+'%':'—';
-   const breakdown=document.getElementById('institutional-status-breakdown');breakdown.replaceChildren();
-   for(const [status,label] of Object.entries({open:'Abertos',in_progress:'Em atendimento',pending:'Pendentes',resolved:'Resolvidos',closed:'Fechados'})){
-    const row=document.createElement('div');row.className='institutional-bar-row';
-    const name=document.createElement('span');name.textContent=label;
-    const track=document.createElement('div');track.className='institutional-bar-track';
-    const fill=document.createElement('div');fill.className='institutional-bar-fill';
-    fill.style.width=(dashboardTickets.length?100*count(status)/dashboardTickets.length:0)+'%';
-    track.append(fill);
-    const number=document.createElement('span');number.className='institutional-bar-count';number.textContent=String(count(status));
-    row.append(name,track,number);breakdown.append(row);
-   }
-   // Both breakdowns use the same authorized, focus-filtered sample as the status chart.
+   const query=reportQuery(report),data=await reportRequest(query);
+   if(g!==reportGeneration)return;
+   if(!Array.isArray(data.tickets)||!Number.isInteger(data.total))throw Error('Resposta inválida.');
+   const total=data.total,count=status=>data.status[status]||0;
+   const put=(id,value)=>document.getElementById(id).textContent=String(value);
+   for(const [id,value] of [['institutional-total',total],['institutional-open',count('open')],['institutional-progress',count('in_progress')],['institutional-resolved',count('resolved')],['institutional-pending',count('pending')],['institutional-closed',count('closed')],['sla-response-overdue',data.response_sla.overdue||0],['sla-resolution-overdue',data.resolution_sla.overdue||0],['institutional-critical',data.critical],['institutional-completion',total?Math.round(100*(count('resolved')+count('closed'))/total)+'%':'—']])put(id,value);
+   for(const [kind,counts] of [['response',data.response_sla],['resolution',data.resolution_sla]]){put('sla-'+kind+'-detail',Object.entries(slaLabels).map(([k,v])=>v+': '+(counts[k]||0)).join(' · '));}
+   put('sla-response-average',data.response_avg_minutes==null?'—':data.response_avg_minutes.toLocaleString('pt-BR')+' min');
+   put('sla-resolution-average',data.resolution_avg_minutes==null?'—':data.resolution_avg_minutes.toLocaleString('pt-BR')+' min');
+   document.querySelector('.institutional-priority-alert').dataset.alert=String(data.critical>0);
    function renderBreakdown(elementId,entries){
     const root=document.getElementById(elementId);root.replaceChildren();
-    if(!dashboardTickets.length){
-     const empty=document.createElement('span');empty.textContent='Nenhum chamado no foco selecionado.';root.append(empty);return;
-    }
-    for(const [label,total] of entries){
-     const row=document.createElement('div');row.className='institutional-bar-row';
-     const name=document.createElement('span');name.textContent=label;name.title=label;
-     const track=document.createElement('div');track.className='institutional-bar-track';
-     const fill=document.createElement('div');fill.className='institutional-bar-fill';
-     fill.style.width=(100*total/dashboardTickets.length)+'%';track.append(fill);
-     const number=document.createElement('span');number.className='institutional-bar-count';number.textContent=String(total);
-     row.append(name,track,number);root.append(row);
-    }
+    if(!total){root.textContent='Nenhum chamado no filtro selecionado.';return;}
+    for(const [label,n] of entries){const row=document.createElement('div');row.className='institutional-bar-row';const name=document.createElement('span');name.textContent=label;name.title=label;const track=document.createElement('div');track.className='institutional-bar-track';const fill=document.createElement('div');fill.className='institutional-bar-fill';fill.style.width=(100*n/total)+'%';track.append(fill);const number=document.createElement('span');number.className='institutional-bar-count';number.textContent=String(n);row.append(name,track,number);root.append(row);}
    }
-   renderBreakdown('institutional-priority-breakdown',[['Alta',dashboardTickets.filter(t=>t.priority==='high').length],['Normal',dashboardTickets.filter(t=>t.priority==='normal').length],['Baixa',dashboardTickets.filter(t=>t.priority==='low').length]]);
-   const categories=new Map();
-   for(const ticket of dashboardTickets){
-    const category=String(ticket.category_label||'Sem categoria').trim().slice(0,100)||'Sem categoria';
-    categories.set(category,(categories.get(category)||0)+1);
+   renderBreakdown('institutional-status-breakdown',Object.entries({open:'Abertos',in_progress:'Em atendimento',pending:'Pendentes',resolved:'Resolvidos',closed:'Fechados'}).map(([k,label])=>[label,count(k)]));
+   renderBreakdown('institutional-priority-breakdown',[['Alta',data.priority.high||0],['Normal',data.priority.normal||0],['Baixa',data.priority.low||0]]);
+   renderBreakdown('institutional-category-breakdown',Object.entries(data.categories).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')));
+   const weekly=document.getElementById('institutional-weekly-breakdown');weekly.replaceChildren();const days=Array.from({length:7},(_,i)=>shiftDay(brazilDay(),i-6));const maximum=Math.max(1,...days.map(d=>data.week[d]||0));
+   for(const day of days){const col=document.createElement('div');col.className='institutional-weekly-day';const number=document.createElement('strong');number.textContent=String(data.week[day]||0);const track=document.createElement('div');track.className='institutional-weekly-track';const fill=document.createElement('div');fill.className='institutional-weekly-fill';fill.style.height=(100*(data.week[day]||0)/maximum)+'%';track.append(fill);const label=document.createElement('span');label.textContent=day.slice(8)+'/'+day.slice(5,7);col.append(number,track,label);weekly.append(col);}
+   dashboardStatus.textContent='Dados reais autorizados · '+total+' registro(s) no filtro selecionado.';
+   put('institutional-monitor-updated','Última atualização: '+formatDate(new Date()));
+   if(report){
+    institutionalTickets=data.tickets;reportTotal=total;lastReportQuery=query;
+    const body=document.getElementById('institutional-report-body');body.replaceChildren();
+    for(const t of institutionalTickets){const tr=document.createElement('tr');for(const value of [t.public_protocol||'—',[t.tenant_name,t.unit_name].filter(Boolean).join(' · '),t.title||'—',statusNames[t.status]||t.status,priorityNames[t.priority]||t.priority,slaLabels[t.response_sla]||'Sem meta',slaLabels[t.resolution_sla]||'Sem meta',formatDate(t.created_at)]){const td=document.createElement('td');td.textContent=value;tr.append(td);}body.append(tr);}
+    reportStatus.textContent=total+' registro(s) · Página '+reportPage+' de '+Math.max(1,Math.ceil(total/50))+(total>1000?' · Exportação integral disponível após reduzir os filtros para até 1.000 registros.':'');
+    document.getElementById('report-previous').disabled=reportPage<=1;document.getElementById('report-next').disabled=reportPage*50>=total;
+    document.getElementById('institutional-report-export').disabled=!total||total>1000;document.getElementById('report-export-page').disabled=!institutionalTickets.length;
    }
-   renderBreakdown('institutional-category-breakdown',[...categories].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')));
-   const weekly=document.getElementById('institutional-weekly-breakdown');weekly.replaceChildren();
-   const localDay=date=>[date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
-   const today=new Date();today.setHours(0,0,0,0);
-   const days=Array.from({length:7},(_,index)=>{const date=new Date(today);date.setDate(today.getDate()-6+index);return {key:localDay(date),label:date.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}),total:0};});
-   const dayMap=new Map(days.map(day=>[day.key,day]));
-   for(const ticket of dashboardTickets){
-    const created=new Date(ticket.created_at);
-    if(!Number.isNaN(created.getTime())){const day=dayMap.get(localDay(created));if(day)day.total++;}
-   }
-   const maximum=Math.max(1,...days.map(day=>day.total));
-   for(const day of days){
-    const col=document.createElement('div');col.className='institutional-weekly-day';
-    const number=document.createElement('strong');number.textContent=String(day.total);
-    const track=document.createElement('div');track.className='institutional-weekly-track';
-    const fill=document.createElement('div');fill.className='institutional-weekly-fill';fill.style.height=(100*day.total/maximum)+'%';
-    track.append(fill);
-    const label=document.createElement('span');label.textContent=day.label;
-    col.append(number,track,label);weekly.append(col);
-   }
-   const body=document.getElementById('institutional-report-body');body.replaceChildren();
-   for(const ticket of institutionalTickets){
-    const tr=document.createElement('tr');
-    for(const value of [ticket.public_protocol||'—',[ticket.tenant_name,ticket.unit_name].filter(Boolean).join(' · '),ticket.title||'—',({open:'Aberto',in_progress:'Em atendimento',pending:'Pendente',resolved:'Resolvido',closed:'Fechado'})[ticket.status]||ticket.status||'—',({low:'Baixa',normal:'Normal',high:'Alta'})[ticket.priority]||ticket.priority||'—',slaLabels[ticket.resolution_sla]||'Sem meta',formatDate(ticket.created_at)]){
-     const td=document.createElement('td');td.textContent=value;tr.append(td);
-    }body.append(tr);
-   }
-   dashboardStatus.textContent='Dados reais autorizados · '+dashboardTickets.length+' registro(s) no foco selecionado, de '+institutionalTickets.length+' consultado(s).';
-   document.getElementById('institutional-monitor-updated').textContent='Última atualização: '+new Date().toLocaleString('pt-BR');
-   reportStatus.textContent='Consulta limitada aos 50 chamados mais recentes visíveis para sua conta.';
-   document.getElementById('institutional-report-export').disabled=!institutionalTickets.length;
-  }catch(_){institutionalTickets=[];for(const id of ['institutional-report-body','institutional-status-breakdown','institutional-priority-breakdown','institutional-category-breakdown','institutional-weekly-breakdown'])document.getElementById(id).replaceChildren();for(const id of ['institutional-total','institutional-open','institutional-progress','institutional-resolved','institutional-pending','institutional-closed','institutional-critical','institutional-completion','sla-response-overdue','sla-resolution-overdue'])document.getElementById(id).textContent='—';dashboardStatus.textContent='Não foi possível carregar os indicadores.';reportStatus.textContent='Não foi possível carregar o relatório.';}
+  }catch(e){if(g!==reportGeneration)return;institutionalTickets=[];lastReportQuery=null;for(const id of ['institutional-report-body','institutional-status-breakdown','institutional-priority-breakdown','institutional-category-breakdown','institutional-weekly-breakdown'])document.getElementById(id).replaceChildren();for(const id of ['institutional-total','institutional-open','institutional-progress','institutional-resolved','institutional-pending','institutional-closed','institutional-critical','institutional-completion','sla-response-overdue','sla-resolution-overdue','sla-response-detail','sla-resolution-detail','sla-response-average','sla-resolution-average'])document.getElementById(id).textContent='—';dashboardStatus.textContent='Não foi possível carregar os indicadores.';reportStatus.textContent=e.message;}
  }
+ document.getElementById('report-filters').addEventListener('submit',e=>{e.preventDefault();reportPage=1;loadInstitutionalReports();});
+ document.getElementById('report-previous').addEventListener('click',()=>{if(reportPage>1){reportPage--;loadInstitutionalReports();}});
+ document.getElementById('report-next').addEventListener('click',()=>{if(reportPage*50<reportTotal){reportPage++;loadInstitutionalReports();}});
  const monitorFocus=document.getElementById('institutional-monitor-focus');
  const params=new URLSearchParams(location.search);
  const requestedFocus=params.get('monitor');
@@ -565,15 +526,25 @@ if(!current){logout();}else{
  document.querySelectorAll('.sidebar [data-view]').forEach(button=>button.addEventListener('click',()=>{
   if(document.body.classList.contains('institutional-monitor-mode'))stopMonitoring();
  }));
- document.getElementById('institutional-report-export')?.addEventListener('click',()=>{
-  if(!institutionalTickets.length)return;
+ function exportReport(tickets){
+  if(!tickets.length)return;
   const quote=value=>{let v=String(value??'');if(/^[\s]*[=+@-]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"';};
-  const rows=[['Protocolo','Organização / unidade','Assunto','Situação','Prioridade','SLA resposta','Prazo resposta','SLA solução','Prazo solução','Criado em'],...institutionalTickets.map(t=>[t.public_protocol,[t.tenant_name,t.unit_name].filter(Boolean).join(' · '),t.title,t.status,t.priority,slaLabels[t.response_sla]||'Sem meta',formatDate(t.response_due_at),slaLabels[t.resolution_sla]||'Sem meta',formatDate(t.resolution_due_at),formatDate(t.created_at)])];
+  const rows=[['Protocolo','Organização / unidade','Assunto','Categoria','Situação','Prioridade','SLA resposta','Prazo resposta','SLA solução','Prazo solução','Criado em'],...tickets.map(t=>[t.public_protocol,[t.tenant_name,t.unit_name].filter(Boolean).join(' · '),t.title,t.category_label,statusNames[t.status]||t.status,priorityNames[t.priority]||t.priority,slaLabels[t.response_sla]||'Sem meta',formatDate(t.response_due_at),slaLabels[t.resolution_sla]||'Sem meta',formatDate(t.resolution_due_at),formatDate(t.created_at)])];
   const csv='\uFEFF'+rows.map(row=>row.map(quote).join(';')).join('\r\n');
-  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
-  const link=document.createElement('a');link.href=url;link.download='anna-service-desk-relatorio.csv';link.click();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);
- });
+  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='anna-service-desk-relatorio.csv';link.hidden=true;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }
+ document.getElementById('report-export-page').addEventListener('click',()=>exportReport(institutionalTickets));
+ document.getElementById('institutional-report-export').addEventListener('click',async()=>{if(!lastReportQuery)return;const button=document.getElementById('institutional-report-export'),generation=reportGeneration;button.disabled=true;try{const p=new URLSearchParams(lastReportQuery);p.set('page','1');p.set('export','1');const data=await reportRequest(p);if(generation===reportGeneration)exportReport(data.tickets);}catch(e){if(generation===reportGeneration)reportStatus.textContent=e.message;}finally{if(generation===reportGeneration)button.disabled=false;}});
+ const alertForm=document.getElementById('sla-alert-form'),alertStatus=document.getElementById('sla-alert-status');
+ async function alertSettings(body){
+  const auth=session();if(!auth)return;
+  const r=await sdFetch(BASE+'sla-alerts',{method:body?'PUT':'GET',headers:{Authorization:'Bearer '+auth.token,'X-Portal-Authorization':'Bearer '+auth.portalToken,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store'});
+  if(!r.ok)throw Error('Não foi possível consultar ou salvar a configuração.');
+  return r.json();
+ }
+ async function loadAlertSettings(){alertForm.hidden=true;if(selectedScope==='all'||activeProfile==='requester')return;try{const d=await alertSettings();if(!d.can_manage)return;document.getElementById('sla-alert-enabled').checked=d.enabled;document.getElementById('sla-alert-minutes').value=d.warning_minutes;alertForm.hidden=false;alertStatus.textContent='Configuração da unidade selecionada.';}catch(_){alertForm.hidden=true;}}
+ document.querySelector('[data-view="relatorios-institucionais"]').addEventListener('click',loadAlertSettings);
+ alertForm.addEventListener('submit',async e=>{e.preventDefault();const button=alertForm.querySelector('button');button.disabled=true;try{await alertSettings({enabled:document.getElementById('sla-alert-enabled').checked,warning_minutes:Number(document.getElementById('sla-alert-minutes').value)});alertStatus.textContent='Configuração salva. Histórico preservado.';}catch(e){alertStatus.textContent=e.message;}finally{button.disabled=false;}});
  const status=document.getElementById('real-tickets-status');
  const tbody=document.getElementById('real-tickets-body');
  const detail=document.getElementById('real-ticket-detail');

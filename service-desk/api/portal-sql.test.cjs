@@ -288,5 +288,28 @@ test('Portal scope and legacy identity links in isolated PostgreSQL', {skip:!url
   await actor(localMaster);assert.equal((await coverage7('all',newWithCoverage.id)).coverage.provider_name,'Prestador fictício');await rule7(unitLink.unit_id,false,'OUTROS',false,null);assert.equal(await apply7(unitLink.unit_id,newWithCoverage.id,true,true,null,false,null),false);assert.equal((await coverage7(unitLink.unit_id,newWithCoverage.id)).coverage.state,'inactive');assert.equal((await coverage7(unitLink.unit_id,newWithCoverage.id)).history.length,2);await assert.rejects(q('SELECT * FROM anna_sd.ticket_coverage_v7'),{code:'42501'});
   await q('RESET ROLE');assert.equal((await q('SELECT count(*)::int n FROM anna_sd.coverage_rule_events_v7')).rows[0].n,2);assert.equal((await q('SELECT count(*)::int n FROM business.contracts')).rows[0].n,6);await q("UPDATE business.contracts SET status='suspended' WHERE id=$1",cBranch);await q('SET ROLE anna_sd_portal_reader');assert.equal((await centralCheck(master,inst,cBranch)).contract,null);await q('RESET ROLE');
 
+  // Stage 8: all records, Brazilian dates and scoped, idempotent SLA notices.
+  await db.query(fs.readFileSync(__dirname+'/reports-sla-v8.sql','utf8'));
+  const report8=async(scope,from=null,to=null,focus='all',status='all',priority='all',page=1,limit=50)=>(await q('SELECT anna_sd.scoped_report_v8($1,$2,$3,$4,$5,$6,$7,$8) data',scope,from,to,focus,status,priority,page,limit)).rows[0].data;
+  const alertSettings=async(scope)=>(await q('SELECT anna_sd.scoped_alert_settings_v8($1) data',scope)).rows[0].data;
+  const saveAlerts=(scope,admin,enabled,minutes)=>q('SELECT anna_sd.scoped_save_alert_settings_v8($1,$2,$3,$4)',scope,admin,enabled,minutes);
+  const generate=async(scope)=>(await q('SELECT anna_sd.scoped_generate_sla_alerts_v8($1) n',scope)).rows[0].n;
+  await q("INSERT INTO anna_sd.tickets(tenant_id,requester_id,unit_id,category_code,category_label,protocol_year,protocol_sequence,public_protocol,title,description,priority,status,created_at) SELECT $1,$2,$3,'SUPORTE','Suporte',2027,10000+i,'TEST-'||i,'Relatório sintético','fixture',CASE WHEN i%2=0 THEN 'high' ELSE 'normal' END,'open','2027-01-02 01:00:00+00'::timestamptz FROM generate_series(1,130) i",root.tenant_id,multi,unitLink.unit_id);
+  await q('SET ROLE anna_sd_api_runtime');await actor(multi);
+  const report=await report8(unitLink.unit_id,'2027-01-01','2027-01-01');assert.equal(report.total,130);assert.equal(report.status.open,130);assert.equal(report.priority.high,65);assert.equal(report.response_sla.not_configured,130);assert.equal(report.tickets.length,50);assert.equal(report.response_avg_minutes,null);
+  const p2=await report8(unitLink.unit_id,'2027-01-01','2027-01-01','all','all','all',2),p3=await report8(unitLink.unit_id,'2027-01-01','2027-01-01','all','all','all',3);assert.equal(new Set([...report.tickets,...p2.tickets,...p3.tickets].map(x=>x.id)).size,130);
+  assert.equal((await report8(unitLink.unit_id,'2027-01-01','2027-01-01','high')).total,65);assert.equal((await report8(unitLink.unit_id,'2027-01-02','2027-01-02')).total,0);assert.equal((await report8(root.unit_id,'2027-01-01','2027-01-01')).total,0);await assert.rejects(report8('all'),{code:'42501'});
+  assert.equal((await report8(unitLink.unit_id,'2027-01-01','2027-01-01','all','all','all',1,1000)).tickets.length,130);
+  await actor(tech2);assert.equal((await report8(unitLink.unit_id,'2027-01-01','2027-01-01')).total,0);
+  await actor(multi);assert.deepEqual(await alertSettings(unitLink.unit_id),{enabled:false,warning_minutes:30});assert.equal(await generate(unitLink.unit_id),0);await assert.rejects(saveAlerts(unitLink.unit_id,true,true,30),{code:'42501'});
+  await actor(localMaster);assert.equal(await generate('all'),0);assert.equal(await generate(unitLink.unit_id),0);await saveAlerts(unitLink.unit_id,false,true,30);await saveAlerts(unitLink.unit_id,false,true,30);await assert.rejects(saveAlerts(unitLink.unit_id,false,true,1441),{code:'22023'});
+  await q('RESET ROLE');
+  const synthetic=(await q("SELECT id FROM anna_sd.tickets WHERE public_protocol='TEST-1'")).rows[0].id;
+  await q("INSERT INTO anna_sd.ticket_sla_v4(ticket_id,unit_id,priority_at_open,response_minutes,resolution_minutes,response_due_at,resolution_due_at) VALUES($1,$2,'normal',30,60,now()-interval '1 minute',now()+interval '10 minutes')",synthetic,unitLink.unit_id);
+  await q("INSERT INTO anna_sd.ticket_assignments(ticket_id,tenant_id,technician_id) VALUES($1,$2,$3)",synthetic,root.tenant_id,tech3);
+  await q('SET ROLE anna_sd_api_runtime');await actor(tech3);assert.ok(await generate(unitLink.unit_id)>=2);assert.equal(await generate(unitLink.unit_id),0);const inbox8=(await notices(unitLink.unit_id)).items.filter(x=>x.ticket_id===synthetic);assert.deepEqual(inbox8.map(x=>x.kind).sort(),['sla_resolution_warning','sla_response_overdue']);await assert.rejects(generate(root.unit_id),{code:'42501'});
+  await actor(multi);assert.equal(await generate(unitLink.unit_id),0);await actor(localMaster);assert.ok(await generate(unitLink.unit_id)>=2);assert.equal(await generate(unitLink.unit_id),0);await saveAlerts(unitLink.unit_id,false,false,30);assert.equal(await generate(unitLink.unit_id),0);
+  await assert.rejects(q('SELECT * FROM anna_sd.sla_alert_dedupe_v8'),{code:'42501'});await q('RESET ROLE');assert.equal((await q('SELECT count(*)::int n FROM anna_sd.sla_alert_events_v8')).rows[0].n,2);
+
  }finally{await db.end();}
 });

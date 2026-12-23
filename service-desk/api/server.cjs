@@ -20,6 +20,7 @@ const {createIntegrationHandlers}=require('./integrations.cjs');
 const {createReportsHandler}=require('./reports.cjs');
 const {createCoverageHandler}=require('./coverage.cjs');
 const {createEvidenceHandler}=require('./evidence.cjs');
+const {createInventoryHistory}=require('./inventory-history.cjs');
 const {createRoutingHandler}=require('./routing.cjs');
 const {createCatalogHandler}=require('./catalog.cjs');
 const {createTechnicalHandler} = require('./technical.cjs');
@@ -78,6 +79,7 @@ const technical = createTechnicalHandler(getPool);
 const catalog=createCatalogHandler(getPool);
 const routing=createRoutingHandler(getPool);
 const evidence=createEvidenceHandler(getPool);
+const inventoryHistory=createInventoryHistory(getPool);
 const coverage=createCoverageHandler(getPool);
 const reports=createReportsHandler(getPool);
 const integrations=createIntegrationHandlers(getPool);
@@ -100,10 +102,10 @@ async function dispatch(req,res) {
     res.setHeader('Access-Control-Allow-Origin',origin);
     res.setHeader('Vary','Origin');
     res.setHeader('Access-Control-Allow-Methods','GET, POST, PUT, PATCH, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers','Content-Type, Authorization, X-Tenant-Id, X-Portal-Authorization, X-Unit-Id');
+    res.setHeader('Access-Control-Allow-Headers','Content-Type, Authorization, X-Tenant-Id, X-Portal-Authorization, X-Unit-Id, X-Institution-Id');
     res.setHeader('Access-Control-Max-Age','600');
   }
-  if(req.method==='OPTIONS' && (path==='/api/v1/auth/portal'||path==='/api/v1/auth/access'||path==='/api/v1/master/portal-organizations'||path==='/api/v1/auth/login'||path==='/api/v1/tickets'||path==='/api/v1/ticket-view'||path==='/api/v1/catalog'||path==='/api/v1/email/test'||path==='/api/v1/email/settings'||path==='/api/v1/email/retry'||/^\/api\/v1\/tickets\/[^/]+\/mode$/.test(path)||/^\/api\/v1\/tickets\/[^/]+\/lifecycle$/.test(path)||path==='/api/v1/connect/settings'||path==='/api/v1/reports'||path==='/api/v1/sla-alerts'||path==='/api/v1/routing'||path==='/api/v1/notifications'||path==='/api/v1/contracts'||/^\/api\/v1\/tickets\/[^/]+\/coverage$/.test(path)||path==='/api/v1/evidence/settings'||/^\/api\/v1\/tickets\/[^/]+\/(evidence|inventory)(?:\/|$)/.test(path)||path==='/api/v1/units'||path==='/api/v1/auth/profile'||path==='/api/v1/admin/branding'||path==='/api/v1/master/companies'||path==='/api/v1/master/invitations'||path==='/api/v1/auth/accept-invitation'||path.startsWith('/api/v1/branding-logo/')||path.startsWith('/api/v1/technical/'))){
+  if(req.method==='OPTIONS' && (path.startsWith('/v1/inventory/assets/')||path==='/api/v1/auth/portal'||path==='/api/v1/auth/access'||path==='/api/v1/master/portal-organizations'||path==='/api/v1/auth/login'||path==='/api/v1/tickets'||path==='/api/v1/ticket-view'||path==='/api/v1/catalog'||path==='/api/v1/email/test'||path==='/api/v1/email/settings'||path==='/api/v1/email/retry'||/^\/api\/v1\/tickets\/[^/]+\/mode$/.test(path)||/^\/api\/v1\/tickets\/[^/]+\/lifecycle$/.test(path)||path==='/api/v1/connect/settings'||path==='/api/v1/reports'||path==='/api/v1/sla-alerts'||path==='/api/v1/routing'||path==='/api/v1/notifications'||path==='/api/v1/contracts'||/^\/api\/v1\/tickets\/[^/]+\/coverage$/.test(path)||path==='/api/v1/evidence/settings'||/^\/api\/v1\/tickets\/[^/]+\/(evidence|inventory)(?:\/|$)/.test(path)||path==='/api/v1/units'||path==='/api/v1/auth/profile'||path==='/api/v1/admin/branding'||path==='/api/v1/master/companies'||path==='/api/v1/master/invitations'||path==='/api/v1/auth/accept-invitation'||path.startsWith('/api/v1/branding-logo/')||path.startsWith('/api/v1/technical/'))){
     if(!allowedOrigins.has(origin)){
       // Origin is a public website address, not a credential. Never log request bodies or headers.
       console.warn('[service-desk/cors] preflight rejected', {
@@ -121,8 +123,9 @@ async function dispatch(req,res) {
   if (req.method === 'GET' && path === '/health') {
     const db = await databaseStatus();
     let portal='not-configured';if(process.env.SD_PORTAL_DATABASE_URL){try{await centralContext('00000000-0000-4000-8000-000000000000',process.env);const jwks=await centralPublicKeys(process.env);if(!Array.isArray(jwks?.keys)||!jwks.keys.length)throw Error('public keys unavailable');portal='reachable';}catch(e){portal='unavailable';console.warn('[service-desk/context-health]',{code:e?.code||'internal',name:e?.name||'Error'});}}
-    res.writeHead((db === 'unavailable'||portal==='unavailable') ? 503 : 200, {'Content-Type':'application/json; charset=utf-8'});
-    res.end(JSON.stringify({service:'anna-service-desk-api',status:'ok',version:'0.25.0',email:emailConfigured()?'configured':'not-configured',email_webhook:process.env.SD_RESEND_WEBHOOK_SECRET?'configured':'not-configured',database:db,portal_context:portal,auth:authConfigured() && process.env.SD_PORTAL_DATABASE_URL ? 'portal-only' : 'not-configured'}));
+    let inventoryHistoryReady='not-configured';if(db==='reachable'){try{const r=await getPool().query("SELECT coalesce(has_function_privilege('anna_sd_api_runtime',to_regprocedure('anna_sd.inventory_history_v17(uuid,uuid,integer)'),'EXECUTE'),false) AS ok");inventoryHistoryReady=r.rows[0]?.ok===true?'reachable':'unavailable';}catch{inventoryHistoryReady='unavailable';}}
+    res.writeHead((db === 'unavailable'||portal==='unavailable'||inventoryHistoryReady==='unavailable') ? 503 : 200, {'Content-Type':'application/json; charset=utf-8'});
+    res.end(JSON.stringify({service:'anna-service-desk-api',status:'ok',version:'0.26.0',email:emailConfigured()?'configured':'not-configured',email_webhook:process.env.SD_RESEND_WEBHOOK_SECRET?'configured':'not-configured',database:db,portal_context:portal,inventory_history:inventoryHistoryReady,auth:authConfigured() && process.env.SD_PORTAL_DATABASE_URL ? 'portal-only' : 'not-configured'}));
     return;
   }
   // Account creation and authentication belong to the central Portal. Keep
@@ -140,6 +143,7 @@ async function dispatch(req,res) {
   if(path==='/webhooks/resend')return resendWebhook(req,res);
   if(req.method==='GET'&&/^\/api\/v1\/branding-logo\/[0-9a-f-]{36}$/i.test(path))return brandingLogo(req,res,path.slice('/api/v1/branding-logo/'.length));
   if(path==='/api/v1/connect/incidents')return integrations.incidents(req,res);
+  if(/^\/v1\/inventory\/assets\/[^/]+\/history$/.test(path))return inventoryHistory(req,res,path);
   if(path==='/v1/session'||path==='/v1/tickets'||path.startsWith('/v1/tickets/'))return integrations.business(req,res,path);
   const publicRoute=req.method==='POST'&&path==='/api/v1/auth/portal';
   let principal;
@@ -192,3 +196,4 @@ const server=http.createServer((req,res)=>{
 });
 if (require.main === module) server.listen(port,host,()=>console.log('AnnA Service Desk API foundation listening'));
 module.exports = {server,databaseStatus};
+

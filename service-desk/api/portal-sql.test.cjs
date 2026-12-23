@@ -495,5 +495,30 @@ test('Portal scope and legacy identity links in isolated PostgreSQL', {skip:!url
   assert.equal(await prepare16(unitLink.unit_id,realEvent,2),true);await finish16(unitLink.unit_id,realEvent,2,'sent',randomUUID());assert.equal(await retry16(unitLink.unit_id,realEvent),null);
   await assert.rejects(q('SELECT * FROM anna_sd.ticket_modes_v15'),{code:'42501'});await assert.rejects(q('SELECT * FROM anna_sd.email_attempts_v16'),{code:'42501'});await q('RESET ROLE');
   assert.equal((await q("SELECT count(*)::int n FROM anna_sd.email_webhook_events_v16 WHERE webhook_id='hook-delivered'")).rows[0].n,1);
+
+  // Stage 17: reverse asset history, only exact user/org, verified links and opt-in.
+  await db.query(fs.readFileSync(__dirname+'/inventory-history-v17.sql','utf8'));
+  const lookup17=async(org,asset,offset=0)=>(await q('SELECT anna_sd.inventory_history_v17($1,$2,$3) data',org,asset,offset)).rows[0].data;
+  await q('SET ROLE anna_sd_api_runtime');await actor(localMaster);
+  assert.deepEqual(await lookup17(inst,assetId),{enabled:false,items:[],has_more:false});
+  await save6(unitLink.unit_id,false,false,true);
+  assert.equal((await lookup17(inst,assetId)).items.length,0,'unlinked reference does not appear');
+  await ref6(unitLink.unit_id,manual.id,'verified','INV-1234-5678-90AB',assetId,'Computador fictício','TI');
+  const history17=await lookup17(inst,assetId);assert.equal(history17.items.length,1);
+  assert.match(history17.items[0].protocol,/^[A-Z][A-Z0-9]+-[0-9]{2}-[0-9]{6}$/);
+  assert.deepEqual(Object.keys(history17.items[0]).sort(),['category','created_at','linked_at','protocol','status']);
+  assert.equal((await lookup17(inst,assetId,20)).items.length,0);
+  await save6(root.unit_id,false,false,true);assert.equal((await lookup17(parent,assetId)).items.length,0,'same asset UUID cannot read other institution reference');await save6(root.unit_id,false,false,false);
+  await actor(tech3);assert.equal((await lookup17(inst,assetId)).items.length,0,'non-assigned technician cannot see it');
+  await actor(multi);assert.equal((await lookup17(inst,assetId)).items.length,1,'requester sees own ticket');
+  await assert.rejects(lookup17(randomUUID(),assetId),{code:'42501'});
+  await q('RESET ROLE');await q("UPDATE anna_sd.tickets SET status='closed' WHERE id=$1",manual.id);await q('SET ROLE anna_sd_api_runtime');await actor(localMaster);assert.equal((await lookup17(inst,assetId)).items[0].status,'closed');
+  await q('RESET ROLE');await q("UPDATE anna_sd.tickets SET status='open' WHERE id=$1",manual.id);await q('SET ROLE anna_sd_api_runtime');await actor(localMaster);await ref6(unitLink.unit_id,manual.id,'unlinked','Vínculo removido');
+  assert.equal((await lookup17(inst,assetId)).items.length,0);
+  assert.equal((await evidence6(unitLink.unit_id,manual.id)).asset_history.length,5);
+  await save6(unitLink.unit_id,false,false,false);assert.equal((await lookup17(inst,assetId)).enabled,false);
+  await assert.rejects(q('SELECT * FROM anna_sd.ticket_asset_ref_v6'),{code:'42501'});
+  await q('RESET ROLE');await q('SET ROLE anna_sd_identity_runtime');await assert.rejects(lookup17(inst,assetId),{code:'42501'});await q('RESET ROLE');
  }finally{await db.end();}
 });
+

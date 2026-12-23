@@ -12,7 +12,7 @@ test('health endpoint exposes no real-service claim', async () => {
   const data=await res.json();
   assert.equal(data.database,'not-configured');
   assert.equal(data.auth,'not-configured');
-  assert.equal(data.version,'0.26.0');assert.equal(data.inventory_history,'not-configured');
+  assert.equal(data.version,'0.26.1');assert.equal(data.inventory_history,'not-configured');
   const history='/v1/inventory/assets/22222222-2222-4222-8222-222222222222/history';const oh={'X-Institution-Id':'11111111-1111-4111-8111-111111111111'};assert.equal((await fetch('http://127.0.0.1:'+port+history,{headers:oh})).status,401);
   const preflight=await fetch('http://127.0.0.1:'+port+history,{method:'OPTIONS',headers:{Origin:'https://annaone.com.br','Access-Control-Request-Headers':'authorization,x-institution-id'}});assert.equal(preflight.status,204);assert.match(preflight.headers.get('access-control-allow-headers'),/X-Institution-Id/);
   for(const path of ['/api/v1/auth/login','/api/v1/auth/accept-invitation','/api/v1/master/invitations']) {

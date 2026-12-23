@@ -498,6 +498,9 @@ test('Portal scope and legacy identity links in isolated PostgreSQL', {skip:!url
 
   // Stage 17: reverse asset history, only exact user/org, verified links and opt-in.
   await db.query(fs.readFileSync(__dirname+'/inventory-history-v17.sql','utf8'));
+  await q('CREATE ROLE sd_health_probe NOLOGIN');await q('SET ROLE sd_health_probe');
+  assert.equal((await q("SELECT has_schema_privilege(current_user,'anna_sd','USAGE') AS v")).rows[0].v,false);
+  assert.equal((await q("SELECT 1 AS ok, EXISTS(SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='anna_sd' AND p.proname='inventory_history_v17' AND p.proargtypes='2950 2950 23'::oidvector AND has_function_privilege('anna_sd_api_runtime',p.oid,'EXECUTE')) AS inventory_ok")).rows[0].inventory_ok,true);await q('RESET ROLE');
   const lookup17=async(org,asset,offset=0)=>(await q('SELECT anna_sd.inventory_history_v17($1,$2,$3) data',org,asset,offset)).rows[0].data;
   await q('SET ROLE anna_sd_api_runtime');await actor(localMaster);
   assert.deepEqual(await lookup17(inst,assetId),{enabled:false,items:[],has_more:false});

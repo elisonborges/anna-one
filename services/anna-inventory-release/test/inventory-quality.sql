@@ -22,6 +22,8 @@ BEGIN
  SELECT l.code INTO code FROM inventory.asset_labels l WHERE asset_id=a;
  PERFORM inventory.record_physical_observation_v1(org,checkid,code,room,'damaged','Fixture',NULL,NULL);
  PERFORM inventory.close_physical_check_v1(org,checkid,'Encerramento teste');
+ -- Fixture simulates successive API calls, which have separate transaction timestamps.
+ RESET ROLE; UPDATE inventory.physical_checks SET closed_at=closed_at-interval '1 second' WHERE organization_id=org AND id=checkid; SET LOCAL ROLE inventory_app;
  PERFORM inventory.save_technical_settings_v1(org,false,true,true);PERFORM inventory.device_sync_config_v1(org,true);
  PERFORM inventory.record_technical_report_v1(org,a,'portable-windows',t,'{"serial":"SER-A","ramGiB":4}');
  PERFORM inventory.record_technical_report_v1(org,a,'infra-rc8',t,'{"freeDiskGiB":10,"programCount":20}');

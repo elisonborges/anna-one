@@ -261,3 +261,8 @@ O número que o solicitante informa ou anota é o **protocolo do cliente**, como
 
 ## 19. Complemento v0.24.0 — abrir atualização diretamente pelo e-mail
 Clique em **Ver atualização do chamado** no e-mail. Com sessão vigente, a página abre situação, descrição e histórico público imediatamente; caso seja necessário entrar, o Portal AnnA One retorna ao mesmo chamado depois da autenticação. O protocolo não é uma credencial: o sistema continua verificando as permissões atuais e não revela chamados de terceiros. Para acrescentar informação ou avaliar, use **Abrir chamado no Service Desk**, que localiza o mesmo protocolo. As mensagens enviadas anteriormente mantêm seus links originais.
+
+## 20. Complemento v0.25.0 — homologação e comunicação institucional
+Na abertura, o Master ou administrador institucional autorizado pode marcar **Homologação**; a equipe não perde o histórico, mas os registros ficam fora dos indicadores reais. Os relatórios e o Painel Técnico incluem filtro de tipo. O envio opcional de teste destina-se somente ao próprio solicitante; não atribui técnicos ou cobertura comercial automaticamente. Para corrigir classificação, use o Painel Técnico, indique o motivo; o histórico é auditado.
+
+Em Identidade e Comunicação, configure nome, logotipo, assinatura e contatos da organização. Novos e-mails usam esses campos e preservam o remetente oficial. Em Relatórios, Últimas comunicações diferencia aceite e confirmação efetiva de entrega. Reenvio manual somente quando elegível; atraso ou entrega confirmada não permitem repetir. Rejeição/supressão exige correção e verificação de um endereço diferente no Portal; reclamação não permite reenvio. O sistema não contorna bloqueios do provedor.

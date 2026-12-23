@@ -26,7 +26,7 @@
    const d=await response.json();if(!d||typeof d.protocol!=='string')throw Error('invalid');
    sessionStorage.removeItem(retryKey);
    $('heading').textContent='Chamado '+d.protocol;
-   $('ticket-status').textContent=labels[d.status]||'Situação indisponível';$('ticket-status').dataset.current=d.status;
+   $('ticket-status').textContent=(labels[d.status]||'Situação indisponível')+(d.is_test?' · HOMOLOGAÇÃO':'');$('ticket-status').dataset.current=d.status;
    const fields=[['Assunto',d.title],['Organização / unidade',[d.tenant_name,d.unit_name].filter(Boolean).join(' · ')],['Categoria',d.category],['Abertura',fmt(d.created_at)]];
    for(const [label,value] of fields){const box=node('div','');box.append(node('dt',label),node('dd',value||'—'));$('ticket-meta').append(box);}
    $('ticket-description').textContent=d.description||'—';

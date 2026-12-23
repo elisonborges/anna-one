@@ -55,7 +55,7 @@ function createIntegrationHandlers(poolFactory,config=process.env,deps={}){
    if(!p.master&&!p.scopes?.some(s=>s.id===org&&s.role==='institution_admin'))return send(res,403,{error:'forbidden'});
    const id=path==='/v1/session'||path==='/v1/tickets'?null:path.slice('/v1/tickets/'.length);if(id!==null&&!isUUID(id))return send(res,400,{error:'invalid_ticket'});
    try{
-    const data=await tx(poolFactory,'api',false,async c=>{await c.query("SELECT set_config('anna_sd.actor_id',$1,true)",[p.localId]);return (await c.query('SELECT anna_sd.business_tickets_v10($1,$2) data',[org,id])).rows[0].data;});
+    const data=await tx(poolFactory,'api',false,async c=>{await c.query("SELECT set_config('anna_sd.actor_id',$1,true)",[p.localId]);return (await c.query('SELECT anna_sd.business_tickets_v15($1,$2) data',[org,id])).rows[0].data;});
     const slim=t=>({id:t.id,ticket_number:t.ticket_number,status:t.status,priority:t.priority});
     if(path==='/v1/session')return send(res,200,{membership:data.membership});if(id!==null)return data.tickets.length?send(res,200,{ticket:slim(data.tickets[0])}):send(res,404,{error:'not_found'});return send(res,200,{tickets:data.tickets.map(slim)});
    }catch(e){return fail(res,e);}

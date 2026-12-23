@@ -1,0 +1,327 @@
+import postgres from "npm:postgres@3.4.7";
+const ORIGINS=new Set(["https://annaone.com.br","https://elisonborges.github.io"]);
+const WORKER="https://anna-one-auditoria.elisonborg.workers.dev";
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function headers(origin:string|null){const h:Record<string,string>={"content-type":"application/json; charset=utf-8","cache-control":"no-store","vary":"Origin","x-content-type-options":"nosniff"};if(origin!==null&&ORIGINS.has(origin)){h["access-control-allow-origin"]=origin;h["access-control-allow-methods"]="GET,POST,OPTIONS";h["access-control-allow-headers"]="Authorization,Content-Type"}return h}
+Deno.serve(async(req:Request)=>{
+ const origin=req.headers.get("origin"),head=headers(origin);
+ const reply=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:head});
+ if(origin===null||!ORIGINS.has(origin))return reply({error:"origin_denied"},403);
+ if(req.method==="OPTIONS")return new Response(null,{status:204,headers:head});
+ if(!["GET","POST"].includes(req.method))return reply({error:"method_denied"},405);
+ const auth=req.headers.get("authorization")||"";
+ if(!/^Bearer [A-Za-z0-9._~-]+$/.test(auth)||auth.length>8192)return reply({error:"unauthorized"},401);
+ try{
+  const check=await fetch(WORKER+"/v1/admin/authorize",{headers:{Authorization:auth,Origin:origin},signal:AbortSignal.timeout(9000),cache:"no-store"});
+  if(!check.ok)return reply({error:"authorization_unavailable_or_denied"},check.status===401||check.status===403?403:503);
+  if((await check.json())?.admin_authorized!==true)return reply({error:"forbidden"},403);
+ }catch{return reply({error:"authorization_unavailable"},503)}
+ const connection=Deno.env.get("AGENDA_NEON_DATABASE_URL");
+ const sb=Deno.env.get("SUPABASE_URL"),serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+ const api=(table:string)=>sb+"/rest/v1/"+table;
+ const svcHeaders={apikey:serviceKey,Authorization:"Bearer "+serviceKey,"content-type":"application/json"};
+
+ const appendEvent=async(event_type:"diagnostic_completed"|"diagnostic_degraded"|"mapping_created"|"integration_error",severity:"info"|"warning"|"error",summary:string,context:Record<string,number|string|boolean>={})=>{
+  if(!sb||!serviceKey)return false;
+  try{
+   const resp=await fetch(api("connect_events"),{method:"POST",headers:{...svcHeaders,Prefer:"return=minimal"},body:JSON.stringify({source:"connect",event_type,severity,summary,context}),signal:AbortSignal.timeout(5000)});
+   return resp.ok;
+  }catch{return false}
+ };
+ const mode=new URL(req.url).searchParams.get("mode");
+ if(mode==="occurrence_summary"){
+  if(req.method!=="GET")return reply({error:"method_denied"},405);
+  if(!sb||!serviceKey)return reply({error:"occurrences_source_not_configured"},503);
+  const statuses=["open","in_progress","resolved","reopened"] as const;
+  try{
+   const totals=await Promise.all(statuses.map(async status=>{
+    const url=new URL(api("connect_occurrences"));
+    url.searchParams.set("select","id");
+    url.searchParams.set("status","eq."+status);
+    url.searchParams.set("limit","0");
+    const response=await fetch(url,{headers:{...svcHeaders,Prefer:"count=exact"},cache:"no-store",signal:AbortSignal.timeout(8500)});
+    if(!response.ok)throw Error("count_unavailable");
+    const range=response.headers.get("content-range")||"";
+    const totalText=range.split("/").pop()||"";
+    const count=Number(totalText);
+    if(!totalText||totalText==="*"||!Number.isSafeInteger(count)||count<0)throw Error("count_invalid");
+    return [status,count] as const;
+   }));
+   const url=new URL(api("connect_occurrences"));
+   url.searchParams.set("select","id,event_id,status,updated_at,connect_events(occurred_at,severity,summary)");
+   url.searchParams.set("order","updated_at.desc");
+   url.searchParams.set("limit","5");
+   const latestResponse=await fetch(url,{headers:svcHeaders,cache:"no-store",signal:AbortSignal.timeout(8500)});
+   if(!latestResponse.ok)throw Error("latest_unavailable");
+   const latest=await latestResponse.json();
+   if(!Array.isArray(latest))throw Error("latest_invalid");
+   const counts=Object.fromEntries(totals);
+   return reply({schema_version:"1.0",source:"connect_occurrences",generated_at:new Date().toISOString(),counts,total:statuses.reduce((sum,key)=>sum+counts[key],0),latest:latest.map((e:any)=>({id:e.id,status:e.status,updated_at:e.updated_at,summary:String(e.connect_events?.summary||"Evento do Connect").slice(0,240),severity:e.connect_events?.severity||"info"})),note:"Contagens exatas, separadas do histórico técnico do Health Monitor. Ocorrências não são abertas automaticamente."});
+  }catch{return reply({error:"occurrence_summary_unavailable"},503)}
+ }
+ if(mode==="occurrences"){
+  if(!sb||!serviceKey)return reply({error:"occurrences_source_not_configured"},503);
+  const read=async(table:string,query:string)=>{
+    const resp=await fetch(api(table)+query,{headers:svcHeaders,cache:"no-store",signal:AbortSignal.timeout(8000)});
+    if(!resp.ok)throw Error("source_unavailable");
+    const data=await resp.json();
+    if(!Array.isArray(data))throw Error("source_invalid");
+    return data;
+  };
+  if(req.method==="GET"){
+   const status=new URL(req.url).searchParams.get("status")||"";
+   if(status&&!["open","in_progress","resolved","reopened"].includes(status))return reply({error:"invalid_status"},400);
+   try{
+    const query="?select=id,event_id,status,created_at,updated_at,connect_events(id,occurred_at,event_type,severity,summary)&order=updated_at.desc&limit=100"+(status?"&status=eq."+status:"");
+    const items=await read("connect_occurrences",query);
+    const ids=items.map((x:any)=>x.id).filter((x:any)=>Number.isInteger(x)&&x>0);
+    let actions:any[]=[];
+    if(ids.length)actions=await read("connect_occurrence_actions","?select=occurrence_id,old_status,new_status,acted_at,note&occurrence_id=in.("+ids.join(",")+")&order=acted_at.desc&limit=500");
+    const byId=new Map<number,any[]>();
+    for(const a of actions){if(!byId.has(a.occurrence_id))byId.set(a.occurrence_id,[]);byId.get(a.occurrence_id)!.push(a)}
+    return reply({schema_version:"1.0",generated_at:new Date().toISOString(),items:items.map((x:any)=>({...x,actions:byId.get(x.id)||[]})),limit:100,events_scope:"connect_only",history_limited:actions.length===500});
+   }catch{return reply({error:"occurrences_source_unavailable"},503)}
+  }
+  if(req.method!=="POST")return reply({error:"method_denied"},405);
+  if(Number(req.headers.get("content-length")||0)>1024)return reply({error:"request_too_large"},413);
+  let data:any;
+  try{const raw=await req.text();if(raw.length>1024)return reply({error:"request_too_large"},413);data=JSON.parse(raw)}catch{return reply({error:"invalid_json"},400)}
+  const positive=(x:unknown)=>Number.isSafeInteger(x)&&Number(x)>0;
+  let rpc="",payload:Record<string,unknown>={};
+  if(data?.action==="open"&&positive(data.event_id)){
+   rpc="connect_start_occurrence";payload={p_event_id:data.event_id};
+  }else if(data?.action==="transition"&&positive(data.occurrence_id)&&["open","in_progress","resolved","reopened"].includes(data.expected_status)&&["in_progress","resolved","reopened"].includes(data.next_status)&&typeof data.note==="string"&&data.note.length<=240){
+   rpc="connect_change_occurrence";payload={p_id:data.occurrence_id,p_expected:data.expected_status,p_status:data.next_status,p_note:data.note};
+  }else return reply({error:"invalid_action"},400);
+  try{
+   const result=await fetch(sb+"/rest/v1/rpc/"+rpc,{method:"POST",headers:svcHeaders,body:JSON.stringify(payload),signal:AbortSignal.timeout(8500)});
+   const body=await result.json().catch(()=>null);
+   if(!result.ok){
+    const message=typeof body?.message==="string"?body.message:"";
+    if(["event_not_eligible","occurrence_not_found"].includes(message))return reply({error:message},404);
+    if(["invalid_transition","status_conflict"].includes(message))return reply({error:message},409);
+    return reply({error:"occurrence_write_unavailable"},503);
+   }
+   return reply({ok:true,result:body},rpc==="connect_start_occurrence"?201:200);
+  }catch{return reply({error:"occurrence_write_unavailable"},503)}
+ }
+ if(mode==="operations"){
+  if(req.method!=="GET")return reply({error:"method_denied"},405);
+  if(!sb||!serviceKey)return reply({error:"events_source_not_configured"},503);
+  const period=new URL(req.url).searchParams.get("period")||"7d";
+  if(!["24h","7d"].includes(period))return reply({error:"invalid_period"},400);
+  const start=new Date(Date.now()-(period==="24h"?24:168)*3600000).toISOString();
+  try{
+   const url=new URL(api("connect_events"));
+   url.searchParams.set("select","occurred_at,event_type,severity,summary,context");
+   url.searchParams.set("occurred_at","gte."+start);
+   url.searchParams.set("order","occurred_at.desc");
+   url.searchParams.set("limit","1000");
+   const r=await fetch(url,{headers:svcHeaders,cache:"no-store",signal:AbortSignal.timeout(9000)});
+   if(!r.ok)return reply({error:"operations_source_unavailable"},503);
+   const items=await r.json();
+   if(!Array.isArray(items))return reply({error:"operations_response_invalid"},503);
+   const important=items.filter((e:any)=>e.severity==="warning"||e.severity==="error");
+   const repeated=new Map<string,{source:string;count:number;latest:string}>();
+   for(const event of important){
+    const raw=event?.context?.unavailable_sources;
+    const sources=typeof raw==="string"?raw.split(",").filter((s:string)=>/^[a-z_]{2,40}$/.test(s)).slice(0,8):[];
+    const labels=sources.length?sources:["not_specified"];
+    for(const source of new Set(labels)){
+     const old=repeated.get(source);
+     if(old)old.count++;
+     else repeated.set(source,{source,count:1,latest:event.occurred_at});
+    }
+   }
+   const recurring=[...repeated.values()].filter(x=>x.count>=3).sort((a,b)=>b.count-a.count).slice(0,12);
+   const byType:Record<string,number>={};
+   for(const e of items){if(typeof e.event_type==="string"&&/^[a-z_]{3,40}$/.test(e.event_type))byType[e.event_type]=(byType[e.event_type]||0)+1}
+   return reply({schema_version:"1.0",period,generated_at:new Date().toISOString(),source:"connect_events",total_events:items.length,important_events:important.length,warnings:items.filter((e:any)=>e.severity==="warning").length,errors:items.filter((e:any)=>e.severity==="error").length,by_type:byType,recurring_sources:recurring,latest_important:important.slice(0,10).map((e:any)=>({occurred_at:e.occurred_at,event_type:e.event_type,severity:e.severity,summary:String(e.summary||"").slice(0,240)})),truncated:items.length===1000,recurrence_rule:"3 ou mais eventos de alerta/erro por fonte no período. Fonte não especificada agrupa ocorrências sem identificação e não implica causa comum.",note:"Somente eventos do Connect; não inclui medições do Health Monitor."});
+  }catch{return reply({error:"operations_source_unavailable"},503)}
+ }
+ if(mode==="record_detail"){
+  if(req.method!=="GET")return reply({error:"method_denied"},405);
+  if(!sb||!serviceKey)return reply({error:"detail_source_not_configured"},503);
+  const params=new URL(req.url).searchParams,kind=params.get("kind"),idText=params.get("id")||"";
+  const id=Number(idText);
+  if(!["event","occurrence"].includes(kind||"")||!/^[1-9][0-9]{0,14}$/.test(idText)||!Number.isSafeInteger(id))return reply({error:"invalid_detail_request"},400);
+  const getOne=async(table:string,filters:Record<string,string>,fields:string)=>{
+   const url=new URL(api(table));
+   url.searchParams.set("select",fields);
+   url.searchParams.set("limit","1");
+   for(const [k,v] of Object.entries(filters))url.searchParams.set(k,"eq."+v);
+   const response=await fetch(url,{headers:svcHeaders,cache:"no-store",signal:AbortSignal.timeout(8500)});
+   if(!response.ok)throw Error("detail_unavailable");
+   const rows=await response.json();
+   if(!Array.isArray(rows))throw Error("detail_invalid");
+   return rows[0]||null;
+  };
+  try{
+   let event:any=null,occurrence:any=null,actions:any[]=[];
+   if(kind==="event"){
+    event=await getOne("connect_events",{id:idText},"id,occurred_at,source,event_type,severity,summary,context");
+    if(!event)return reply({error:"event_not_found"},404);
+    occurrence=await getOne("connect_occurrences",{event_id:idText},"id,event_id,status,created_at,updated_at");
+   }else{
+    occurrence=await getOne("connect_occurrences",{id:idText},"id,event_id,status,created_at,updated_at");
+    if(!occurrence)return reply({error:"occurrence_not_found"},404);
+    event=await getOne("connect_events",{id:String(occurrence.event_id)},"id,occurred_at,source,event_type,severity,summary,context");
+   }
+   if(occurrence){
+    const url=new URL(api("connect_occurrence_actions"));
+    url.searchParams.set("select","old_status,new_status,acted_at,note");
+    url.searchParams.set("occurrence_id","eq."+occurrence.id);
+    url.searchParams.set("order","acted_at.desc");
+    url.searchParams.set("limit","100");
+    const response=await fetch(url,{headers:svcHeaders,cache:"no-store",signal:AbortSignal.timeout(8500)});
+    if(!response.ok)throw Error("history_unavailable");
+    actions=await response.json();
+    if(!Array.isArray(actions))throw Error("history_invalid");
+   }
+   return reply({schema_version:"1.0",kind,generated_at:new Date().toISOString(),event,occurrence,actions,history_limit:100,read_only:true});
+  }catch{return reply({error:"detail_source_unavailable"},503)}
+ }
+ if(mode==="events"){
+  if(req.method!=="GET")return reply({error:"method_denied"},405);
+  if(!sb||!serviceKey)return reply({error:"events_source_not_configured"},503);
+  const params=new URL(req.url).searchParams;
+  const severity=params.get("severity")||"",type=params.get("type")||"";
+  const offsetRaw=params.get("offset")||"0",offset=Number(offsetRaw);
+  if(severity&&!["info","warning","error"].includes(severity))return reply({error:"invalid_severity"},400);
+  if(type&&!["diagnostic_completed","diagnostic_degraded","mapping_created","integration_error"].includes(type))return reply({error:"invalid_event_type"},400);
+  if(!/^\d{1,3}$/.test(offsetRaw)||!Number.isInteger(offset)||offset>500)return reply({error:"invalid_offset"},400);
+  try{
+   const url=new URL(api("connect_events"));
+   url.searchParams.set("select","id,occurred_at,source,event_type,severity,summary,context");
+   url.searchParams.set("order","occurred_at.desc,id.desc");
+   url.searchParams.set("limit","51");
+   url.searchParams.set("offset",String(offset));
+   if(severity)url.searchParams.set("severity","eq."+severity);
+   if(type)url.searchParams.set("event_type","eq."+type);
+   const response=await fetch(url,{headers:svcHeaders,signal:AbortSignal.timeout(8500),cache:"no-store"});
+   if(!response.ok)return reply({error:"events_source_unavailable"},503);
+   const items=await response.json();
+   if(!Array.isArray(items))return reply({error:"events_response_invalid"},503);
+   return reply({schema_version:"1.0",source:"connect_events",generated_at:new Date().toISOString(),events:items.slice(0,50),has_more:items.length>50,offset,limit:50,scope:"connect_only",note:"Eventos do Connect; as medições do Health Monitor permanecem em sua própria fonte."});
+  }catch{return reply({error:"events_source_unavailable"},503)}
+ }
+ if(mode==="health_history"){
+  if(req.method!=="GET")return reply({error:"method_denied"},405);
+  if(!sb||!serviceKey)return reply({error:"health_source_not_configured"},503);
+  const params=new URL(req.url).searchParams;
+  const service=params.get("service")||"";
+  const period=params.get("period")||"24h";
+  if(!/^[a-zA-Z0-9_-]{1,64}$/.test(service)||!["24h","7d"].includes(period))return reply({error:"invalid_history_filter"},400);
+  const now=Date.now(),hours=period==="7d"?168:24,from=new Date(now-hours*3600000),stepMs=(period==="7d"?6:1)*3600000;
+  try{
+   const samples:Array<{checked_at:string;healthy:boolean;latency_ms:number|null}>=[];
+   const maxPages=4,pageSize=1000;let truncated=false;
+   for(let page=0;page<maxPages;page++){
+    const url=new URL(api("health_monitor_checks"));
+    url.searchParams.set("select","checked_at,healthy,latency_ms");
+    url.searchParams.set("service_code","eq."+service);
+    url.searchParams.set("checked_at","gte."+from.toISOString());
+    url.searchParams.set("order","checked_at.desc");
+    url.searchParams.set("limit",String(pageSize));
+    url.searchParams.set("offset",String(page*pageSize));
+    const response=await fetch(url,{headers:svcHeaders,cache:"no-store",signal:AbortSignal.timeout(9000)});
+    if(!response.ok)return reply({error:"health_history_unavailable"},503);
+    const rows=await response.json();
+    if(!Array.isArray(rows))return reply({error:"health_history_invalid"},503);
+    for(const row of rows){
+     const t=Date.parse(row?.checked_at),healthy=row?.healthy;
+     if(!Number.isFinite(t)||t>now||t<from.getTime()||typeof healthy!=="boolean")continue;
+     samples.push({checked_at:new Date(t).toISOString(),healthy,latency_ms:Number.isInteger(row.latency_ms)&&row.latency_ms>=0?row.latency_ms:null});
+    }
+    if(rows.length<pageSize)break;
+    if(page===maxPages-1)truncated=true;
+   }
+   const buckets=new Map<number,{start:string;total:number;healthy:number;failures:number;latency_sum:number;latency_count:number}>();
+   for(const sample of samples){
+    const time=Date.parse(sample.checked_at),key=Math.floor(time/stepMs)*stepMs;
+    let b=buckets.get(key);
+    if(!b){b={start:new Date(key).toISOString(),total:0,healthy:0,failures:0,latency_sum:0,latency_count:0};buckets.set(key,b)}
+    b.total++;if(sample.healthy)b.healthy++;else b.failures++;
+    if(sample.latency_ms!==null){b.latency_sum+=sample.latency_ms;b.latency_count++}
+   }
+   const timeline=Array.from(buckets.values()).sort((a,b)=>a.start.localeCompare(b.start)).map(b=>({start:b.start,total:b.total,healthy:b.healthy,failures:b.failures,success_rate_pct:Math.round(1000*b.healthy/b.total)/10,avg_latency_ms:b.latency_count?Math.round(b.latency_sum/b.latency_count):null}));
+   const failures=samples.filter(s=>!s.healthy).slice(0,20).map(s=>({checked_at:s.checked_at,latency_ms:s.latency_ms}));
+   return reply({schema_version:"1.0",source:"supabase.health_monitor_checks",service,period,from:from.toISOString(),to:new Date(now).toISOString(),generated_at:new Date().toISOString(),sample_count:samples.length,truncated,timeline,failures,warning:"Historico de amostras, nao uptime continuo. Intervalos sem registros nao sao assumidos como saudaveis."});
+  }catch{return reply({error:"health_history_unavailable"},503)}
+ }
+ if(mode==="health"){
+  if(req.method!=="GET")return reply({error:"method_denied"},405);
+  if(!sb||!serviceKey)return reply({error:"health_source_not_configured"},503);
+  try{
+   const url=new URL(api("health_monitor_checks"));
+   url.searchParams.set("select","service_code,checked_at,healthy,latency_ms");
+   url.searchParams.set("order","checked_at.desc");
+   url.searchParams.set("limit","1000");
+   const response=await fetch(url,{headers:svcHeaders,cache:"no-store",signal:AbortSignal.timeout(9000)});
+   if(!response.ok)return reply({error:"health_source_unavailable"},503);
+   const raw=await response.json();
+   if(!Array.isArray(raw))return reply({error:"health_source_invalid"},503);
+   const seen=new Set<string>(),services:Array<{code:string;checked_at:string;healthy:boolean;latency_ms:number|null;freshness:string}>=[];
+   for(const sample of raw){
+    const code=sample?.service_code;
+    if(typeof code!=="string"||!/^[a-zA-Z0-9_-]{1,64}$/.test(code)||seen.has(code))continue;
+    if(typeof sample.checked_at!=="string"||!Number.isFinite(Date.parse(sample.checked_at))||typeof sample.healthy!=="boolean")continue;
+    seen.add(code);
+    const age=Date.now()-Date.parse(sample.checked_at);
+    services.push({code,checked_at:sample.checked_at,healthy:sample.healthy,latency_ms:Number.isInteger(sample.latency_ms)&&sample.latency_ms>=0?sample.latency_ms:null,freshness:age>=0&&age<=60*60*1000?"recent":"stale"});
+   }
+   return reply({schema_version:"1.0",source:"supabase.health_monitor_checks",generated_at:new Date().toISOString(),services,latest_samples_only:true,sample_limit:1000,truncated:raw.length===1000,disclaimer:"Ultima medicao registrada; nao representa status continuo ou em tempo real."});
+  }catch{return reply({error:"health_source_unavailable"},503)}
+ }
+ if(mode==="diagnostic"){
+  if(req.method!=="GET")return reply({error:"method_denied"},405);
+  const checks:Record<string,{status:string,detail:string}>={authorization:{status:"ok",detail:"Master confirmado pelo Worker"},agenda_neon:{status:"pending",detail:"Nao verificado"},connect_storage:{status:"pending",detail:"Nao verificado"},core_institutions:{status:"pending",detail:"Nao verificado"}};
+  const probes=await Promise.allSettled([
+   (async()=>{if(!connection)return false;const sqlProbe=postgres(connection,{max:1,connect_timeout:5,idle_timeout:2,ssl:"require"});try{await sqlProbe`select 1 as ok`;return true}finally{await sqlProbe.end({timeout:2}).catch(()=>{})}})(),
+   (async()=>{if(!sb||!serviceKey)return false;const r=await fetch(api("connect_institution_links")+"?select=id&limit=1",{headers:svcHeaders,signal:AbortSignal.timeout(9000),cache:"no-store"});return r.ok})(),
+   (async()=>{const r=await fetch(WORKER+"/v1/admin/institutions",{headers:{Authorization:auth,Origin:origin},signal:AbortSignal.timeout(9000),cache:"no-store"});if(!r.ok)return false;const j=await r.json();return Array.isArray(j?.items)})()
+  ]);
+  for(const [i,key] of ["agenda_neon","connect_storage","core_institutions"].entries()){
+   const result=probes[i];const ok=result.status==="fulfilled"&&result.value===true;
+   checks[key]={status:ok?"ok":"unavailable",detail:ok?"Consulta de leitura bem-sucedida":"Consulta nao concluida ou indisponivel"};
+  }
+  const healthy=Object.values(checks).every(v=>v.status==="ok");
+  const unavailable=Object.values(checks).filter(v=>v.status!=="ok").length;
+  const record=new URL(req.url).searchParams.get("record")!=="0";
+  const event_recorded=record&&await appendEvent(healthy?"diagnostic_completed":"diagnostic_degraded",healthy?"info":"warning",healthy?"Diagnóstico das integrações concluído":"Diagnóstico das integrações com fontes indisponíveis",{checks_count:Object.keys(checks).length,unavailable_count:unavailable,unavailable_sources:Object.entries(checks).filter(([,v])=>v.status!=="ok").map(([key])=>key).join(",")});
+  return reply({schema_version:"1.2",generated_at:new Date().toISOString(),overall:healthy?"ready":"degraded",checks,read_only:!record,session_required:true,event_recorded},healthy?200:503);
+ }
+ if(mode!==null)return reply({error:"invalid_mode"},400);
+ if(!connection)return reply({error:"agenda_connection_not_configured"},503);
+ if(!sb||!serviceKey)return reply({error:"integration_storage_not_configured"},503);
+ const sql=postgres(connection,{max:1,connect_timeout:5,idle_timeout:3,ssl:"require"});
+ try{
+  const coreResponse=await fetch(WORKER+"/v1/admin/institutions",{headers:{Authorization:auth,Origin:origin},signal:AbortSignal.timeout(8000),cache:"no-store"});
+  if(!coreResponse.ok)return reply({error:"core_institutions_unavailable"},503);
+  const coreRaw=await coreResponse.json();
+  if(!Array.isArray(coreRaw?.items))return reply({error:"core_response_invalid"},503);
+  const core=coreRaw.items.filter((x:any)=>UUID.test(x?.id||"")).map((x:any)=>({id:x.id,name:String(x.name||"").slice(0,160),status:String(x.status||"")}));
+  const agenda=await sql`select id,name,active from public.institutions order by name limit 200`;
+  const units=await sql`select count(*)::int as n from public.school_units`;
+  const health= {source:"agenda_neon",result:"ok",institution_count:agenda.length,unit_count:units[0]?.n??0};
+  if(req.method==="GET"){
+    const existing=await fetch(api("connect_institution_links")+"?select=core_institution_id,agenda_institution_id&limit=200",{headers:svcHeaders,signal:AbortSignal.timeout(8000)});
+    if(!existing.ok)return reply({error:"links_unavailable"},503);
+    let audit_status="unavailable";
+    try{
+      const log=await fetch(api("connect_integration_runs"),{method:"POST",headers:{...svcHeaders,Prefer:"return=minimal"},body:JSON.stringify(health),signal:AbortSignal.timeout(8000)});
+      if(log.ok)audit_status="recorded";
+    }catch{ /* A falha de auditoria não deve invalidar a consulta autorizada. */ }
+    return reply({schema_version:"1.2",source:"live",generated_at:new Date().toISOString(),core_institutions:core,agenda_institutions:agenda.map((x:any)=>({id:x.id,name:x.name,active:x.active})),agenda_units_count:health.unit_count,links:await existing.json(),audit_status,note:"Consulta Master em tempo real; nenhuma sincronização automática"});
+  }
+  if(Number(req.headers.get("content-length")||0)>2048)return reply({error:"invalid_request"},400);
+  const body=await req.text();if(body.length>2048)return reply({error:"invalid_request"},400);
+  let data:any;try{data=JSON.parse(body)}catch{return reply({error:"invalid_json"},400)}
+  if(data?.action!=="link"||!UUID.test(data?.core_institution_id||"")||!UUID.test(data?.agenda_institution_id||""))return reply({error:"invalid_mapping"},400);
+  if(!core.some((x:any)=>x.id===data.core_institution_id)||!agenda.some((x:any)=>x.id===data.agenda_institution_id))return reply({error:"institution_not_found"},404);
+  const write=await fetch(api("connect_institution_links"),{method:"POST",headers:{...svcHeaders,Prefer:"return=minimal"},body:JSON.stringify({core_institution_id:data.core_institution_id,agenda_institution_id:data.agenda_institution_id}),signal:AbortSignal.timeout(8000)});
+  if(!write.ok)return reply({error:write.status===409?"mapping_conflict":"mapping_write_failed"},write.status===409?409:503);
+  const event_recorded=await appendEvent("mapping_created","info","Correspondência institucional registrada pelo Master",{mapping_type:"core_agenda"});
+  return reply({ok:true,action:"linked",event_recorded},201);
+ }catch{return reply({error:"source_or_service_unavailable"},503)}finally{await sql.end({timeout:2}).catch(()=>{})}
+});

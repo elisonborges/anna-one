@@ -10,6 +10,8 @@
   },
   "vars": {
     "SD_JWT_ISSUER": "anna-service-desk",
-    "SD_JWT_AUDIENCE": "anna-service-desk-api"
+    "SD_JWT_AUDIENCE": "anna-service-desk-api",
+    "SD_EMAIL_FROM": "AnnA Service Desk <servicedesk@annaone.com.br>",
+    "SD_PORTAL_URL": "https://annaone.com.br/service-desk/"
   }
 }

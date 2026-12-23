@@ -1,0 +1,17 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {normalizeAssetCode,lookupLabel} from '../src/labels.js';
+import {normalizeAssetCode as browserCode,labelUrl,qrMatrix} from '../public/qr-labels.js';
+import worker from '../src/worker.js';
+const org='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222',asset='33333333-3333-4333-8333-333333333333',code='INV-AB12-CD34-EF56';
+const req=(c=code,method='GET')=>new Request('https://inventory.example/api/v1/labels/'+c,{method});
+const json=(d,status=200)=>Response.json(d,{status});
+const context=ids=>async()=>({status:200,context:{organizations:ids.map(id=>({id}))}});
+test('normalization shared by backend and browser',()=>{for(const c of [code,'ab12cd34ef56','inv ab12 cd34 ef56']){assert.equal(normalizeAssetCode(c),code);assert.equal(browserCode(c),code);}for(const c of ['../escape','INV-123','https://example.com',true,'INV-AB12-CD34-EF5Z'])assert.equal(normalizeAssetCode(c),null);});
+test('QR URL contains code only on canonical Portal',()=>assert.equal(labelUrl(code),'https://annaone.com.br/inventory/?asset='+code));
+test('QR matrix is square, contains quiet-zone-ready finder features',()=>{const m=qrMatrix(code);assert.ok(m.length>=21&&m.length<=57);assert.ok(m.every(r=>r.length===m.length));assert.equal(m[0][0],true);assert.equal(m[1][1],false);assert.equal(m[3][3],true);});
+test('unauthenticated lookup denies even malformed code',async()=>assert.equal((await worker.fetch(req('bad'))).status,401));
+test('QR lookup uses only verified organization list',async()=>{const r=await lookupLabel(req(),{},json,context([org]),async(e,c,ids)=>{assert.equal(c,code);assert.deepEqual(ids,[org]);return {status:200,data:{organization_id:org,asset_id:asset,code}};});assert.equal(r.status,200);assert.equal((await r.json()).asset_id,asset);});
+test('cross-organization lookup never reveals existence',async()=>{const r=await lookupLabel(req(),{},json,context([org]),async()=>({status:200,data:{organization_id:other,asset_id:asset,code}}));assert.equal(r.status,404);assert.deepEqual(await r.json(),{error:'label_not_found'});});
+test('no authorized organization denies lookup before database',async()=>assert.equal((await lookupLabel(req(),{},json,context([]),()=>assert.fail('db queried'))).status,404));
+test('malformed and mismatched answers denied',async()=>{assert.equal((await lookupLabel(req('bad'),{},json,context([org]),()=>assert.fail('db queried'))).status,404);assert.equal((await lookupLabel(req(),{},json,context([org]),async()=>({status:200,data:{organization_id:org,asset_id:asset,code:'INV-0000-0000-0000'}}))).status,404);});
+test('non-GET not allowed',async()=>assert.equal((await lookupLabel(req(code,'POST'),{},json,context([org]),()=>assert.fail('db queried'))).status,405));

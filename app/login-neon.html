@@ -23,7 +23,9 @@ const message=document.getElementById('message'),button=document.getElementById(
 const params=new URLSearchParams(location.search);
 const sdRaw=(params.get('protocolo')||'').trim().toUpperCase(),sdProtocol=/^[A-Z0-9_-]{1,80}$/.test(sdRaw)?sdRaw:'';
 const sdReturn=new URLSearchParams({central:'1'});if(sdProtocol)sdReturn.set('protocolo',sdProtocol);
-const destination=params.get('next')==='service-desk'?'/service-desk/login.html?'+sdReturn:params.get('next')==='master'?'./admin-master-preview.html':params.get('next')==='flow'?'./flow-acesso.html':params.get('next')==='nexus'?'./nexus-acesso.html':params.get('next')==='agenda'?'./agenda-acesso.html':params.get('next')==='inventory'?'/inventory/':params.get('next')==='classroom'?'./classroom-acesso.html':'./';
+const invCode=String(params.get('asset')||'').trim().toUpperCase();
+const invReturn=/^INV-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/.test(invCode)?'/inventory/?asset='+encodeURIComponent(invCode):'/inventory/';
+const destination=params.get('next')==='service-desk'?'/service-desk/login.html?'+sdReturn:params.get('next')==='master'?'./admin-master-preview.html':params.get('next')==='flow'?'./flow-acesso.html':params.get('next')==='nexus'?'./nexus-acesso.html':params.get('next')==='agenda'?'./agenda-acesso.html':params.get('next')==='inventory'?invReturn:params.get('next')==='classroom'?'./classroom-acesso.html':'./';
 const say=(value,error=false)=>{message.textContent=value;message.style.color=error?'#a12626':'#526b83';};
 const userOf=r=>r?.data?.user||r?.data?.session?.user;
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));

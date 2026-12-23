@@ -51,6 +51,7 @@ jobs:
           node tests/material-scope-ui.mjs
           node tests/display-scope-ui.mjs
           node tests/deadline-ui.mjs
+          (cd api && node --test --test-concurrency=1 full-flow-simulation.test.mjs)
   publish:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: validate

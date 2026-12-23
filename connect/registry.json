@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "catalog_version": "0.4.4",
+  "catalog_version": "0.5.0",
   "updated_on": "2026-12-23",
   "scope": "Metadados de arquitetura sem segredos; nao equivale a disponibilidade",
   "evidence_legend": {
@@ -23,7 +23,7 @@
       "kind": "application",
       "state": "verified",
       "environment": "web",
-      "notes": "Catalogo e painel de autorizacao; sem API propria"
+      "notes": "Catálogo versionado; API protegida de instituições, diagnóstico, eventos, ocorrências e Health Monitor; operações administrativas reservadas ao Master."
     },
     {
       "id": "neon-core",
@@ -87,7 +87,7 @@
       "kind": "service",
       "state": "verified",
       "environment": "cloud",
-      "notes": "Envios e notificacoes implementados; entrega final nao aferida"
+      "notes": "E-mails de Flow, Agenda e Service Desk testados; cada módulo mantém seu remetente e configuração."
     },
     {
       "id": "github",
@@ -117,9 +117,9 @@
       "id": "groq",
       "name": "Groq",
       "kind": "ai",
-      "state": "historical",
+      "state": "verified",
       "environment": "cloud",
-      "notes": "IA da Revisora"
+      "notes": "IA da Revisora da Agenda, testada com texto fictício; recurso opcional."
     },
     {
       "id": "agenda",
@@ -151,15 +151,15 @@
       "kind": "application",
       "state": "verified",
       "environment": "web",
-      "notes": "Desenvolvimento inicial; banco e repositorio"
+      "notes": "Chamados, notificações e contrato restrito de integração; homologação real por instituição."
     },
     {
       "id": "lab",
-      "name": "AnnA LabManager / Agent",
+      "name": "AnnA Infra / LabManager",
       "kind": "local",
       "state": "historical",
       "environment": "lan",
-      "notes": "Comunicacao local documentada; preservar autonomia"
+      "notes": "Gerenciamento de laboratórios; preservar autonomia local; integração operacional exige piloto."
     },
     {
       "id": "labpc",
@@ -181,9 +181,9 @@
       "id": "revisora",
       "name": "AnnA Revisora IA",
       "kind": "ai",
-      "state": "historical",
+      "state": "verified",
       "environment": "cloud",
-      "notes": "Fluxo Groq/Workers em estudo"
+      "notes": "Revisão assistida por IA e validação humana; uso opcional na AnnA Agenda."
     },
     {
       "id": "atendimento",
@@ -232,6 +232,126 @@
       "state": "verified",
       "environment": "web",
       "notes": "Portal central, política Master por instituição e avisos institucionais de modelos fixos; sem dados individuais."
+    },
+    {
+      "id": "flow",
+      "name": "AnnA Flow",
+      "kind": "application",
+      "state": "verified",
+      "environment": "web",
+      "notes": "Gestão de filas e atendimentos; permissões por instituição e unidade; piloto físico pendente."
+    },
+    {
+      "id": "inventory",
+      "name": "AnnA Inventory",
+      "kind": "application",
+      "state": "verified",
+      "environment": "web",
+      "notes": "Inventário de ativos e contrato com Service Desk por unidade; piloto real pendente."
+    },
+    {
+      "id": "reception",
+      "name": "AnnA Recepção",
+      "kind": "application",
+      "state": "verified",
+      "environment": "web",
+      "notes": "Saída escolar e orientações autorizadas; integrações com Flow e Display opt-in."
+    },
+    {
+      "id": "master",
+      "name": "AnnA Master",
+      "kind": "application",
+      "state": "verified",
+      "environment": "web",
+      "notes": "Controle central de acessos e recursos; Master possui acesso global."
+    },
+    {
+      "id": "audit",
+      "name": "AnnA Auditoria",
+      "kind": "application",
+      "state": "verified",
+      "environment": "cloud",
+      "notes": "Rastreabilidade administrativa e acesso Master."
+    },
+    {
+      "id": "core",
+      "name": "AnnA Core",
+      "kind": "application",
+      "state": "planned",
+      "environment": "cloud",
+      "notes": "Serviços compartilhados previstos."
+    },
+    {
+      "id": "agent",
+      "name": "AnnA Agent / Endpoint",
+      "kind": "local",
+      "state": "historical",
+      "environment": "lan",
+      "notes": "Agentes e dispositivos locais."
+    },
+    {
+      "id": "deploy",
+      "name": "AnnA Deploy",
+      "kind": "application",
+      "state": "planned",
+      "environment": "web",
+      "notes": "Distribuição de aplicações."
+    },
+    {
+      "id": "eduplay",
+      "name": "AnnA EduPlay / GameLab",
+      "kind": "application",
+      "state": "historical",
+      "environment": "web",
+      "notes": "Gamificação e autoria; validação integral de integrações pendente."
+    },
+    {
+      "id": "teamhub",
+      "name": "AnnA TeamHub",
+      "kind": "application",
+      "state": "planned",
+      "environment": "web",
+      "notes": "Colaboração da equipe."
+    },
+    {
+      "id": "smartcart",
+      "name": "AnnA SmartCart",
+      "kind": "application",
+      "state": "historical",
+      "environment": "offline",
+      "notes": "Compras offline."
+    },
+    {
+      "id": "eduos",
+      "name": "AnnA EduOS Lite",
+      "kind": "local",
+      "state": "historical",
+      "environment": "offline",
+      "notes": "Ambiente para Raspberry Pi; homologação física pendente."
+    },
+    {
+      "id": "robotica",
+      "name": "LabPC Robótica",
+      "kind": "local",
+      "state": "historical",
+      "environment": "offline",
+      "notes": "Recursos de robótica educacional."
+    },
+    {
+      "id": "semaforo",
+      "name": "Semáforo IA micro:bit",
+      "kind": "local",
+      "state": "historical",
+      "environment": "web",
+      "notes": "Projeto educacional de robótica."
+    },
+    {
+      "id": "sb-storage",
+      "name": "Supabase Storage",
+      "kind": "service",
+      "state": "verified",
+      "environment": "cloud",
+      "notes": "Arquivos escolares; vinculado a Projetos Escolares."
     }
   ],
   "connections": [
@@ -268,7 +388,7 @@
       "to": "neon-desk",
       "type": "database",
       "state": "verified",
-      "evidence": "Tabelas do schema service_desk no Neon; API ainda nao verificada",
+      "evidence": "Esquema service_desk e API v0.26.1, permissões centrais; aceite real pendente.",
       "verified_operation": false
     },
     {
@@ -376,7 +496,7 @@
       "to": "agenda",
       "type": "federation",
       "state": "planned",
-      "evidence": "Nao implementado; exige correspondencia institucional",
+      "evidence": "Correspondência institucional Master implementada; sincronização automática não implementada.",
       "verified_operation": false
     },
     {
@@ -458,6 +578,33 @@
       "type": "authorized_institutional_notice",
       "state": "verified",
       "evidence": "Classroom v0.3.5: seleção interna por turma/atividade liberada, política Master e revogação por geração; projeção fixa pelo contrato privado existente do Display. Homologação com tela física pendente.",
+      "verified_operation": false
+    },
+    {
+      "id": "c26",
+      "from": "reception",
+      "to": "flow",
+      "type": "authorized_direction",
+      "state": "verified",
+      "evidence": "Recepção v0.2.3: orientação por unidade vinculada; contrato restrito, sem alterar filas. Piloto real pendente.",
+      "verified_operation": false
+    },
+    {
+      "id": "c27",
+      "from": "reception",
+      "to": "connect",
+      "type": "authorized_institutional_notice",
+      "state": "verified",
+      "evidence": "Recepção v0.2.3: modelos fixos, política Master e revogação, alimentação privada do Display; desabilitado por padrão.",
+      "verified_operation": false
+    },
+    {
+      "id": "c28",
+      "from": "inventory",
+      "to": "desk",
+      "type": "authorized_asset_reference",
+      "state": "verified",
+      "evidence": "Contrato Inventory/Service Desk por unidade; opt-in; validação isolada; aceite institucional pendente.",
       "verified_operation": false
     }
   ]

@@ -21,7 +21,7 @@ async function enter(){
   }
   if(!isJwt(jwt)){feedback.textContent='Sua sessão central não está disponível. Entre novamente no Portal.';return;}
   const r=await fetch(api,{method:'POST',headers:{Authorization:'Bearer '+jwt},cache:'no-store'});
-  if(!r.ok){feedback.textContent=r.status===403?'Sua conta não tem acesso autorizado ao Service Desk. Solicite a liberação ao administrador no Portal.':r.status===401?'Sessão central expirada. Entre novamente no Portal.':'Não foi possível verificar o acesso. Tente novamente.';return;}
+  if(!r.ok){const detail=await r.json().catch(()=>null);feedback.textContent=r.status===403?'Sua conta não tem acesso autorizado ao Service Desk. Solicite a liberação ao administrador no Portal.':r.status===401?'Sessão central expirada. Entre novamente no Portal.':'Não foi possível verificar o acesso. Tente novamente.'+(detail?.diagnostic_stage?' ('+detail.diagnostic_stage+')':'');return;}
   const d=await r.json();if(!isJwt(d.access_token))throw Error('invalid response');
   sessionStorage.setItem('anna_sd_session',JSON.stringify({token:d.access_token,portalToken:jwt,email:user.email||'',expiresAt:Date.now()+Math.min(Number(d.expires_in)||900,900)*1000}));
   location.replace('./');

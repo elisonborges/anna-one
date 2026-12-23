@@ -12,7 +12,7 @@ const {createBrandingHandler} = require('./branding.cjs');
 const {createLogoHandler} = require('./branding-logo.cjs');
 const {createMasterCompaniesHandler} = require('./master-companies.cjs');
 const {createTechnicalHandler} = require('./technical.cjs');
-const {createPortalExchange,authorizePortal}=require('./portal-exchange.cjs');
+const {createPortalExchange,authorizePortal,centralContext}=require('./portal-exchange.cjs');
 const {verifyToken}=require('./auth.cjs');
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8787);
@@ -96,8 +96,9 @@ async function dispatch(req,res) {
   }
   if (req.method === 'GET' && path === '/health') {
     const db = await databaseStatus();
-    res.writeHead(db === 'unavailable' ? 503 : 200, {'Content-Type':'application/json; charset=utf-8'});
-    res.end(JSON.stringify({service:'anna-service-desk-api',status:'ok',version:'0.12.1',database:db,auth:authConfigured() && process.env.SD_PORTAL_DATABASE_URL ? 'portal-only' : 'not-configured'}));
+    let portal='not-configured';if(process.env.SD_PORTAL_DATABASE_URL){try{await centralContext('00000000-0000-4000-8000-000000000000',process.env);portal='reachable';}catch(e){portal='unavailable';console.warn('[service-desk/context-health]',{code:e?.code||'internal',name:e?.name||'Error'});}}
+    res.writeHead((db === 'unavailable'||portal==='unavailable') ? 503 : 200, {'Content-Type':'application/json; charset=utf-8'});
+    res.end(JSON.stringify({service:'anna-service-desk-api',status:'ok',version:'0.12.2',database:db,portal_context:portal,auth:authConfigured() && process.env.SD_PORTAL_DATABASE_URL ? 'portal-only' : 'not-configured'}));
     return;
   }
   // Account creation and authentication belong to the central Portal. Keep

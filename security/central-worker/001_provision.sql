@@ -226,3 +226,4 @@ GRANT EXECUTE ON FUNCTION "public"."organization_profile_from_invite"() TO anna_
 ALTER FUNCTION business.master_decide_commercial(uuid,uuid,uuid,text,text,uuid) SECURITY DEFINER;
 ALTER FUNCTION business.master_decide_commercial(uuid,uuid,uuid,text,text,uuid) SET search_path TO pg_catalog,business,public,pg_temp;
 GRANT EXECUTE ON FUNCTION business.master_decide_commercial(uuid,uuid,uuid,text,text,uuid) TO anna_central_runtime;
+GRANT EXECUTE ON FUNCTION "agenda_display"."connect_native_policy"(p_actor uuid, p_inst uuid, p_contract text, p_enabled boolean, p_expected boolean, p_revision text) TO anna_central_runtime;

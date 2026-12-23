@@ -570,6 +570,10 @@
     {
       "name": "public.organization_profile_from_invite",
       "args": ""
+    },
+    {
+      "name": "agenda_display.connect_native_policy",
+      "args": "p_actor uuid, p_inst uuid, p_contract text, p_enabled boolean, p_expected boolean, p_revision text"
     }
   ],
   "schemas": [

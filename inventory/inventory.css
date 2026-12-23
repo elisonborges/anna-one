@@ -14,3 +14,6 @@
 
 
 #tech-panel{border-top:1px solid #dbe5ee;margin-top:1rem;padding-top:1rem}#tech-panel h3,#tech-panel h4{margin:.45rem 0}#tech-panel label{display:inline-flex;align-items:center;gap:.4rem}#tech-panel input[type=checkbox]{width:auto}#tech-panel details{padding:.5rem;border:1px solid #dbe5ee;border-radius:.5rem;margin:.4rem 0}#tech-panel code{overflow-wrap:anywhere}#tech-preview{margin:.5rem 0}#tech-panel .actions a{display:inline-block}#tech-panel .detail-grid strong{overflow-wrap:anywhere}
+
+
+#pair-panel{border-top:1px solid #dbe5ee;margin-top:1rem;padding-top:1rem}#pair-panel h3{margin:0}#pair-panel code{overflow-wrap:anywhere}#pair-secret{width:100%;max-width:650px}#pair-secret-box{padding:.75rem;background:#f0f6fc;border:1px solid #dbe5ee;border-radius:.5rem}#sync-config input[type=checkbox]{width:auto}

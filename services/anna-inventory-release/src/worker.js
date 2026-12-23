@@ -2,6 +2,7 @@ import {importAssets} from './import-assets.js';
 import {assets} from './assets.js';
 import {locations,movements} from './movements.js';
 import {lookupLabel} from './labels.js';
+import {deviceSync,ingestDevice} from './device-sync.js';
 import {technical} from './technical.js';
 import {physicalChecks} from './physical.js';
 import {authorize,context} from './auth.js';
@@ -16,10 +17,10 @@ export default {
   if(request.method==='OPTIONS')return origin===ORIGIN?new Response(null,{status:204,headers:cors}):json({error:'origin_not_allowed'},403);
   if(path==='/api/v1/health'){
    if(request.method!=='GET')return json({error:'method_not_allowed'},405,{Allow:'GET'});
-   let database='not_configured',movementHealth='not_configured',labelHealth='not_configured',physicalHealth='not_configured',technicalHealth='not_configured',institutionalAuthority='not_configured';
-   if(env.DATABASE_URL)try{const {neon}=await import('@neondatabase/serverless');const rows=await neon(env.DATABASE_URL)`SELECT 1 AS ok,coalesce(has_function_privilege(current_user,to_regprocedure('inventory.move_asset_v1(uuid,uuid,uuid,bigint,text)'),'EXECUTE'),false) AS movement_ok,coalesce(has_function_privilege(current_user,to_regprocedure('inventory.lookup_label_v1(text,uuid[])'),'EXECUTE'),false) AS label_ok,coalesce(has_function_privilege(current_user,to_regprocedure('inventory.physical_report_v1(uuid,uuid)'),'EXECUTE'),false) AS physical_ok,coalesce(has_function_privilege(current_user,to_regprocedure('inventory.record_technical_report_v1(uuid,uuid,text,timestamptz,jsonb)'),'EXECUTE'),false) AS technical_ok`;database=rows[0]?.ok===1?'reachable':'unavailable';movementHealth=rows[0]?.movement_ok===true?'reachable':'unavailable';labelHealth=rows[0]?.label_ok===true?'reachable':'unavailable';physicalHealth=rows[0]?.physical_ok===true?'reachable':'unavailable';technicalHealth=rows[0]?.technical_ok===true?'reachable':'unavailable';}catch{database=movementHealth=labelHealth=physicalHealth=technicalHealth='unavailable';}
-   if(env.INVENTORY_AUTHORITY_DATABASE_URL)try{const {neon}=await import('@neondatabase/serverless');const rows=await neon(env.INVENTORY_AUTHORITY_DATABASE_URL)`SELECT count(*)::int AS n FROM anna_inventory_authority.context_v1('00000000-0000-4000-8000-000000000000'::uuid,NULL::uuid)`;institutionalAuthority=rows[0]?.n===0?'reachable':'unavailable';}catch{institutionalAuthority='unavailable';}
-   return json({service:'anna-inventory',version:'0.1.9',status:'ok',stage:'technical-collection',database,movements:movementHealth,labels:labelHealth,physical_checks:physicalHealth,technical_collection:technicalHealth,institutional_authority:institutionalAuthority,authentication:env.AUTHORITY?'portal-only':'not_configured'});
+   let database='not_configured',movementHealth='not_configured',labelHealth='not_configured',physicalHealth='not_configured',technicalHealth='not_configured',deviceHealth='not_configured',deviceAuthorityHealth='not_configured',institutionalAuthority='not_configured';
+   if(env.DATABASE_URL)try{const {neon}=await import('@neondatabase/serverless');const rows=await neon(env.DATABASE_URL)`SELECT 1 AS ok,coalesce(has_function_privilege(current_user,to_regprocedure('inventory.move_asset_v1(uuid,uuid,uuid,bigint,text)'),'EXECUTE'),false) AS movement_ok,coalesce(has_function_privilege(current_user,to_regprocedure('inventory.lookup_label_v1(text,uuid[])'),'EXECUTE'),false) AS label_ok,coalesce(has_function_privilege(current_user,to_regprocedure('inventory.physical_report_v1(uuid,uuid)'),'EXECUTE'),false) AS physical_ok,coalesce(has_function_privilege(current_user,to_regprocedure('inventory.record_technical_report_v1(uuid,uuid,text,timestamptz,jsonb)'),'EXECUTE'),false) AS technical_ok,coalesce(has_function_privilege(current_user,to_regprocedure('inventory.device_report_v1(text,text,timestamptz,jsonb)'),'EXECUTE'),false) AS device_ok`;database=rows[0]?.ok===1?'reachable':'unavailable';movementHealth=rows[0]?.movement_ok===true?'reachable':'unavailable';labelHealth=rows[0]?.label_ok===true?'reachable':'unavailable';physicalHealth=rows[0]?.physical_ok===true?'reachable':'unavailable';technicalHealth=rows[0]?.technical_ok===true?'reachable':'unavailable';deviceHealth=rows[0]?.device_ok===true?'reachable':'unavailable';}catch{database=movementHealth=labelHealth=physicalHealth=technicalHealth=deviceHealth='unavailable';}
+   if(env.INVENTORY_AUTHORITY_DATABASE_URL)try{const {neon}=await import('@neondatabase/serverless');const rows=await neon(env.INVENTORY_AUTHORITY_DATABASE_URL)`SELECT count(*)::int AS n,anna_inventory_authority.device_org_allowed_v1('00000000-0000-4000-8000-000000000000'::uuid,'portable-windows') AS device_allowed FROM anna_inventory_authority.context_v1('00000000-0000-4000-8000-000000000000'::uuid,NULL::uuid)`;institutionalAuthority=rows[0]?.n===0?'reachable':'unavailable';deviceAuthorityHealth=rows[0]?.device_allowed===false?'reachable':'unavailable';}catch{institutionalAuthority=deviceAuthorityHealth='unavailable';}
+   return json({service:'anna-inventory',version:'0.1.10',status:'ok',stage:'device-sync',database,movements:movementHealth,labels:labelHealth,physical_checks:physicalHealth,technical_collection:technicalHealth,device_sync:deviceHealth,device_authority:deviceAuthorityHealth,institutional_authority:institutionalAuthority,authentication:env.AUTHORITY?'portal-only':'not_configured'});
   }
   if(path==='/api/v1/context'||path==='/api/v1/session'){
    if(request.method!=='GET')return json({error:'method_not_allowed'},405,{Allow:'GET'});
@@ -30,6 +31,8 @@ export default {
   if(/^\/api\/v1\/assets\/[^/]+\/movements$/.test(path))return movements(request,env,json);
   if(/^\/api\/v1\/labels\/[^/]+$/.test(path))return lookupLabel(request,env,json);
   if(/^\/api\/v1\/checks(?:\/[^/]+(?:\/(?:report|observations|close))?)?$/.test(path))return physicalChecks(request,env,json);
+  if(path==='/api/v1/device-reports')return ingestDevice(request,env,json);
+  if(path==='/api/v1/sync/settings'||/^\/api\/v1\/assets\/[^/]+\/pairs(?:\/[^/]+\/revoke)?$/.test(path))return deviceSync(request,env,json);
   if(path==='/api/v1/technical/settings'||/^\/api\/v1\/assets\/[^/]+\/technical$/.test(path))return technical(request,env,json);
   if(path==='/api/v1/import')return importAssets(request,env,json);
   if(/^\/api\/v1\/assets(?:\/[^/]+)?$/.test(path))return assets(request,env,json);
@@ -38,4 +41,5 @@ export default {
   return json({error:'not_found'},404);
  }
 };
+
 

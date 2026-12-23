@@ -56,7 +56,7 @@ export async function handleUserModulePermissions(request,{sql,actor}){
   institution_id:institutionId,
   institution_status:institution[0].status,
   user:{id:user.id,email:user.email,display_name:user.display_name,role:user.role,active:user.active},
-  modules:rows.map(m=>({...m,effective:!!(institution[0].status==="active"&&user.active&&m.status==="available"&&m.institution_enabled&&m.parent_allowed&&m.code!=="service-desk"&&m.user_enabled)}))
+  modules:rows.map(m=>({...m,effective:!!(institution[0].status==="active"&&user.active&&m.status==="available"&&m.institution_enabled&&m.parent_allowed&&m.user_enabled)}))
  });
  if(institution[0].status!=="active"||!user.active)return send({error:"Vínculo ou instituição inativo"},409);
  if(!isMaster&&(user.id===actor.userId||user.role==="institution_admin"))
@@ -67,7 +67,7 @@ export async function handleUserModulePermissions(request,{sql,actor}){
   return send({error:"Informe module_id e enabled booleano"},400);
  const mod=rows.find(m=>m.id===body.module_id);
  if(!mod)return send({error:"Módulo não encontrado"},404);
- if(body.enabled&&!(mod.institution_enabled&&mod.parent_allowed&&mod.status==="available"&&mod.code!=="service-desk"))
+ if(body.enabled&&!(mod.institution_enabled&&mod.parent_allowed&&mod.status==="available"))
   return send({error:"Módulo não autorizado para esta instituição"},403);
  await sql`INSERT INTO public.user_module_permissions
  (institution_id,user_id,module_id,enabled,granted_by,updated_at)

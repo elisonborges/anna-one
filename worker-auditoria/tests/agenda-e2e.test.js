@@ -243,7 +243,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  assert.equal(catalog.find(m=>m.module_id===otherModule).can_grant,true);
  assert.equal(catalog.find(m=>m.module_id===blockedModule).can_grant,false);
  assert.equal(catalog.find(m=>m.module_id===plannedModule).can_grant,false);
- assert.equal(catalog.find(m=>m.module_id===deskModule).supported,false);
+ assert.equal(catalog.find(m=>m.module_id===deskModule).supported,true);
  const p={action:"permissions_preview",user_ids:[personA,personB],module_ids:[module,otherModule],enabled:true};
  await org(adminA,unit,p,403);await org(personA,unit,p,403);
  await org(unitAdmin,unit,{...p,user_ids:[personA,foreign]},403);
@@ -251,7 +251,7 @@ test("Fluxos autenticados da Agenda em PostgreSQL isolado",{skip:!url},async(t)=
  await org(unitAdmin,unit,{...p,user_ids:[personA,personA]},400);
  await org(unitAdmin,unit,{...p,module_ids:[module,blockedModule]},403);
  await org(unitAdmin,unit,{...p,module_ids:[plannedModule]},403);
- await org(unitAdmin,unit,{...p,module_ids:[deskModule],enabled:false},403);
+ const deskPreview=await org(unitAdmin,unit,{...p,module_ids:[deskModule],enabled:true});assert.equal(deskPreview.changed,2);
  const preview=await org(unitAdmin,unit,p);
  assert.equal(preview.changed,4);assert.equal(preview.requested,4);
  assert.equal((await q("SELECT count(*)::int AS n FROM user_module_permissions WHERE institution_id=$1",unit)).rows[0].n,0);

@@ -403,7 +403,7 @@ export default {
         return json({items,next_cursor:more?items[items.length-1].id:null},200,cors);
       }catch(error){console.error("audit list failed",error?.code||"db_error");return json({error:"Consulta de auditoria indisponível"},503,cors);}
     }
-    // Catálogo central: somente Master pode alterar estados; Service Desk é gerido separadamente.
+    // Catálogo central: somente Master pode alterar estados.
     if(/^\/v1\/admin\/modules\/[0-9a-f-]{36}$/i.test(url.pathname)&&request.method==="PATCH"){
       let identity;try{identity=await verifyBearer(request,env);}catch{return json({error:"Autenticação necessária"},401,cors);}
       if(!env.DATABASE_URL)return json({error:"Banco indisponível"},503,cors);
@@ -418,7 +418,6 @@ export default {
         if(!authorized[0]?.ok)return json({error:"Acesso Master negado"},403,cors);
         const existing=await sql`SELECT id,code,status FROM public.modules WHERE id=${id}::uuid`;
         if(!existing.length)return json({error:"Módulo não encontrado"},404,cors);
-        if(existing[0].code==="service-desk")return json({error:"Service Desk é administrado separadamente"},409,cors);
         const updated=await sql`WITH changed AS (
           UPDATE public.modules SET status=${data.status} WHERE id=${id}::uuid
           RETURNING id,code,name,status
@@ -482,7 +481,6 @@ export default {
           ) AS ok`;
           if(!permitted[0]?.ok)return json({error:"Libere primeiro o módulo na matriz"},409,cors);
         }
-        if(data.enabled&&moduleRows[0].code==="service-desk")return json({error:"Service Desk é gerenciado no próprio módulo"},409,cors);
         const changed=await sql`WITH changed AS (
           INSERT INTO public.institution_modules(institution_id,module_id,enabled)
           VALUES(${institutionId}::uuid,${moduleId}::uuid,${data.enabled})

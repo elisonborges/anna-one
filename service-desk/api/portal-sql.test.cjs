@@ -6,6 +6,7 @@ test('Portal scope and legacy identity links in isolated PostgreSQL', {skip:!url
  const {Client}=require('pg');const db=new Client({connectionString:url});await db.connect();
  try{
   await db.query(`CREATE SCHEMA neon_auth; CREATE TABLE neon_auth."user"(id uuid PRIMARY KEY,"emailVerified" bool,banned bool,secret text);
+  CREATE TABLE neon_auth.jwks(id uuid PRIMARY KEY,"publicKey" text,"privateKey" text,"createdAt" timestamptz,"expiresAt" timestamptz,alg text,crv text);
   CREATE SCHEMA business; CREATE TABLE public.platform_admins(user_id uuid);
   CREATE TABLE public.institutions(id uuid PRIMARY KEY,status text,parent_institution_id uuid);
   CREATE TABLE public.memberships(user_id uuid,institution_id uuid,active bool);
@@ -23,6 +24,7 @@ test('Portal scope and legacy identity links in isolated PostgreSQL', {skip:!url
   `);
   await db.query(fs.readFileSync(__dirname+'/portal-context-central.sql','utf8'));
   await db.query(fs.readFileSync(__dirname+'/portal-context-local.sql','utf8'));
+  await db.query(fs.readFileSync(__dirname+'/portal-public-keys.sql','utf8'));
   const [master,nonmaster,unverified,banned,foreign,inst,parent,other,module,localMaster,localUser,tenant,tenant2,unit]=Array.from({length:14},()=>randomUUID());
   const q=(s,...p)=>db.query(s,p);
   for(const [id,verified,ban] of [[master,true,false],[nonmaster,true,false],[unverified,false,false],[banned,true,true],[foreign,true,false]])await q('INSERT INTO neon_auth."user" VALUES($1,$2,$3,\'secret\')',id,verified,ban);
@@ -56,8 +58,13 @@ test('Portal scope and legacy identity links in isolated PostgreSQL', {skip:!url
   await q("UPDATE anna_sd.memberships SET status='inactive' WHERE tenant_id=$1",tenant2);
   assert.equal(await principal(nonmaster,false,[inst]),localUser);
   await q('UPDATE anna_sd.portal_identity_links SET active=false WHERE central_user_id=$1',nonmaster);assert.equal(await principal(nonmaster,false,[inst]),null);
+  const [kid,expired]=Array.from({length:2},()=>randomUUID());
+  const keyData=JSON.stringify({kty:'OKP',crv:'Ed25519',x:'x'.repeat(43),private:'not-public'});
+  await q("INSERT INTO neon_auth.jwks VALUES($1,$2,'PRIVATE-DO-NOT-RETURN',now(),NULL,'EdDSA','Ed25519'),($3,$2,'PRIVATE',now(),now()-interval '1 second','EdDSA','Ed25519')",kid,keyData,expired);
   await q('SET ROLE anna_sd_portal_reader');assert.deepEqual(await context(master),{master:true,institutions:[]});
-  for(const probe of ['SELECT * FROM neon_auth."user"','SELECT * FROM anna_classroom.students','SELECT * FROM public.platform_admins'])await assert.rejects(db.query(probe),{code:'42501'});
+  const publicKeys=(await q('SELECT anna_sd_bridge.public_jwks_v1() jwks')).rows[0].jwks;
+  assert.deepEqual(publicKeys,{keys:[{kid,kty:'OKP',crv:'Ed25519',alg:'EdDSA',use:'sig',x:'x'.repeat(43)}]});
+  for(const probe of ['SELECT * FROM neon_auth."user"','SELECT * FROM neon_auth.jwks','SELECT * FROM anna_classroom.students','SELECT * FROM public.platform_admins'])await assert.rejects(db.query(probe),{code:'42501'});
   await q('RESET ROLE');
  }finally{await db.end();}
 });

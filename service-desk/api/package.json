@@ -1,6 +1,6 @@
 {
   "name": "anna-service-desk-api",
-  "version": "0.12.2",
+  "version": "0.12.3",
   "private": true,
   "description": "AnnA Service Desk \u2014 Portal identity and ticket operations",
   "engines": {

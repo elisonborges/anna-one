@@ -7,7 +7,7 @@ const jwksUrl=issuer+'/neondb/auth/.well-known/jwks.json';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const jwtPattern=/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const asJson=s=>JSON.parse(Buffer.from(s,'base64url').toString('utf8'));
-async function verifyCentralJwt(authorization,fetcher=fetch){
+async function verifyCentralJwt(authorization,fetcher=fetch,loadKeys){
  if(typeof authorization!=='string'||authorization.length>8192||!jwtPattern.test(authorization))return {status:401};
  let h,p,s,header,claims;
  try{
@@ -20,11 +20,16 @@ async function verifyCentralJwt(authorization,fetcher=fetch){
  }catch(_){return {status:401};}
  let keys;
  try{
-  const r=await fetcher(jwksUrl,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000)});
-  if(!r.ok||new URL(r.url).origin!==issuer)return {status:503,stage:'portal_jwks'};
-  const data=await r.json();if(!Array.isArray(data.keys))return {status:503,stage:'portal_jwks'};
+  let data;
+  if(loadKeys){data=await loadKeys();}
+  else{
+   const r=await fetcher(jwksUrl,{redirect:'manual'});
+   if(!r.ok||(r.url&&new URL(r.url).origin!==issuer))return {status:503,stage:'portal_jwks'};
+   data=await r.json();
+  }
+  if(!Array.isArray(data?.keys))return {status:503,stage:'portal_jwks'};
   keys=data.keys.filter(k=>k.kid===header.kid&&k.kty==='OKP'&&k.crv==='Ed25519'&&(!k.alg||k.alg==='EdDSA')&&(!k.use||k.use==='sig')&&typeof k.x==='string');
- }catch(_){return {status:503,stage:'portal_jwks'};}
+ }catch(e){console.warn('[service-desk/portal-jwks]',{code:e?.code||'internal',name:e?.name||'Error'});return {status:503,stage:'portal_jwks'};}
  if(keys.length!==1)return {status:401};
  try{
   const key=await (globalThis.crypto?.subtle||webcrypto.subtle).importKey('jwk',keys[0],'Ed25519',false,['verify']);

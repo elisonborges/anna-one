@@ -12,7 +12,7 @@ function createTicketWriter(poolFactory,config=process.env){
   }catch(_){return send(res,400,{error:'invalid_body'});}
   let data;try{data=JSON.parse(raw);}catch(_){return send(res,400,{error:'invalid_json'});}
   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  if(!data||!uuid.test(data.unit_id||'')||typeof data.title!=='string'||data.title.trim().length<3||data.title.trim().length>200||typeof data.description!=='string'||!data.description.trim()||data.description.length>5000||typeof data.category_code!=='string'||!(/^[A-Z0-9_-]{2,20}$/).test(data.category_code)||typeof data.category_label!=='string'||data.category_label.trim().length<2||data.category_label.length>100||!['low','normal','high'].includes(data.priority||'normal'))return send(res,400,{error:'invalid_fields'});
+  if(!data||!uuid.test(data.unit_id||'')||typeof data.title!=='string'||data.title.trim().length<3||data.title.trim().length>200||typeof data.description!=='string'||!data.description.trim()||data.description.length>5000||typeof data.category_code!=='string'||!(/^[A-Z0-9_-]{2,20}$/).test(data.category_code)||!['low','normal','high'].includes(data.priority||'normal'))return send(res,400,{error:'invalid_fields'});
   const pool=poolFactory();if(!pool)return send(res,503,{error:'service_unavailable'});
   let client;
   try{
@@ -22,7 +22,7 @@ function createTicketWriter(poolFactory,config=process.env){
    await client.query('BEGIN');
    await client.query('SET LOCAL ROLE anna_sd_api_runtime');
    await client.query("SELECT set_config('anna_sd.actor_id',$1,true)",[identity.id]);
-   const result=await client.query('SELECT * FROM anna_sd.scoped_create_ticket_v3($1,$2,$3,$4,$5,$6,$7)',[req.headers['x-unit-id']||'',data.unit_id,data.category_code,data.category_label,data.title,data.description,data.priority||'normal']);
+   const result=await client.query('SELECT * FROM anna_sd.scoped_create_ticket_v4($1,$2,$3,$4,$5,$6)',[req.headers['x-unit-id']||'',data.unit_id,data.category_code,data.title,data.description,data.priority||'normal']);
    await client.query('COMMIT');
    // A confirmed ticket must never be rolled back because of an email delivery failure.
    // Resolve recipient in a separate restricted transaction after committing the ticket.
@@ -34,7 +34,7 @@ function createTicketWriter(poolFactory,config=process.env){
      await client.query("SELECT set_config('anna_sd.actor_id',$1,true)",[identity.id]);
      const emailResult=await client.query('SELECT anna_sd.ticket_recipient_email_v1() AS email');
      await client.query('COMMIT');
-     emailStatus=(await sendTicketConfirmation({to:emailResult.rows[0]?.email,protocol:result.rows[0].public_protocol,title:data.title,category:data.category_label,description:data.description,config})).status;
+     emailStatus=(await sendTicketConfirmation({to:emailResult.rows[0]?.email,protocol:result.rows[0].public_protocol,title:data.title,category:result.rows[0].category_label,description:data.description,config})).status;
     }catch(_){try{await client.query('ROLLBACK');}catch(_){}emailStatus='failed';}
    }
    return send(res,201,{ticket:result.rows[0],email_status:emailStatus});

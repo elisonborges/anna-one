@@ -169,5 +169,36 @@ test('Portal scope and legacy identity links in isolated PostgreSQL', {skip:!url
   assert.equal(await role(unitLink.unit_id),null);await assert.rejects(list(unitLink.unit_id),{code:'42501'});assert.equal(await role(root.unit_id),'manager');
   await actor(localMaster);assert.equal((await list('all')).length,4);await q('RESET ROLE');
 
+  // Stage 4: catalog and fixed SLA snapshots, real transition rules and cross-unit denial.
+  await manage(localMaster,inst,parent);await db.query(fs.readFileSync(__dirname+'/catalog-sla-v4.sql','utf8'));
+  const rules={low:{response:60,resolution:240},normal:{response:30,resolution:120},high:{response:5,resolution:30}};
+  const catalog4=async(scope,include=false)=>(await q('SELECT * FROM anna_sd.scoped_catalog_v4($1,$2)',scope,include)).rows;
+  const save=(scope,admin,code,label,active,r=rules)=>q('SELECT anna_sd.scoped_save_catalog_v4($1,$2,$3,$4,$5,$6::jsonb)',scope,admin,code,label,active,JSON.stringify(r));
+  const create4=async(scope,unitId,code,priority='normal')=>(await q('SELECT * FROM anna_sd.scoped_create_ticket_v4($1,$2,$3,$4,$5,$6)',scope,unitId,code,'Chamado sintético','Descrição sintética',priority)).rows[0];
+  const list4=async(scope,technical=false)=>(await q('SELECT * FROM anna_sd.scoped_tickets_v4($1,$2)',scope,technical)).rows;
+  const update4=(scope,ticket,action,value,note)=>q('SELECT anna_sd.scoped_technical_update_v4($1,$2,$3,$4,$5)',scope,ticket,action,value,note);
+  await q('SET ROLE anna_sd_api_runtime');await actor(multi);
+  assert.equal((await catalog4(root.unit_id)).length,5);assert.equal((await catalog4(unitLink.unit_id)).length,5);assert.equal((await list4(root.unit_id))[0].resolution_sla,'not_configured');
+  await assert.rejects(save(root.unit_id,false,'SUPORTE','Suporte alterado',true),{code:'42501'});
+  await assert.rejects(save(unitLink.unit_id,true,'SUPORTE','Invasão filial',true),{code:'42501'});
+  await assert.rejects(save(root.unit_id,true,'SUPORTE','Prazo inválido',true,{...rules,high:{response:60,resolution:5}}),{code:'22023'});
+  await assert.rejects(save(root.unit_id,true,'SUPORTE','Prazo inválido',true,{...rules,high:{response:1.5,resolution:5}}),{code:'22023'});
+  await save(root.unit_id,true,'SUPORTE','Suporte da matriz',true);await save(root.unit_id,true,'SUPORTE','Suporte da matriz',true);
+  const rootCatalog=await catalog4(root.unit_id);assert.equal(rootCatalog.find(c=>c.code==='SUPORTE').label,'Suporte da matriz');assert.equal((await catalog4(unitLink.unit_id)).find(c=>c.code==='SUPORTE').label,'Suporte técnico');
+  const tracked=await create4(root.unit_id,root.unit_id,'SUPORTE','high');assert.equal(tracked.category_label,'Suporte da matriz');assert.equal((tracked.resolution_due_at-tracked.response_due_at)/60000,25);
+  await assert.rejects(create4(root.unit_id,unitLink.unit_id,'SUPORTE'),{code:'42501'});await assert.rejects(create4(root.unit_id,root.unit_id,'INEXISTENTE'),{code:'22023'});
+  await save(root.unit_id,true,'SUPORTE','Novo nome posterior',false,{...rules,high:{response:10,resolution:100}});
+  assert.equal((await catalog4(root.unit_id)).find(c=>c.code==='SUPORTE'),undefined);assert.equal((await catalog4(root.unit_id,true)).find(c=>c.code==='SUPORTE').active,false);await assert.rejects(create4(root.unit_id,root.unit_id,'SUPORTE'),{code:'22023'});
+  const original=(await list4(root.unit_id)).find(t=>t.id===tracked.id);assert.equal(original.category_label,'Suporte da matriz');assert.equal(+original.response_due_at,+tracked.response_due_at);
+  await assert.rejects(update4(root.unit_id,tracked.id,'status','closed',''),{code:'22023'});await assert.rejects(update4(root.unit_id,tracked.id,'status','resolved','Atalho'),{code:'22023'});
+  await update4(root.unit_id,tracked.id,'status','in_progress','');await update4(root.unit_id,tracked.id,'priority','low','');await update4(root.unit_id,tracked.id,'status','pending','');await update4(root.unit_id,tracked.id,'status','in_progress','');
+  await assert.rejects(update4(root.unit_id,tracked.id,'status','resolved',''),{code:'22023'});await update4(root.unit_id,tracked.id,'status','resolved','Solução testada');await update4(root.unit_id,tracked.id,'status','closed','');
+  let t4=(await list4(root.unit_id)).find(t=>t.id===tracked.id);assert.equal(t4.response_sla,'met');assert.equal(t4.resolution_sla,'met');assert.equal(t4.priority,'low');assert.equal(t4.priority_at_open,'high');assert.equal(+t4.resolution_due_at,+tracked.resolution_due_at);
+  await assert.rejects(update4(root.unit_id,tracked.id,'status','open',''),{code:'22023'});await update4(root.unit_id,tracked.id,'status','open','Reabertura testada');t4=(await list4(root.unit_id)).find(t=>t.id===tracked.id);assert.equal(t4.resolved_at,null);assert.equal(t4.reopen_count,1);assert.equal(+t4.resolution_due_at,+tracked.resolution_due_at);
+  await actor(localMaster);await save(unitLink.unit_id,false,'NOVO','Serviço filial',true);assert.equal((await catalog4(unitLink.unit_id)).length,6);assert.equal((await catalog4(root.unit_id,true)).length,5);await assert.rejects(catalog4('all'),{code:'42501'});
+  const noMeta=await create4(unitLink.unit_id,unitLink.unit_id,'OUTROS');assert.equal(noMeta.response_due_at,null);assert.equal(noMeta.resolution_due_at,null);
+  await assert.rejects(q('SELECT * FROM anna_sd.service_catalog_v4'),{code:'42501'});await assert.rejects(q('SELECT * FROM anna_sd.ticket_sla_v4'),{code:'42501'});
+  await q('RESET ROLE');assert.equal((await q('SELECT count(*)::int n FROM anna_sd.service_catalog_events_v4')).rows[0].n,3);await q("UPDATE anna_sd.ticket_sla_v4 SET resolution_due_at=now()-interval '1 minute' WHERE ticket_id=$1",tracked.id);await q('SET ROLE anna_sd_api_runtime');await actor(localMaster);assert.equal((await list4('all')).find(t=>t.id===tracked.id).resolution_sla,'overdue');await q('RESET ROLE');
+
  }finally{await db.end();}
 });

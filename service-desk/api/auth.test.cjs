@@ -33,13 +33,13 @@ test('handler uses verified identity and transaction-local restricted role',asyn
  assert.equal(statements[1][0],'BEGIN READ ONLY');
  assert.equal(statements[2][0],'SET LOCAL ROLE anna_sd_api_runtime');
  assert.equal(statements[3][1][0],user);
- assert.match(statements[4][0],/scoped_tickets_v3/);assert.deepEqual(statements[4][1],[user]);assert.equal(statements[5][0],'COMMIT');
+ assert.match(statements[4][0],/scoped_tickets_v4/);assert.deepEqual(statements[4][1],[user]);assert.equal(statements[5][0],'COMMIT');
 });
 
 test('handler rolls back and returns 503 without leaking errors',async()=>{
  const statements=[];
  let released=false;
- const db={connect:async()=>({query:async(sql)=>{statements.push(sql);if(sql.startsWith('SELECT rolname'))return {rows:[{rolname:'sd_api_login',rolsuper:false,rolbypassrls:false,rolcreaterole:false}]};if(sql.includes('scoped_tickets_v3'))throw Error('database secret');return {rows:[]};},release(){released=true;}})};
+ const db={connect:async()=>({query:async(sql)=>{statements.push(sql);if(sql.startsWith('SELECT rolname'))return {rows:[{rolname:'sd_api_login',rolsuper:false,rolbypassrls:false,rolcreaterole:false}]};if(sql.includes('scoped_tickets_v4'))throw Error('database secret');return {rows:[]};},release(){released=true;}})};
  let response;
  const res={writeHead(status){this.status=status;},end(data){response=JSON.parse(data);}};
  await createTicketReader(()=>db,cfg)({headers:{authorization:token()}},res);
@@ -63,5 +63,5 @@ test('rejects privileged database connections before reading tickets',async()=>{
 });
 
 test('forged or missing organization scope is rejected without exposing records',async()=>{
- const db={connect:async()=>({query:async(sql)=>{if(sql.startsWith('SELECT rolname'))return {rows:[{rolname:'sd_api_login'}]};if(sql.includes('scoped_tickets_v3'))throw Object.assign(Error('private'),{code:'42501'});return {rows:[]}},release(){}})};let response;const res={writeHead(status){this.status=status;},end(data){response=JSON.parse(data)}};await createTicketReader(()=>db,cfg)({headers:{authorization:token(),'x-unit-id':'all'}},res);assert.equal(res.status,403);assert.deepEqual(response,{error:'scope_forbidden'});
+ const db={connect:async()=>({query:async(sql)=>{if(sql.startsWith('SELECT rolname'))return {rows:[{rolname:'sd_api_login'}]};if(sql.includes('scoped_tickets_v4'))throw Object.assign(Error('private'),{code:'42501'});return {rows:[]}},release(){}})};let response;const res={writeHead(status){this.status=status;},end(data){response=JSON.parse(data)}};await createTicketReader(()=>db,cfg)({headers:{authorization:token(),'x-unit-id':'all'}},res);assert.equal(res.status,403);assert.deepEqual(response,{error:'scope_forbidden'});
 });

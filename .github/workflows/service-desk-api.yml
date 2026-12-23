@@ -3,10 +3,18 @@ on:
   push:
     paths:
       - 'service-desk/api/**'
+      - 'service-desk/tests/**'
+      - 'service-desk/authenticated.js'
+      - 'service-desk/technical-real.js'
+      - 'service-desk/index.html'
       - '.github/workflows/service-desk-api.yml'
   pull_request:
     paths:
       - 'service-desk/api/**'
+      - 'service-desk/tests/**'
+      - 'service-desk/authenticated.js'
+      - 'service-desk/technical-real.js'
+      - 'service-desk/index.html'
       - '.github/workflows/service-desk-api.yml'
   workflow_dispatch:
 permissions:
@@ -42,3 +50,9 @@ jobs:
           node --check server.cjs
           node --check tickets.cjs
           node --check auth.cjs
+      - name: Teste de interface isolado (desktop e celular)
+        working-directory: service-desk
+        run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund playwright
+          npx playwright install --with-deps chromium
+          node tests/scoped-ui.mjs

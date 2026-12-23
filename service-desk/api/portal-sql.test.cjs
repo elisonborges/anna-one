@@ -118,5 +118,56 @@ test('Portal scope and legacy identity links in isolated PostgreSQL', {skip:!url
   await manage(localMaster,parent,null);assert.equal((await q('SELECT anna_sd.portal_access_probe_v2($1,$2::jsonb) v',nonmaster,JSON.stringify([{id:inst,role:'technician'}]))).rows[0].v,true);
   await q("SET ROLE anna_sd_portal_reader");assert.equal((await catalog(master)).length,3);await assert.rejects(q('SELECT * FROM neon_auth."user"'),{code:'42501'});await q('RESET ROLE');
 
+  // Stage 3: representative ticket schema and cross-unit role isolation, including within a matrix.
+  await db.query(`CREATE TABLE anna_sd.tickets(id uuid DEFAULT gen_random_uuid() PRIMARY KEY,tenant_id uuid NOT NULL,requester_id uuid NOT NULL,unit_id uuid NOT NULL,category_code text NOT NULL,category_label text NOT NULL,protocol_year int NOT NULL,protocol_sequence bigint NOT NULL,public_protocol text NOT NULL,title text NOT NULL,description text NOT NULL,priority text DEFAULT 'normal',status text DEFAULT 'open',created_at timestamptz DEFAULT now());
+  CREATE TABLE anna_sd.protocol_counters(tenant_id uuid,year int,last_sequence bigint,PRIMARY KEY(tenant_id,year));
+  CREATE TABLE anna_sd.ticket_assignments(ticket_id uuid PRIMARY KEY,tenant_id uuid,technician_id uuid,assigned_at timestamptz DEFAULT now());
+  CREATE TABLE anna_sd.ticket_events(id uuid DEFAULT gen_random_uuid() PRIMARY KEY,tenant_id uuid,ticket_id uuid,actor_id uuid,kind text,note text,visibility text,created_at timestamptz DEFAULT now());
+  GRANT USAGE ON SCHEMA anna_sd TO anna_sd_api_runtime;
+  `);
+  await db.query(fs.readFileSync(__dirname+'/portal-scope-v3.sql','utf8'));
+  const otherLink=await manage(localMaster,other,null);
+  const multi=await sync(foreign,false,[{id:parent,role:'institution_admin'},{id:inst,role:'teacher'},{id:other,role:'technician'}]);
+  assert.equal(multi,newUser);
+  const tech=await sync(nonmaster,false,[{id:inst,role:'technician'}]);
+  const actor=async(id)=>q("SELECT set_config('anna_sd.actor_id',$1,false)",id);
+  const role=async(scope)=>(await q('SELECT anna_sd.scope_role_v3($1) v',scope)).rows[0].v;
+  const list=async(scope,technical=false)=>(await q('SELECT * FROM anna_sd.scoped_tickets_v3($1,$2)',scope,technical)).rows;
+  const create=async(scope,unitId,title)=>(await q('SELECT * FROM anna_sd.scoped_create_ticket_v3($1,$2,$3,$4,$5,$6,$7)',scope,unitId,'SUPORTE','Suporte',title,'Descrição sintética','normal')).rows[0];
+  const update=(scope,ticket,action,value,note)=>q('SELECT anna_sd.scoped_technical_update_v3($1,$2,$3,$4,$5)',scope,ticket,action,value,note);
+  const history=async(scope,ticket)=>(await q('SELECT * FROM anna_sd.scoped_history_v3($1,$2)',scope,ticket)).rows;
+  await q('SET ROLE anna_sd_api_runtime');await actor(multi);
+  assert.equal(await role(root.unit_id),'manager');assert.equal(await role(unitLink.unit_id),'requester');assert.equal(await role(otherLink.unit_id),'technician');assert.equal(await role('all'),null);assert.equal(await role(''),null);
+  assert.equal((await q('SELECT * FROM anna_sd.scope_options_v3()')).rows.length,3);
+  const rootTicket=await create(root.unit_id,root.unit_id,'Chamado matriz');
+  const ownBranch=await create(unitLink.unit_id,unitLink.unit_id,'Chamado filial próprio');
+  const otherTicket=await create(otherLink.unit_id,otherLink.unit_id,'Chamado outra organização');
+  await assert.rejects(create(root.unit_id,unitLink.unit_id,'Escopo adulterado'),{code:'42501'});
+  await assert.rejects(list('all'),{code:'42501'});await assert.rejects(list('',false),{code:'42501'});
+  await assert.rejects(list(unitLink.unit_id,true),{code:'42501'});
+  await assert.rejects(update(root.unit_id,ownBranch.id,'priority','high',''),{code:'42501'});
+  await assert.rejects(history(root.unit_id,ownBranch.id),{code:'42501'});
+  await actor(tech);const foreignBranch=await create(unitLink.unit_id,unitLink.unit_id,'Chamado filial técnico');
+  assert.equal((await list(unitLink.unit_id,true)).length,2);await assert.rejects(list(root.unit_id),{code:'42501'});
+  await update(unitLink.unit_id,ownBranch.id,'claim',null,'');
+  await update(unitLink.unit_id,ownBranch.id,'status','resolved','Solução fictícia');
+  assert.equal((await history(unitLink.unit_id,ownBranch.id)).length,2);
+  await actor(multi);assert.deepEqual((await list(unitLink.unit_id)).map(t=>t.id),[ownBranch.id]);assert.deepEqual((await list(root.unit_id)).map(t=>t.id),[rootTicket.id]);assert.deepEqual((await list(otherLink.unit_id)).map(t=>t.id),[otherTicket.id]);
+  assert.equal((await q('SELECT anna_sd.scoped_branding_tenant_v3($1) v',unitLink.unit_id)).rows[0].v,null);
+  assert.equal((await q('SELECT anna_sd.scoped_branding_tenant_v3($1) v',root.unit_id)).rows[0].v,root.tenant_id);
+  await actor(localMaster);assert.equal(await role('all'),'master');
+  await q('SELECT anna_sd.scoped_set_branding_v3($1,$2,$3,$4,$5,$6,$7)',root.unit_id,root.tenant_id,'Marca de teste','','Equipe','','');
+  assert.equal((await q('SELECT * FROM anna_sd.scoped_get_branding_v3($1,$2)',root.unit_id,root.tenant_id)).rows[0].display_name,'Marca de teste');
+  await assert.rejects(q('SELECT * FROM anna_sd.scoped_get_branding_v3($1,$2)',unitLink.unit_id,root.tenant_id),{code:'42501'});assert.equal((await list('all')).length,4);assert.equal((await list(unitLink.unit_id)).length,2);
+  await assert.rejects(update('all',ownBranch.id,'status','closed',''),{code:'42501'});
+  await assert.rejects(create('all',root.unit_id,'Global sem unidade'),{code:'42501'});
+  await update(unitLink.unit_id,ownBranch.id,'status','closed','');assert.equal((await history('all',ownBranch.id)).length,3);
+  assert.equal((await q('SELECT * FROM anna_sd.scoped_assignee_v3($1,$2)',unitLink.unit_id,tech)).rows.length,1);
+  assert.equal((await q('SELECT * FROM anna_sd.scoped_assignee_v3($1,$2)',root.unit_id,tech)).rows.length,0);
+  await assert.rejects(q('SELECT * FROM anna_sd.tickets'),{code:'42501'});
+  await q('RESET ROLE');await manage(localMaster,inst,parent,'disable');await q('SET ROLE anna_sd_api_runtime');await actor(multi);
+  assert.equal(await role(unitLink.unit_id),null);await assert.rejects(list(unitLink.unit_id),{code:'42501'});assert.equal(await role(root.unit_id),'manager');
+  await actor(localMaster);assert.equal((await list('all')).length,4);await q('RESET ROLE');
+
  }finally{await db.end();}
 });

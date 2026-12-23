@@ -24,12 +24,14 @@ function createBrandingHandler(poolFactory,config=process.env){
    await client.query('SET LOCAL ROLE anna_sd_api_runtime');
    await client.query("SELECT set_config('anna_sd.actor_id',$1,true)",[identity.id]);
    let result;
-   if(listTenants){result=await client.query('SELECT * FROM anna_sd.managed_branding_tenants_v1()');}
+   const scopeTenant=(await client.query('SELECT anna_sd.scoped_branding_tenant_v3($1) AS id',[req.headers['x-unit-id']||''])).rows[0]?.id;
+   if(!scopeTenant||(!listTenants&&scopeTenant!==tenantId)){await client.query('ROLLBACK');return send(res,403,{error:'scope_forbidden'}); }
+   if(listTenants){result=await client.query('SELECT tenant_id AS id,tenant_name AS name FROM anna_sd.scope_options_v3() WHERE unit_id::text=$1',[req.headers['x-unit-id']||'']);}
    else if(req.method==='GET'){
-    result=await client.query('SELECT * FROM anna_sd.get_tenant_email_branding_v1($1)',[tenantId]);
+    result=await client.query('SELECT * FROM anna_sd.scoped_get_branding_v3($1,$2)',[req.headers['x-unit-id']||'',tenantId]);
    }else{
     if(!data||['display_name','logo_url','signature','contact_email','contact_phone'].some(k=>typeof data[k]!=='string')){await client.query('ROLLBACK');return send(res,400,{error:'invalid_fields'});}
-    await client.query('SELECT anna_sd.set_tenant_email_branding_v1($1,$2,$3,$4,$5,$6)',[tenantId,data.display_name,data.logo_url,data.signature,data.contact_email,data.contact_phone]);
+    await client.query('SELECT anna_sd.scoped_set_branding_v3($1,$2,$3,$4,$5,$6,$7)',[req.headers['x-unit-id']||'',tenantId,data.display_name,data.logo_url,data.signature,data.contact_email,data.contact_phone]);
    }
    await client.query('COMMIT');
    return send(res,200,listTenants?{tenants:result.rows}:req.method==='GET'?{branding:result.rows[0]||null}:{saved:true});

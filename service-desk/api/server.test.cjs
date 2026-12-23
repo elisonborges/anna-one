@@ -12,12 +12,13 @@ test('health endpoint exposes no real-service claim', async () => {
   const data=await res.json();
   assert.equal(data.database,'not-configured');
   assert.equal(data.auth,'not-configured');
-  assert.equal(data.version,'0.13.0');
+  assert.equal(data.version,'0.14.0');
   for(const path of ['/api/v1/auth/login','/api/v1/auth/accept-invitation','/api/v1/master/invitations']) {
     const denied=await fetch('http://127.0.0.1:'+port+path,{method:'POST',body:'{}'}); assert.equal(denied.status,410);
   }
   const missing=await fetch('http://127.0.0.1:'+port+'/api/v1/tickets');
   assert.equal(missing.status,401);
+  const cors=await fetch('http://127.0.0.1:'+port+'/api/v1/tickets',{method:'OPTIONS',headers:{Origin:'https://annaone.com.br','Access-Control-Request-Headers':'X-Unit-Id'}});assert.equal(cors.status,204);assert.match(cors.headers.get('access-control-allow-headers'),/X-Unit-Id/);
  } finally {
   await new Promise((resolve,reject)=>server.close(err=>err?reject(err):resolve()));
  }

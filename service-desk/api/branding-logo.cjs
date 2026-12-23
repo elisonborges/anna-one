@@ -22,8 +22,8 @@ function createLogoHandler(poolFactory,config=process.env){
    const role=guard.rows[0];if(!role||role.rolsuper||role.rolbypassrls||role.rolcreaterole||role.rolname==='anna_sd_api_runtime')throw Error('unsafe role');
    await client.query('BEGIN');
    await client.query('SET LOCAL ROLE anna_sd_api_runtime');
-   if(upload)await client.query("SELECT set_config('anna_sd.actor_id',$1,true)",[identity.id]);
-   const result=upload?await client.query("SELECT anna_sd.save_tenant_branding_logo_v1($1,$2,decode($3,'base64')) AS id",[id,body.mime,body.base64]):await client.query('SELECT * FROM anna_sd.read_branding_logo_v1($1)',[id]);
+   if(upload){await client.query("SELECT set_config('anna_sd.actor_id',$1,true)",[identity.id]);const allowed=(await client.query('SELECT anna_sd.scoped_branding_tenant_v3($1) AS id',[req.headers['x-unit-id']||''])).rows[0]?.id;if(allowed!==id){await client.query('ROLLBACK');res.writeHead(403);return res.end();}}
+   const result=upload?await client.query("SELECT anna_sd.scoped_save_branding_logo_v3($1,$2,$3,decode($4,'base64')) AS id",[req.headers['x-unit-id']||'',id,body.mime,body.base64]):await client.query('SELECT * FROM anna_sd.read_branding_logo_v1($1)',[id]);
    await client.query('COMMIT');
    if(upload){res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify({logo_url:'https://anna-one.onrender.com/api/v1/branding-logo/'+result.rows[0].id}));}
    if(!result.rows.length){res.writeHead(404);return res.end();}

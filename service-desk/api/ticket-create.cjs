@@ -22,7 +22,7 @@ function createTicketWriter(poolFactory,config=process.env){
    await client.query('BEGIN');
    await client.query('SET LOCAL ROLE anna_sd_api_runtime');
    await client.query("SELECT set_config('anna_sd.actor_id',$1,true)",[identity.id]);
-   const result=await client.query('SELECT * FROM anna_sd.create_ticket_v1($1,$2,$3,$4,$5,$6)',[data.unit_id,data.category_code,data.category_label,data.title,data.description,data.priority||'normal']);
+   const result=await client.query('SELECT * FROM anna_sd.scoped_create_ticket_v3($1,$2,$3,$4,$5,$6,$7)',[req.headers['x-unit-id']||'',data.unit_id,data.category_code,data.category_label,data.title,data.description,data.priority||'normal']);
    await client.query('COMMIT');
    // A confirmed ticket must never be rolled back because of an email delivery failure.
    // Resolve recipient in a separate restricted transaction after committing the ticket.

@@ -20,12 +20,12 @@ function createTicketReader(poolFactory, config=process.env) {
      await client.query('BEGIN READ ONLY');
      await client.query('SET LOCAL ROLE anna_sd_api_runtime');
      await client.query("SELECT set_config('anna_sd.actor_id', $1, true)",[identity.id]);
-     const result=await client.query('SELECT id, public_protocol, title, description, category_label, status, priority, created_at FROM anna_sd.tickets ORDER BY created_at DESC LIMIT 50');
+     const result=await client.query('SELECT * FROM anna_sd.scoped_tickets_v3($1,false)',[req.headers['x-unit-id']||'']);
      await client.query('COMMIT');
      return send(res,200,{tickets:result.rows});
-   } catch (_) {
-     if(client) { try { await client.query('ROLLBACK'); } catch (_) {} }
-     return send(res,503,{error:'service_unavailable'});
+   } catch (error) {
+     if(client) { try { await client.query('ROLLBACK'); } catch (error) {} }
+     return send(res,error.code==='42501'?403:503,{error:error.code==='42501'?'scope_forbidden':'service_unavailable'});
    } finally { if(client) client.release(); }
  };
 }

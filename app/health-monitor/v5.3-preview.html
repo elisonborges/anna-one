@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Health Monitor v5.9 — AnnA One</title>
+<title>Health Monitor v6.0 — AnnA One</title>
 <style>
 :root{font-family:Inter,Segoe UI,Arial,sans-serif;color:#153454;background:#f2f6fb}
 *{box-sizing:border-box}body{margin:0;font-size:14px}header{background:#102d50;color:#fff;padding:16px max(16px,calc((100vw - 1220px)/2));display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap}
@@ -114,7 +114,7 @@ body.login-mode #loginFooter small{font-size:10px}
 .hm-services{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}.hm-service{background:#fff;border:1px solid #dce6f1;border-radius:12px;padding:14px;display:grid;gap:8px}.hm-service>div{display:flex;align-items:center;justify-content:space-between;gap:10px}.hm-service small{font-size:12px;line-height:1.4}.hm-chip{border-radius:999px;padding:5px 8px;font-size:11px;font-weight:700;white-space:nowrap;background:#edf3fa}.hm-chip.good{background:#e6f5ed;color:#126541}.hm-chip.fail{background:#fae9ea;color:#982e3a}.hm-chip.stale{background:#fff4dd;color:#815b12}
 @media(max-width:1000px){.hm-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:680px){.hm-sidebar{position:static}}
 
-/* v5.9 — serviço e histórico, baseado nas amostras existentes */
+/* v6.0 — serviço e histórico, baseado nas amostras existentes */
 .hm-overview{padding:22px 24px}
 .hm-stats{gap:10px}.hm-stats article{border:1px solid #e1eaf5;border-radius:11px;background:#fbfcfe;box-shadow:none}
 .hm-stats strong{font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}
@@ -136,7 +136,7 @@ body.login-mode #loginFooter small{font-size:10px}
 .hm-service>small{font-size:11px;color:#748ba5}
 @media(max-width:680px){.hm-overview{padding:16px}.hm-services{grid-template-columns:1fr}.hm-collection{align-items:flex-start}}
 
-/* v5.9 — legibilidade do menu principal, acima das regras antigas */
+/* v6.0 — legibilidade do menu principal, acima das regras antigas */
 #workspace>nav.hm-sidebar{
   display:flex;align-items:center;flex-wrap:wrap;gap:7px 8px;
   background:#f7faff;border:1px solid #cbd9e9;border-radius:14px;
@@ -199,9 +199,9 @@ body.login-mode #loginFooter small{font-size:10px}
 #workspace>nav.hm-sidebar a.hm-wall-open[hidden]{display:none!important}
 @media(max-width:680px){#workspace>nav.hm-sidebar a.hm-wall-open{flex:1 1 150px}}
 </style><link rel="icon" href="https://annaone.com.br/assets/anna-symbol.svg" type="image/svg+xml">
-<script type="module" src="./central.mjs?v=5.9-r1"></script></head><body class="login-mode">
-<header class="anna-module-header"><a class="anna-module-brand" href="../../" aria-label="AnnA One — página inicial"><img src="../../assets/anna-symbol.svg" alt="" width="43" height="43"><span class="anna-brand-copy"><strong>AnnA <span>One</span></strong><small>TECNOLOGIA E EDUCAÇÃO JUNTAS</small></span></a><div class="header-tools"><label for="orgSelect" hidden>Organização <select id="orgSelect" disabled><option>Entre para consultar</option></select></label><span class="badge">v5.9</span><a class="back" href="../">← Voltar ao portal</a><button type="button" id="logout" class="header-logout" hidden>Sair</button></div></header>
-<section class="panel" id="authPanel"><div class="login-brand"><img src="../../assets/anna-symbol.svg" alt="" width="38" height="38"><div><strong>AnnA Health Monitor</strong><small>AnnA One</small></div></div><h2>Acessar sua conta</h2><p class="login-description">Acesse somente com sua conta do Portal AnnA One.</p><div id="loginForm"><a class="back" href="../login-neon.html">Entrar pelo Portal AnnA One</a><button type="button" id="retryCentral">Tentar novamente</button></div><p id="authMessage" role="status">Conectando...</p></section><footer id="loginFooter">© 2026 AnnA One. Todos os direitos reservados.<div>Health Monitor · Projeto e desenvolvimento original.</div></footer><main id="workspace" hidden><div class="workspace-heading"><div><h1>Health Monitor <span class="version">v5.9</span></h1><p>Monitoramento operacional e segurança da AnnA One.</p></div><div class="heading-summary"><div class="summary-item"><strong id="summaryMonitors">0</strong><small>Monitores cadastrados</small></div><div class="summary-item"><strong>Master</strong><small>Plataforma AnnA One</small></div></div></div><nav class="panel hm-sidebar" aria-label="Navegação"><p class="hm-nav-label">OPERAÇÃO</p><button type="button" id="overviewNav" data-view="overview" aria-pressed="true" hidden>Visão Geral</button><a id="openTelao" class="hm-wall-open" href="./gestao-a-vista.html" target="_blank" rel="noopener noreferrer" hidden>▣ Gestão à Vista ↗</a><button type="button" id="alertsNav" data-view="alerts" aria-pressed="false" hidden>Alertas e prevenção</button><button type="button" data-view="shared" aria-pressed="false">Serviços e infraestrutura</button><span class="hm-group-divider" aria-hidden="true"></span><p class="hm-nav-label">GESTÃO</p><button type="button" id="institutionWatchNav" data-view="institutionWatch" aria-pressed="false">Saúde institucional</button><button type="button" data-view="monitors" aria-pressed="false">Meus monitores</button><button type="button" data-view="dashboards" aria-pressed="false">Meus dashboards</button><button type="button" id="auditNav" data-view="audit" aria-pressed="false" hidden>Auditoria e Segurança</button><button type="button" id="adminNav" data-view="admin" aria-pressed="false" hidden>Administrar acessos</button></nav><div>
+<script type="module" src="./central.mjs?v=6.0-incident-1"></script></head><body class="login-mode">
+<header class="anna-module-header"><a class="anna-module-brand" href="../../" aria-label="AnnA One — página inicial"><img src="../../assets/anna-symbol.svg" alt="" width="43" height="43"><span class="anna-brand-copy"><strong>AnnA <span>One</span></strong><small>TECNOLOGIA E EDUCAÇÃO JUNTAS</small></span></a><div class="header-tools"><label for="orgSelect" hidden>Organização <select id="orgSelect" disabled><option>Entre para consultar</option></select></label><span class="badge">v6.0</span><a class="back" href="../">← Voltar ao portal</a><button type="button" id="logout" class="header-logout" hidden>Sair</button></div></header>
+<section class="panel" id="authPanel"><div class="login-brand"><img src="../../assets/anna-symbol.svg" alt="" width="38" height="38"><div><strong>AnnA Health Monitor</strong><small>AnnA One</small></div></div><h2>Acessar sua conta</h2><p class="login-description">Acesse somente com sua conta do Portal AnnA One.</p><div id="loginForm"><a class="back" href="../login-neon.html">Entrar pelo Portal AnnA One</a><button type="button" id="retryCentral">Tentar novamente</button></div><p id="authMessage" role="status">Conectando...</p></section><footer id="loginFooter">© 2026 AnnA One. Todos os direitos reservados.<div>Health Monitor · Projeto e desenvolvimento original.</div></footer><main id="workspace" hidden><div class="workspace-heading"><div><h1>Health Monitor <span class="version">v6.0</span></h1><p>Monitoramento operacional e segurança da AnnA One.</p></div><div class="heading-summary"><div class="summary-item"><strong id="summaryMonitors">0</strong><small>Monitores cadastrados</small></div><div class="summary-item"><strong>Master</strong><small>Plataforma AnnA One</small></div></div></div><nav class="panel hm-sidebar" aria-label="Navegação"><p class="hm-nav-label">OPERAÇÃO</p><button type="button" id="overviewNav" data-view="overview" aria-pressed="true" hidden>Visão Geral</button><a id="openTelao" class="hm-wall-open" href="./gestao-a-vista.html" target="_blank" rel="noopener noreferrer" hidden>▣ Gestão à Vista ↗</a><button type="button" id="alertsNav" data-view="alerts" aria-pressed="false" hidden>Alertas e prevenção</button><button type="button" data-view="shared" aria-pressed="false">Serviços e infraestrutura</button><span class="hm-group-divider" aria-hidden="true"></span><p class="hm-nav-label">GESTÃO</p><button type="button" id="institutionWatchNav" data-view="institutionWatch" aria-pressed="false">Saúde institucional</button><button type="button" data-view="monitors" aria-pressed="false">Meus monitores</button><button type="button" data-view="dashboards" aria-pressed="false">Meus dashboards</button><button type="button" id="auditNav" data-view="audit" aria-pressed="false" hidden>Auditoria e Segurança</button><button type="button" id="adminNav" data-view="admin" aria-pressed="false" hidden>Administrar acessos</button></nav><div>
 <section class="panel hm-overview" id="overview" hidden><div class="hm-heading"><div><small>CENTRAL DE OPERAÇÕES</small><h2>Visão Geral</h2><p>Saúde operacional, evolução das verificações e situações que exigem atenção.</p></div><button id="overviewRefresh" type="button">Atualizar</button></div><div class="hm-stats"><article><small>Serviços registrados</small><strong id="overviewTotal">—</strong></article><article><small>Acessíveis / saudáveis</small><strong id="overviewHealthy">—</strong></article><article><small>Falhas recentes</small><strong id="overviewFailures">—</strong></article><article><small>Dados desatualizados</small><strong id="overviewStale">—</strong></article></div><div class="hm-collection"><span class="hm-live-dot" aria-hidden="true"></span><span id="overviewUpdated">Última coleta: —</span> · <span id="overviewState">Aguardando consulta</span></div><div class="hm-overview-summary"><div><h2>Panorama das últimas verificações</h2><p>Sequência das 12 amostras mais recentes por serviço; cinza indica ausência de amostra, não falha.</p></div><div class="hm-legend"><span><i class="hm-indicator hm-good"></i>Positiva</span><span><i class="hm-indicator hm-bad"></i>Falha</span><span><i class="hm-indicator hm-unknown"></i>Sem dado</span></div></div><h2>Serviços monitorados</h2><div class="hm-filters"><label>Buscar serviço<input id="overviewSearch" type="search" placeholder="Flow, Portal, LabPC..."></label><label>Estado<select id="overviewFilter"><option value="all">Todos</option><option value="healthy">Saudáveis</option><option value="failure">Falhas</option><option value="stale">Dados antigos</option></select></label><label>Categoria<select id="overviewCategory"><option value="all">Todas as categorias</option><option value="apps">Aplicações</option><option value="infrastructure">Infraestrutura e autenticação</option></select></label></div><div id="overviewList" class="hm-services" aria-live="polite"></div><p class="hm-meta">Acessibilidade pública de páginas e arquivos não comprova autenticação, IA ou operações internas. Monitores de clientes ainda não possuem checagem automática ativa.</p></section>
 <section class="panel" id="monitors"><h2>Meus monitores</h2><p>Monitores salvos por organização. As verificações automáticas ainda não estão habilitadas.</p>
 <button id="new" type="button">+ Adicionar monitor</button>
@@ -221,6 +221,10 @@ body.login-mode #loginFooter small{font-size:10px}
 <div id="watchCounts" class="grid" aria-live="polite"></div><p id="watchMessage" role="status"></p>
 <div class="audit-filters"><label>Filtrar<select id="watchFilter"><option value="all">Todos</option><option value="active">Em acompanhamento</option><option value="attention">Requer atenção</option><option value="paused">Pausados</option></select></label><label>Buscar<input id="watchSearch" type="search" placeholder="Nome do serviço"></label></div>
 <div style="overflow-x:auto"><table style="width:100%;min-width:560px;border-collapse:collapse"><thead><tr><th style="text-align:left">Serviço</th><th style="text-align:left">Acompanhamento</th><th style="text-align:left">Última coleta</th><th>Ações</th></tr></thead><tbody id="watchRows"></tbody></table></div>
+<div id="incidentPanel" style="margin-top:18px"><div class="hm-heading"><div><small>INTEGRAÇÃO OPERACIONAL</small><h3>Incidentes e chamados</h3><p>Encaminhe somente falhas recorrentes de páginas públicas em acompanhamento. Nenhuma ocorrência ou chamado será criado automaticamente.</p></div><button id="incidentPolicy" type="button" hidden>Autorizar integração</button></div><p id="incidentMessage" role="status"></p>
+<p><a href="../../connect/admin.html" target="_blank" rel="noopener">Abrir AnnA Connect</a> · <a href="../../service-desk/" target="_blank" rel="noopener">Abrir Service Desk</a></p>
+<div style="overflow-x:auto"><table style="width:100%;min-width:620px;border-collapse:collapse"><thead><tr><th>Serviço e data</th><th>Ocorrência Connect</th><th>Chamado Service Desk</th><th>Ação</th></tr></thead><tbody id="incidentRows"></tbody></table></div>
+<form id="incidentLinkForm" hidden class="panel" style="margin-top:12px"><h3>Vincular chamado existente</h3><p>Somente chamados da organização selecionada, verificados pelo Service Desk. O vínculo não altera o chamado.</p><label>Chamado<select id="incidentTicket" required></select></label><button type="submit">Vincular chamado</button> <button type="button" id="incidentLinkCancel">Cancelar</button></form></div>
 <div id="watchAuditPanel" hidden><h3>Histórico da organização</h3><p>Até 100 alterações recentes.</p><div style="overflow-x:auto"><table style="width:100%;min-width:520px;border-collapse:collapse"><thead><tr><th>Data</th><th>Serviço</th><th>Ação</th><th>Responsável</th></tr></thead><tbody id="watchAuditRows"></tbody></table></div></div>
 <p>Monitores com endereço personalizado permanecem no cadastro, sem sondagem automática. Nenhum e-mail adicional é enviado por esta tela.</p></section>
 <section class="panel" id="alerts" hidden><div class="hm-heading"><div><small>GESTÃO PROATIVA · MASTER</small><h2>Alertas e prevenção</h2><p>Estados calculados a partir das sondagens. Uma falha isolada não confirma indisponibilidade; coleta atrasada é um estado separado.</p></div><button id="alertRefresh" type="button">Atualizar</button></div>
@@ -387,10 +391,12 @@ async function loadNativeOperations(force=false){
 }
 document.getElementById('nativeRefresh').addEventListener('click',()=>loadNativeOperations(true));
 let watchRows=[],watchGeneration=0,watchManaging=false,watchReleasing=false,watchBusy=false;
+let incidentPolicy={enabled:false,revision:0},incidentRows=[],incidentCanManage=false,incidentCanLink=false,incidentCanRelease=false,incidentBusy=false,incidentEditing=null;
 const watchLabels={not_released:'Não liberado',paused:'Pausado',no_sample:'Sem coleta',stale:'Coleta atrasada',accessible:'Página acessível',recurring_failure:'Falha recorrente de acesso',unconfirmed_failure:'Falha em observação'};
 const watchActionNames={release:'Liberar',revoke:'Revogar',pause:'Pausar',resume:'Acompanhar'};
 const watchAttention=r=>['no_sample','stale','recurring_failure','unconfirmed_failure'].includes(r.state);
-function clearWatch(){watchGeneration++;watchRows=[];watchManaging=false;watchReleasing=false;watchBusy=false;for(const id of ['watchRows','watchCounts','watchAuditRows'])document.getElementById(id)?.replaceChildren();for(const id of ['watchOrgName','watchMessage']){const e=document.getElementById(id);if(e)e.textContent=''}const panel=document.getElementById('watchAuditPanel');if(panel)panel.hidden=true}
+function clearIncidents(){incidentPolicy={enabled:false,revision:0};incidentRows=[];incidentCanManage=false;incidentCanLink=false;incidentCanRelease=false;incidentBusy=false;incidentEditing=null;document.getElementById('incidentRows')?.replaceChildren();document.getElementById('incidentTicket')?.replaceChildren();for(const id of ['incidentPolicy','incidentLinkForm']){const e=document.getElementById(id);if(e)e.hidden=true}const msg=document.getElementById('incidentMessage');if(msg)msg.textContent=''}
+function clearWatch(){clearIncidents();watchGeneration++;watchRows=[];watchManaging=false;watchReleasing=false;watchBusy=false;for(const id of ['watchRows','watchCounts','watchAuditRows'])document.getElementById(id)?.replaceChildren();for(const id of ['watchOrgName','watchMessage']){const e=document.getElementById(id);if(e)e.textContent=''}const panel=document.getElementById('watchAuditPanel');if(panel)panel.hidden=true}
 function renderWatch(){
  if(workspace.hidden||!activeOrg)return;const list=document.getElementById('watchRows'),counts=document.getElementById('watchCounts'),filter=document.getElementById('watchFilter').value,q=document.getElementById('watchSearch').value.trim().toLocaleLowerCase('pt-BR');
  list.replaceChildren();counts.replaceChildren();
@@ -403,19 +409,21 @@ function renderWatch(){
   if(watchReleasing&&!row.released)add('release');
   if(watchManaging&&row.released)add(row.enabled?'pause':'resume');
   if(watchReleasing&&row.released)add('revoke');
+  if(incidentPolicy.enabled&&incidentCanManage&&row.state==='recurring_failure'){const b=document.createElement('button');b.type='button';b.textContent='Encaminhar incidente';b.setAttribute('aria-label','Encaminhar incidente '+row.label);b.disabled=incidentBusy;b.addEventListener('click',()=>saveIncident({action:'open',service_code:row.service_code}));actions.append(b)}
   if(!actions.children.length)actions.textContent='Somente consulta';
   tr.append(nativeCell(row.label),state,nativeCell(nativeDate(row.last_checked)),actions);list.append(tr)
  }
 }
 async function loadWatch(){
  if(workspace.hidden||!activeOrg)return;const org=activeOrg,seq=++watchGeneration,msg=document.getElementById('watchMessage'),panel=document.getElementById('watchAuditPanel');
- watchRows=[];watchManaging=false;watchReleasing=false;renderWatch();document.getElementById('watchOrgName').textContent='Organização selecionada: '+(orgSelect.selectedOptions[0]?.textContent||'');
+ watchRows=[];watchManaging=false;watchReleasing=false;clearIncidents();renderWatch();document.getElementById('watchOrgName').textContent='Organização selecionada: '+(orgSelect.selectedOptions[0]?.textContent||'');
  panel.hidden=true;document.getElementById('watchAuditRows').replaceChildren();msg.textContent='Consultando sondagens autorizadas...';
  if(typeof HM.institutionWatch!=='function'){msg.textContent='Atualize a página para carregar o novo componente de monitoramento.';return;}
  const r=await HM.institutionWatch(org);if(seq!==watchGeneration||org!==activeOrg||workspace.hidden)return;
  if(r.error){msg.textContent='Consulta indisponível ou não autorizada.';return}
  watchRows=r.data||[];watchManaging=r.can_manage===true;watchReleasing=r.can_release===true;renderWatch();
  msg.textContent=watchRows.length?'Resultados de acesso público; sem novas coletas ou notificações.':'Nenhuma sondagem liberada pelo Master para esta organização.';
+ loadIncidents(org,seq);
  if(watchManaging){const a=await HM.institutionWatchAudit(org);if(seq!==watchGeneration||org!==activeOrg||workspace.hidden)return;panel.hidden=false;const list=document.getElementById('watchAuditRows');if(a.error||!a.data?.length){const tr=document.createElement('tr');tr.append(nativeCell(a.error?'Histórico indisponível':'Nenhuma alteração registrada.'));list.append(tr)}else for(const row of a.data){const tr=document.createElement('tr');tr.append(nativeCell(nativeDate(row.changed_at)),nativeCell(nativeNames[row.service_code]||row.service_code),nativeCell(watchActionNames[row.action]||row.action),nativeCell(row.actor_role+' · '+row.actor_id));list.append(tr)}}
 }
 async function mutateWatch(row,action){
@@ -423,10 +431,42 @@ async function mutateWatch(row,action){
  try{const r=await HM.saveInstitutionWatch(org,{service_code:row.service_code,revision:row.revision,action});if(seq!==watchGeneration||org!==activeOrg||workspace.hidden)return;await loadWatch();if(org!==activeOrg||workspace.hidden)return;msg.textContent=r.error?(r.error.message==='watch_conflict'?'Configuração alterada em outra sessão. Confira e tente novamente.':'Não foi possível alterar o acompanhamento.'):'Acompanhamento atualizado. Alteração auditada.';
  }finally{if(org===activeOrg){watchBusy=false;renderWatch()}}
 }
+function renderIncidents(){
+ const body=document.getElementById('incidentRows'),btn=document.getElementById('incidentPolicy');body.replaceChildren();btn.hidden=!incidentCanRelease;btn.disabled=incidentBusy;btn.textContent=incidentPolicy.enabled?'Desativar integração':'Autorizar integração';
+ for(const row of incidentRows){const tr=document.createElement('tr'),actions=nativeCell('');tr.append(nativeCell((nativeNames[row.service_code]||row.service_code)+' · '+nativeDate(row.observed_at)),nativeCell('#'+row.occurrence_id+' · '+({open:'Aberta',in_progress:'Em atendimento',resolved:'Resolvida',reopened:'Reaberta'}[row.occurrence_status]||row.occurrence_status)),nativeCell(row.ticket_number||(row.has_ticket?'Vinculado · consulte o Service Desk':'Ainda não vinculado')),actions);
+ if(incidentPolicy.enabled&&incidentCanLink&&!row.has_ticket&&!row.ticket_id){const b=document.createElement('button');b.type='button';b.textContent='Selecionar chamado';b.disabled=incidentBusy;b.addEventListener('click',()=>chooseIncidentTicket(row));actions.append(b)}else actions.textContent='—';
+ body.append(tr)}if(!incidentRows.length){const tr=document.createElement('tr'),td=nativeCell('Nenhum incidente encaminhado.');td.colSpan=4;tr.append(td);body.append(tr)}renderWatch();
+}
+async function loadIncidents(org,seq){
+ if(typeof HM.incidents!=='function')return;const r=await HM.incidents(org);if(org!==activeOrg||seq!==watchGeneration||workspace.hidden)return;const msg=document.getElementById('incidentMessage');
+ if(r.error){msg.textContent='Integração indisponível ou não autorizada.';return}
+ incidentPolicy=r.policy||{enabled:false,revision:0};incidentRows=r.data||[];incidentCanManage=r.can_manage===true;incidentCanLink=r.can_link===true;incidentCanRelease=r.can_release===true;renderIncidents();
+ msg.textContent=incidentPolicy.enabled?'Autorizado: encaminhamento manual ao Connect e vínculo verificado ao Service Desk.':'Integração desativada nesta organização. O Master precisa autorizá-la.';
+}
+async function saveIncident(body){
+ if(incidentBusy||!activeOrg||workspace.hidden)return;const org=activeOrg,seq=watchGeneration,msg=document.getElementById('incidentMessage');incidentBusy=true;renderIncidents();
+ try{const r=await HM.saveIncident(org,body);if(org!==activeOrg||seq!==watchGeneration||workspace.hidden)return;
+ if(r.error){msg.textContent=({failure_not_confirmed:'A falha deixou de ser recorrente ou a coleta está desatualizada.',incident_conflict:'Alteração concorrente ou chamado já vinculado.',service_desk_access_required:'O Service Desk não confirmou seu acesso a este chamado.',service_desk_unavailable:'Service Desk indisponível. Nenhum vínculo foi gravado.'}[r.error.message]||'Não foi possível concluir a operação.');return}
+ incidentEditing=null;document.getElementById('incidentLinkForm').hidden=true;await loadIncidents(org,seq);if(org!==activeOrg||seq!==watchGeneration||workspace.hidden)return;
+ msg.textContent=({existing:'Registro existente reutilizado; nenhuma duplicidade.',created:'Ocorrência aberta no Connect.',linked:'Chamado existente vinculado e auditado.',updated:'Autorização atualizada.',unchanged:'Nenhuma alteração necessária.'}[r.status]||'Operação concluída.');
+ }finally{if(org===activeOrg&&seq===watchGeneration){incidentBusy=false;renderIncidents()}}
+}
+async function chooseIncidentTicket(row){
+ if(incidentBusy||!incidentCanLink||!incidentPolicy.enabled)return;const org=activeOrg,seq=watchGeneration,msg=document.getElementById('incidentMessage');incidentBusy=true;renderIncidents();
+ try{const r=await HM.incidentTickets(org);if(org!==activeOrg||seq!==watchGeneration||workspace.hidden)return;const select=document.getElementById('incidentTicket');select.replaceChildren();
+ if(r.error){msg.textContent=r.error.message==='service_desk_access_required'?'Service Desk não confirmou vínculo com esta organização.':'Consulta ao Service Desk indisponível.';return}
+ if(!r.data?.length){msg.textContent='Nenhum chamado disponível. Abra o Service Desk para registrar um chamado, se necessário.';return}
+ const blank=document.createElement('option');blank.value='';blank.textContent='Selecione um chamado';select.append(blank);for(const t of r.data){const option=document.createElement('option');option.value=t.id;option.textContent=t.number+' · '+t.status;select.append(option)}incidentEditing=row.id;document.getElementById('incidentLinkForm').hidden=false;document.getElementById('incidentLinkForm').scrollIntoView({block:'nearest'});
+ }finally{if(org===activeOrg&&seq===watchGeneration){incidentBusy=false;renderIncidents()}}
+}
+document.getElementById('incidentPolicy').addEventListener('click',()=>saveIncident({action:'policy',enabled:!incidentPolicy.enabled,revision:incidentPolicy.revision}));
+document.getElementById('incidentLinkCancel').addEventListener('click',()=>{incidentEditing=null;document.getElementById('incidentLinkForm').hidden=true});
+document.getElementById('incidentLinkForm').addEventListener('submit',e=>{e.preventDefault();const id=document.getElementById('incidentTicket').value;if(incidentEditing&&id)saveIncident({action:'link',incident_id:incidentEditing,ticket_id:id})});
+
 document.getElementById('watchRefresh').addEventListener('click',()=>{if(!watchBusy)loadWatch()});
 document.getElementById('watchFilter').addEventListener('change',renderWatch);
 document.getElementById('watchSearch').addEventListener('input',renderWatch);
-setInterval(()=>{if(!workspace.hidden&&!document.hidden&&!watchBusy&&!document.getElementById('institutionWatch')?.hidden)loadWatch()},60000);
+setInterval(()=>{if(!workspace.hidden&&!document.hidden&&!watchBusy&&!incidentBusy&&!incidentEditing&&!document.getElementById('institutionWatch')?.hidden)loadWatch()},60000);
 
 let alertRows=[],alertEditing=null,alertBusy=false;
 const alertLabels={disabled:'Avaliação pausada',no_sample:'Sem coleta',stale:'Coleta atrasada',confirmed_failure:'Falha recorrente',single_failure:'Falha em observação',latency_warning:'Lentidão recorrente',single_latency:'Lentidão em observação',healthy:'Normal'};

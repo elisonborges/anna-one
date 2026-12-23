@@ -5,3 +5,5 @@
 - Restricted Edge API uses central context on every request, fixed telemetry projections with explicit pagination, and scoped monitor actions. Browser access to protected telemetry and monitor tables is revoked only after live verification. Sanitized public status and service role collection untouched.
 - Seven synthetic Edge tests, nine Chromium role/resolution cases, and inline JS syntax. Real authenticated Master and negative HTTP checks required before completing rollout. No synthetic production monitor rows.
 - Collector v1.2 stays unchanged; automatic polling delay and production institutional role pilot still pending.
+
+- Homologação real do relatório v5.2 identificou função comparativa com argumento excedente, corrigido e coberto por fixture com amostras de dois períodos.

@@ -1,0 +1,30 @@
+import {importAssets} from './import-assets.js';
+import {assets} from './assets.js';
+import {authorize,context} from './auth.js';
+const ORIGIN='https://annaone.com.br';
+const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
+const cors={'Access-Control-Allow-Origin':ORIGIN,'Access-Control-Allow-Headers':'authorization, content-type, x-organization-id','Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Vary':'Origin'};
+export default {
+ async fetch(request,env={}){
+  const url=new URL(request.url),path=url.pathname,origin=request.headers.get('Origin');
+  const json=(data,status=200,extra={})=>new Response(JSON.stringify(data),{status,headers:{...headers,...(origin===ORIGIN?cors:{}),...extra}});
+  if(origin&&origin!==ORIGIN)return json({error:'origin_not_allowed'},403);
+  if(request.method==='OPTIONS')return origin===ORIGIN?new Response(null,{status:204,headers:cors}):json({error:'origin_not_allowed'},403);
+  if(path==='/api/v1/health'){
+   if(request.method!=='GET')return json({error:'method_not_allowed'},405,{Allow:'GET'});
+   let database='not_configured';
+   if(env.DATABASE_URL)try{const {neon}=await import('@neondatabase/serverless');const rows=await neon(env.DATABASE_URL)`SELECT 1 AS ok`;database=rows[0]?.ok===1?'reachable':'unavailable';}catch{database='unavailable';}
+   return json({service:'anna-inventory',version:'0.1.3',status:'ok',stage:'master-pilot',database,authentication:env.AUTHORITY?'portal-only':'not_configured'});
+  }
+  if(path==='/api/v1/context'||path==='/api/v1/session'){
+   if(request.method!=='GET')return json({error:'method_not_allowed'},405,{Allow:'GET'});
+   const result=path.endsWith('/context')?await context(request,env):await authorize(request,env,'inventory.read');
+   return result.status===200?json(result.context):json({error:result.error},result.status);
+  }
+  if(path==='/api/v1/import')return importAssets(request,env,json);
+  if(/^\/api\/v1\/assets(?:\/[^/]+)?$/.test(path))return assets(request,env,json);
+  if(path.startsWith('/api/'))return json({error:'not_found'},404);
+  if(path==='/'&&request.method==='GET')return Response.redirect('https://annaone.com.br/inventory/',302);
+  return json({error:'not_found'},404);
+ }
+};

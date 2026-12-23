@@ -1,0 +1,1 @@
+Release mirror v0.1.3. Canonical repository: https://github.com/elisonborges/anna-inventory ; source head 171b699a260cba4fcb3342ce750f7b48a45f81ea. Deploy from this snapshot through existing AnnA One Cloudflare credentials; update only from a reviewed release.

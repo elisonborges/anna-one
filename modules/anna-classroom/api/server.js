@@ -90,9 +90,9 @@ return async function handler(req,res){
  res.setHeader('X-Frame-Options','DENY');
  if(req.method==='OPTIONS')return requestedOrigin&&allowedOrigins.has(requestedOrigin)?send(res,204,{}):send(res,403,{error:'Origem não autorizada'});
  const requestUrl=new URL(req.url||'/', 'http://localhost'),pathname=requestUrl.pathname;
- if(pathname==='/health'&&req.method==='GET')return send(res,200,{status:'ok',service:'anna-classroom-api',version:'0.3.4'});
+ if(pathname==='/health'&&req.method==='GET')return send(res,200,{status:'ok',service:'anna-classroom-api',version:'0.3.5'});
  if(!['GET','POST'].includes(req.method))return send(res,405,{error:'Método não permitido'});
- if(!['/v1/classes','/v1/students','/v1/enrollments','/v1/lessons','/v1/assignments','/v1/submissions','/v1/overview','/v1/access','/v1/eduplay/share','/v1/resources/share','/v1/teaching-assignments','/v1/teaching-assignments/status','/v1/teaching-assignments/history','/v1/teacher-directory','/v1/student-directory','/v1/student-accounts','/v1/student-accounts/status','/v1/student-accounts/history','/v1/assignments/visibility','/v1/student/activities','/v1/student/submissions','/v1/student/receipts','/v1/rubrics','/v1/evaluations','/v1/evaluations/history','/v1/evaluations/save','/v1/evaluations/action','/v1/materials','/v1/materials/history','/v1/materials/action','/v1/student/materials'].includes(pathname))return send(res,404,{error:'Rota inexistente'});
+ if(!['/v1/classes','/v1/students','/v1/enrollments','/v1/lessons','/v1/assignments','/v1/submissions','/v1/overview','/v1/access','/v1/eduplay/share','/v1/resources/share','/v1/teaching-assignments','/v1/teaching-assignments/status','/v1/teaching-assignments/history','/v1/teacher-directory','/v1/student-directory','/v1/student-accounts','/v1/student-accounts/status','/v1/student-accounts/history','/v1/assignments/visibility','/v1/student/activities','/v1/student/submissions','/v1/student/receipts','/v1/rubrics','/v1/evaluations','/v1/evaluations/history','/v1/evaluations/save','/v1/evaluations/action','/v1/materials','/v1/materials/history','/v1/materials/action','/v1/student/materials','/v1/display','/v1/display/policy','/v1/display/revoke'].includes(pathname))return send(res,404,{error:'Rota inexistente'});
  try{
   let userId;
   try { userId=await authenticate(req,jwks,authIssuer); }
@@ -111,6 +111,12 @@ return async function handler(req,res){
   const client=await pool.connect();
   try{
    const access=await permission(client,userId,institutionId,pathname,req.method);
+   if(pathname==='/v1/display'&&req.method==='GET'){
+    const result=await client.query('SELECT anna_classroom.display_management($1,$2) AS config',[userId,institutionId]);
+    if(!result.rows[0]?.config)return send(res,403,{error:'Integração não autorizada'});
+    return send(res,200,result.rows[0].config);
+   }
+   if(['/v1/display/policy','/v1/display/revoke'].includes(pathname)&&req.method!=='POST')return send(res,405,{error:'Método não permitido'});
    if(req.method==='GET'&&['/v1/materials','/v1/student/materials'].includes(pathname)){
     const search=(requestUrl.searchParams.get('q')||'').trim(),offset=Number(requestUrl.searchParams.get('offset')||0);
     if(search.length>150||!Number.isInteger(offset)||offset<0||offset>100000)return send(res,400,{error:'Pesquisa inválida'});
@@ -253,6 +259,28 @@ return async function handler(req,res){
    if(req.headers['content-type']?.split(';')[0]?.trim()!=='application/json')return send(res,415,{error:'Esperado application/json'});
    const data=await body(req);
    if(!data||typeof data!=='object'||Array.isArray(data))return send(res,400,{error:'Objeto JSON necessário'});
+   if(pathname==='/v1/display/policy'){
+    if(Object.keys(data).length!==1||typeof data.enabled!=='boolean')return send(res,400,{error:'Configuração inválida'});
+    const result=await client.query('SELECT anna_classroom.set_display_policy($1,$2,$3) AS ok',[userId,institutionId,data.enabled]);
+    return result.rows[0]?.ok?send(res,200,{enabled:data.enabled}):send(res,403,{error:'Somente o Master pode habilitar integração de instituição autorizada'});
+   }
+   if(pathname==='/v1/display/revoke'){
+    if(Object.keys(data).length!==1||!UUID.test(String(data.id||'')))return send(res,400,{error:'Aviso inválido'});
+    const result=await client.query('SELECT anna_classroom.revoke_display_notice($1,$2,$3) AS ok',[userId,institutionId,data.id]);
+    return result.rows[0]?.ok?send(res,200,{revoked:true}):send(res,409,{error:'Aviso não autorizado ou já retirado'});
+   }
+   if(pathname==='/v1/display'){
+    const fields=['id','class_id','assignment_id','channel_id','screen_id','template','event_date','event_time','starts_at','ends_at','confirmed'];
+    const date=x=>typeof x==='string'&&/^20[0-9]{2}-[0-9]{2}-[0-9]{2}$/.test(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
+    const stamp=x=>typeof x==='string'&&/^20[0-9]{2}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?-03:00$/.test(x)&&date(x.slice(0,10))&&Number.isFinite(Date.parse(x));
+    if(!Object.keys(data).every(k=>fields.includes(k))||![data.id,data.channel_id,data.screen_id].every(x=>UUID.test(String(x||'')))||
+      ![data.class_id,data.assignment_id].every(x=>x===null||UUID.test(String(x||'')))||!['avaliacoes','evento_escolar','reuniao'].includes(data.template)||
+      !date(data.event_date)||!(data.event_time===null||typeof data.event_time==='string'&&/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(data.event_time))||
+      !stamp(data.starts_at)||!stamp(data.ends_at)||Date.parse(data.ends_at)<=Date.now()||Date.parse(data.ends_at)<=Date.parse(data.starts_at)||Date.parse(data.ends_at)-Date.parse(data.starts_at)>31*86400000||data.confirmed!==true)
+      return send(res,400,{error:'Informe modelo fixo, tela, turma, datas e confirmação válidas'});
+    const result=await client.query('SELECT anna_classroom.publish_display_notice($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) AS id',[userId,institutionId,data.id,data.class_id,data.assignment_id,data.channel_id,data.screen_id,data.template,data.event_date,data.event_time,data.starts_at,data.ends_at]);
+    return result.rows[0]?.id?send(res,201,{item:{id:result.rows[0].id}}):send(res,409,{error:'Integração, atividade, tela ou instituição não autorizada; confira o histórico'});
+   }
    if(pathname==='/v1/materials'){
     const id=data.id??null,assignment=data.teaching_assignment_id??null,description=data.description??'';
     if((id!==null&&!UUID.test(String(id)))||!UUID.test(String(data.class_id||''))||(assignment!==null&&!UUID.test(String(assignment)))||

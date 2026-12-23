@@ -40,7 +40,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f database/003_central_access.sql
           psql -X -v ON_ERROR_STOP=1 -f database/003_central_access.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/central-assertions.sql
-          (cd api && npm install --no-save --no-package-lock && node --test --test-concurrency=1 teacher-scope.test.mjs student-scope.test.mjs evaluation-scope.test.mjs material-scope.test.mjs)
+          (cd api && npm install --no-save --no-package-lock && node --test --test-concurrency=1 teacher-scope.test.mjs student-scope.test.mjs evaluation-scope.test.mjs material-scope.test.mjs display-scope.test.mjs)
           npm install --no-save --no-package-lock playwright
           npx playwright install --with-deps chromium
           python3 -m http.server 8080 --bind 127.0.0.1 >/tmp/classroom-http.log 2>&1 &
@@ -49,6 +49,7 @@ jobs:
           node tests/student-scope-ui.mjs
           node tests/evaluation-scope-ui.mjs
           node tests/material-scope-ui.mjs
+          node tests/display-scope-ui.mjs
   publish:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: validate
@@ -73,12 +74,12 @@ jobs:
         run: |
           BASE='https://anna-classroom.elisonborg.workers.dev'
           for attempt in $(seq 1 15); do
-            if curl --fail --silent --show-error "$BASE/" | grep -Fq 'classroom-v034-20261222' &&
-               curl --fail --silent --show-error "$BASE/app.js?v=classroom-v034-20261222" -o /tmp/classroom-published.js &&
+            if curl --fail --silent --show-error "$BASE/" | grep -Fq 'classroom-v035-20261222' &&
+               curl --fail --silent --show-error "$BASE/app.js?v=classroom-v035-20261222" -o /tmp/classroom-published.js &&
                cmp -s /tmp/classroom-published.js modules/anna-classroom/public/app.js &&
-               curl --fail --silent --show-error "$BASE/styles.css?v=classroom-v034-20261222" -o /tmp/classroom-published.css &&
+               curl --fail --silent --show-error "$BASE/styles.css?v=classroom-v035-20261222" -o /tmp/classroom-published.css &&
                cmp -s /tmp/classroom-published.css modules/anna-classroom/public/styles.css; then
-              echo "Classroom v0.3.4: versão e assets confirmados."
+              echo "Classroom v0.3.5: versão e assets confirmados."
               exit 0
             fi
             sleep 4

@@ -11,6 +11,7 @@ const sections={
  atividades:["Atividades","Criar atividade","Entregas"],
  correcoes:["Correções","Feedback","Avaliações"],
  biblioteca:["Biblioteca","Materiais digitais"],
+ telas:["Avisos nas telas","Connect e Display"],
  "meus-materiais":["Meus materiais","Biblioteca da turma"],
  configuracoes:["Configurações","Instituição","Perfil"]
 };
@@ -57,7 +58,7 @@ function show(institution){
  document.querySelector(".top small").textContent=(activeRole==='teacher'?'Professor · ':activeRole==='student'?'Estudante · ':'Instituição: ')+institution.name;
  document.querySelectorAll('[data-view]').forEach(button=>{
   const view=button.dataset.view;
-  button.hidden=activeRole==='student'?!['minhas-atividades','minhas-entregas','meus-materiais','configuracoes'].includes(view):['minhas-atividades','minhas-entregas','meus-materiais'].includes(view)||(activeRole==='teacher'&&['turmas','estudantes'].includes(view));
+  button.hidden=activeRole==='student'?!['minhas-atividades','minhas-entregas','meus-materiais','configuracoes'].includes(view):['minhas-atividades','minhas-entregas','meus-materiais'].includes(view)||(activeRole==='teacher'&&['turmas','estudantes','telas'].includes(view));
  });
  document.querySelector(".notice").hidden=activeRole==='student';
  document.querySelector(".hero .eyebrow").textContent=activeRole==='student'?"Ambiente do estudante":"Gestão escolar";
@@ -245,9 +246,10 @@ function renderHome(target){
   ["Aulas","Planeje aulas vinculadas às turmas.","aulas"],
   ["Atividades","Crie atividades para suas aulas.","atividades"],
   ["Correções","Rubricas, avaliação e devolutivas com liberação institucional.","correcoes"],
-  ["Biblioteca","Materiais digitais por turma e disciplina.","biblioteca"]
+  ["Biblioteca","Materiais digitais por turma e disciplina.","biblioteca"],
+  ["Avisos nas telas","Divulgação institucional pelo Connect e Display.","telas"]
  ]){
-  if(activeRole==='teacher'&&['turmas','estudantes'].includes(item[2]))continue;
+  if(activeRole==='teacher'&&['turmas','estudantes','telas'].includes(item[2]))continue;
   const card=makeCard(item[0]);
   card.append(element("p",item[1]));
   const action=element("button","Abrir área","classroom-link-button");
@@ -262,6 +264,7 @@ async function renderWorkspace(key,target,version){
  const message=addStatus(status,"Consultando registros autorizados...");
  target.append(status);
  try{
+  if(key==="telas"){const config=await apiRequest("/v1/display");if(version!==renderVersion)return;status.remove();renderDisplayNotices(target,config,version);return;}
   if(["biblioteca","meus-materiais"].includes(key)){
    const lists=key==="biblioteca"?await Promise.all([apiRequest("/v1/classes"),apiRequest("/v1/teaching-assignments")]):[];
    if(version!==renderVersion)return;status.remove();renderLibrary(target,lists,version);return;
@@ -747,18 +750,79 @@ function renderLibrary(target,lists,stamp){
  searchForm.addEventListener("submit",e=>{e.preventDefault();load(0);});load(0);
 }
 
+const screenTemplates={evento_escolar:"Evento escolar",avaliacoes:"Calendário de avaliações",reuniao:"Reunião escolar"};
+const screenStates={scheduled:"Programado",active:"Na janela autorizada",disabled:"Desabilitado",revoked:"Retirado",expired:"Expirado"};
+const formatScreenDate=x=>typeof x==="string"&&/^20[0-9]{2}-[0-9]{2}-[0-9]{2}$/.test(x)?x.split("-").reverse().join("/"):String(x||"");
+const formatScreenStamp=x=>new Date(x).toLocaleString("pt-BR",{timeZone:"America/Fortaleza"});
+function renderDisplayNotices(target,config,stamp){
+ const inst=activeInstitution.id,current=()=>activeInstitution?.id===inst&&stamp===renderVersion;
+ const policy=makeCard("Integração Connect e Display");
+ addStatus(policy,config.enabled?"Integração habilitada pelo Master.":"Integração desabilitada. O Classroom funciona normalmente sem Display.");
+ addStatus(policy,"Somente modelos institucionais, data e horário são exibidos. Turma e atividade servem para controle interno; nunca são enviados nomes, notas, presença, respostas, títulos livres, arquivos ou links.");
+ if(config.master){
+  const toggle=element("button",config.enabled?"Desabilitar integração":"Habilitar integração","classroom-action");toggle.type="button";toggle.disabled=!config.enabled&&!config.module_enabled;
+  toggle.addEventListener("click",async()=>{if(!current()||!confirm(config.enabled?"Desabilitar e invalidar a geração de avisos?":"Habilitar somente nesta unidade? Nenhum aviso será publicado automaticamente."))return;toggle.disabled=true;
+   try{await apiRequest("/v1/display/policy",{method:"POST",body:JSON.stringify({enabled:!config.enabled})});if(current())navigate("telas");}catch(e){if(current())addStatus(policy,e.message);}finally{toggle.disabled=false;}
+  });policy.append(toggle);
+  if(!config.module_enabled)addStatus(policy,"O Classroom precisa estar habilitado para esta instituição no Portal.");
+ }
+ target.append(policy);
+ if(config.enabled&&config.module_enabled){
+  const pane=makeCard("Programar aviso");
+  const studio=element("a","Abrir Studio AnnA Display ↗","classroom-resource-link");studio.href="https://display.annaone.com.br/";studio.target="_blank";studio.rel="noopener noreferrer";pane.append(studio);
+  const help=addStatus(pane,"Selecione a tela empresarial vinculada no Studio. Use os identificadores do canal e da tela ou cole o link de Agendar aviso nesta tela (sem chave). Horário de Brasília.");
+  const importField=makeField("Link de agendamento do Display (opcional)","display_link","url");importField.querySelector("input").required=false;pane.append(importField);
+  const model=makeSelect("Modelo institucional","template",Object.entries(screenTemplates).map(([id,label])=>({id,label})),"Selecione o modelo");
+  const scope=makeSelect("Turma (opcional para aviso institucional)","class_id",[{id:"institution",label:"Unidade inteira"},...(config.classes||[]).map(x=>({id:x.id,label:x.name+" · "+x.school_year}))],"Selecione o escopo");
+  const activity=makeSelect("Atividade liberada (opcional)","assignment_id",[],"Sem atividade vinculada");activity.querySelector("select").required=false;
+  const channel=makeField("ID do canal","channel_id","text",36),screen=makeField("ID da tela","screen_id","text",36);
+  const eventDate=makeField("Data do evento","event_date","date"),eventTime=makeField("Horário do evento (opcional)","event_time","time");eventTime.querySelector("input").required=false;
+  const starts=makeField("Exibir a partir de (Brasília)","starts_at","datetime-local"),ends=makeField("Encerrar exibição (Brasília)","ends_at","datetime-local");
+  starts.querySelector("input").required=true;ends.querySelector("input").required=true;
+  const preview=element("p","Escolha modelo e data.","panel-feedback");pane.append(preview);
+  let requestId=null;
+  makeForm(pane,[scope,activity,model,channel,screen,eventDate,eventTime,starts,ends,confirmationField("Confirmo a divulgação institucional, sem dados pessoais, na tela selecionada.")],"Confirmar e programar","/v1/display",d=>{
+   if(!requestId)requestId=crypto.randomUUID();
+   if(d.template==="avaliacoes"&&!d.assignment_id)throw Error("Selecione uma atividade já liberada para avisos de avaliações.");
+   return {id:requestId,class_id:d.class_id==="institution"?null:d.class_id,assignment_id:d.assignment_id||null,channel_id:d.channel_id.trim(),screen_id:d.screen_id.trim(),template:d.template,event_date:d.event_date,event_time:d.event_time||null,starts_at:d.starts_at+"-03:00",ends_at:d.ends_at+"-03:00",confirmed:d.confirmed==="on"};
+  },"telas");
+  const form=pane.querySelector("form");scope.querySelector("select").value="institution";
+  const rebuild=()=>{const select=form.elements.assignment_id,old=select.value;select.replaceChildren(element("option","Sem atividade vinculada"));select.options[0].value="";
+   for(const a of config.activities||[]){if(a.class_id!==form.elements.class_id.value)continue;const o=element("option",a.title);o.value=a.id;select.append(o);}
+   select.value=[...select.options].some(o=>o.value===old)?old:"";select.disabled=form.elements.class_id.value==="institution"||form.elements.template.value==="reuniao";
+   if(select.disabled)select.value="";
+  };
+  scope.querySelector("select").addEventListener("change",rebuild);model.querySelector("select").addEventListener("change",rebuild);rebuild();
+  form.addEventListener("input",()=>{preview.textContent=(screenTemplates[form.elements.template.value]||"Modelo institucional")+(form.elements.event_date.value?" · "+formatScreenDate(form.elements.event_date.value):"")+(form.elements.event_time.value?" · "+form.elements.event_time.value:"");});
+  importField.querySelector("input").addEventListener("change",e=>{
+   try{const u=new URL(e.target.value);const uuid=/^[0-9a-f-]{36}$/i;if(u.origin!=="https://agenda.annaone.com.br"||u.pathname!=="/display/"||u.searchParams.get("institution_id")!==inst||!uuid.test(u.searchParams.get("channel_id")||"")||!uuid.test(u.searchParams.get("screen_id")||""))throw Error();
+    form.elements.channel_id.value=u.searchParams.get("channel_id");form.elements.screen_id.value=u.searchParams.get("screen_id");help.textContent="Canal e tela informados para esta unidade. A autorização será conferida no servidor.";
+   }catch{help.textContent="Link não corresponde a esta unidade. Use somente os identificadores do canal e da tela.";}
+  });
+  target.append(pane);
+ }
+ const history=makeCard("Publicações e histórico");
+ addStatus(history,"A janela autorizada não confirma exibição física. Após retirada ou desconexão, o aviso expira em até 20 segundos; avisos da Agenda têm prioridade.");
+ renderList(history,config.notices||[],x=>[screenTemplates[x.template]+" · "+formatScreenDate(x.event_date)+(x.event_time?" · "+x.event_time.slice(0,5):""),(x.class_name||"Unidade inteira")+" · "+screenStates[x.status]+" · "+formatScreenStamp(x.starts_at)+" a "+formatScreenStamp(x.ends_at)],"Nenhum aviso programado.",(row,x)=>{
+  if(x.revoked_at||x.status==="expired")return;
+  const revoke=element("button","Retirar aviso","classroom-link-button");revoke.type="button";row.append(revoke);
+  revoke.addEventListener("click",async()=>{if(!current()||!confirm("Retirar este aviso? O histórico será preservado."))return;revoke.disabled=true;try{await apiRequest("/v1/display/revoke",{method:"POST",body:JSON.stringify({id:x.id})});if(current())navigate("telas");}catch(e){if(current())addStatus(row,e.message);}finally{revoke.disabled=false;}});
+ });
+ target.append(history);
+}
+
 function display(key){
  let view=sections[key]?key:"inicio";
  if(activeRole==='student'&&!['minhas-atividades','minhas-entregas','meus-materiais','configuracoes'].includes(view))view='minhas-atividades';
  if(activeRole!=='student'&&['minhas-atividades','minhas-entregas','meus-materiais'].includes(view))view='inicio';
- if(activeRole==='teacher'&&['turmas','estudantes'].includes(view))view='aulas';
+ if(activeRole==='teacher'&&['turmas','estudantes','telas'].includes(view))view='aulas';
  const d=sections[view];
  const version=++renderVersion;
  document.querySelector("#page-title").textContent=d[0];
  document.querySelector("#page-description").textContent="Ambiente de ensino da AnnA One";
- document.querySelector("#section-title").textContent=view==="inicio"?"Áreas do módulo":view==="turmas"?"Gestão de turmas, alunos e matrículas":view==="atribuicoes"?"Turmas, disciplinas e histórico":view==="estudantes"?"Contas, matrículas e histórico":view==="minhas-atividades"?"Atividades publicadas para suas turmas":view==="minhas-entregas"?"Recibos e devolutivas oficiais":view==="biblioteca"?"Gestão e liberação de materiais digitais":view==="meus-materiais"?"Materiais publicados para suas turmas":view==="aulas"?"Planejamento de aulas":view==="atividades"?"Atividades pedagógicas":"Áreas do módulo";
+ document.querySelector("#section-title").textContent=view==="inicio"?"Áreas do módulo":view==="turmas"?"Gestão de turmas, alunos e matrículas":view==="atribuicoes"?"Turmas, disciplinas e histórico":view==="estudantes"?"Contas, matrículas e histórico":view==="minhas-atividades"?"Atividades publicadas para suas turmas":view==="minhas-entregas"?"Recibos e devolutivas oficiais":view==="telas"?"Avisos institucionais autorizados":view==="biblioteca"?"Gestão e liberação de materiais digitais":view==="meus-materiais"?"Materiais publicados para suas turmas":view==="aulas"?"Planejamento de aulas":view==="atividades"?"Atividades pedagógicas":"Áreas do módulo";
  const target=document.querySelector("#module-cards");target.replaceChildren();
- if(["inicio","turmas","atribuicoes","estudantes","minhas-atividades","minhas-entregas","meus-materiais","biblioteca","aulas","atividades","correcoes"].includes(view)){
+ if(["inicio","turmas","atribuicoes","estudantes","minhas-atividades","minhas-entregas","meus-materiais","biblioteca","telas","aulas","atividades","correcoes"].includes(view)){
   const toolbar=element("div",null,"classroom-view-actions");
   const refresh=element("button","Atualizar dados","classroom-refresh");
   refresh.type="button";
@@ -767,7 +831,7 @@ function display(key){
   target.append(toolbar);
  }
  if(view==="inicio")renderHome(target);
- else if(["turmas","atribuicoes","estudantes","minhas-atividades","minhas-entregas","meus-materiais","biblioteca","aulas","atividades","correcoes"].includes(view))renderWorkspace(view,target,version);
+ else if(["turmas","atribuicoes","estudantes","minhas-atividades","minhas-entregas","meus-materiais","biblioteca","telas","aulas","atividades","correcoes"].includes(view))renderWorkspace(view,target,version);
  else{
   const pane=makeCard("Instituição e perfil");
   addStatus(pane,"Instituição: "+(activeInstitution?.name||"não identificada")+". Acesso controlado pelo Master AnnA One.");

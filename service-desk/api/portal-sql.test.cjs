@@ -15,7 +15,7 @@ test('Portal scope and legacy identity links in isolated PostgreSQL', {skip:!url
   CREATE TABLE public.user_module_permissions(institution_id uuid,user_id uuid,module_id uuid,enabled bool);
   CREATE SCHEMA anna_sd; CREATE ROLE anna_sd_identity_runtime NOLOGIN;
   CREATE TABLE anna_sd.platform_users(id uuid PRIMARY KEY);
-  CREATE TABLE anna_sd.platform_admins(user_id uuid,active bool);
+  CREATE TABLE anna_sd.platform_admins(user_id uuid PRIMARY KEY,active bool);
   CREATE TABLE anna_sd.tenants(id uuid PRIMARY KEY,active bool,code text,management_status text);
   CREATE TABLE anna_sd.memberships(user_id uuid,tenant_id uuid,status text,unit_id uuid);
   CREATE TABLE anna_sd.units(id uuid PRIMARY KEY,name text,tenant_id uuid);
@@ -66,5 +66,57 @@ test('Portal scope and legacy identity links in isolated PostgreSQL', {skip:!url
   assert.deepEqual(publicKeys,{keys:[{kid,kty:'OKP',crv:'Ed25519',alg:'EdDSA',use:'sig',x:'x'.repeat(43)}]});
   for(const probe of ['SELECT * FROM neon_auth."user"','SELECT * FROM neon_auth.jwks','SELECT * FROM anna_classroom.students','SELECT * FROM public.platform_admins'])await assert.rejects(db.query(probe),{code:'42501'});
   await q('RESET ROLE');
+  // Stage 2: real Portal identities, matrix/branch and externally governed profiles.
+  await db.query(`ALTER TABLE neon_auth."user" ADD COLUMN email text;
+   UPDATE neon_auth."user" SET email=id::text||'@example.invalid';
+   ALTER TABLE public.institutions ADD COLUMN name text DEFAULT 'Organização fictícia', ADD COLUMN client_code text;
+   ALTER TABLE public.memberships ADD COLUMN role text DEFAULT 'teacher';
+   ALTER TABLE anna_sd.tenants ADD COLUMN name text DEFAULT 'Legado';
+   ALTER TABLE anna_sd.units ADD CONSTRAINT fixture_unit_pair UNIQUE(tenant_id,id);
+   ALTER TABLE anna_sd.memberships ADD COLUMN id uuid DEFAULT gen_random_uuid() PRIMARY KEY,ADD COLUMN role text DEFAULT 'requester';
+   ALTER TABLE anna_sd.memberships ADD CONSTRAINT fixture_member_unique UNIQUE(tenant_id,user_id,role,unit_id);
+   CREATE TABLE anna_sd.admin_access_status(tenant_id uuid,user_id uuid,status text);
+   CREATE TABLE anna_sd.tenant_email_branding(tenant_id uuid PRIMARY KEY,display_name text,logo_url text,signature text,contact_email text,contact_phone text,updated_at timestamptz);
+   CREATE TABLE anna_sd.tenant_branding_logos(tenant_id uuid PRIMARY KEY,mime_type text,image_bytes bytea,public_id uuid DEFAULT gen_random_uuid(),updated_at timestamptz);
+   CREATE ROLE anna_sd_api_runtime NOLOGIN;
+   CREATE FUNCTION anna_sd.technical_member_update_v1(uuid,text) RETURNS void LANGUAGE sql AS $$ SELECT NULL::void $$;
+   GRANT EXECUTE ON FUNCTION anna_sd.technical_member_update_v1(uuid,text) TO anna_sd_api_runtime;
+  `);
+  await q('DELETE FROM anna_sd.central_tenant_links'); // reset synthetic v1 link; production begins with none
+  await db.query(fs.readFileSync(__dirname+'/portal-organizations-central.sql','utf8'));
+  await db.query(fs.readFileSync(__dirname+'/portal-organizations-local.sql','utf8'));
+  const ctx2=async user=>(await q('SELECT anna_sd_bridge.context_v2($1) v',user)).rows[0]?.v??null;
+  const catalog=async user=>(await q('SELECT anna_sd_bridge.organizations_v2($1) v',user)).rows[0]?.v??null;
+  assert.equal((await catalog(master)).length,3);assert.equal(await catalog(nonmaster),null);
+  assert.deepEqual((await ctx2(nonmaster)).scopes,[{id:inst,parent_id:parent,role:'teacher'}]);
+  const manage=async(actor,id,parentId,action='link')=>(await q('SELECT anna_sd.portal_manage_org_v2($1,$2,$3,$4,$5,true) AS v',actor,id,parentId,'Organização fictícia',action)).rows[0].v;
+  await assert.rejects(manage(localUser,parent,null),{code:'42501'});
+  await assert.rejects(manage(localMaster,inst,parent),{code:'22023'});
+  const root=await manage(localMaster,parent,null);const unitLink=await manage(localMaster,inst,parent);
+  assert.equal(root.tenant_id,unitLink.tenant_id);assert.notEqual(root.unit_id,unitLink.unit_id);
+  assert.deepEqual(await manage(localMaster,inst,parent),unitLink);
+  assert.equal((await q('SELECT count(*)::int n FROM anna_sd.portal_organization_events')).rows[0].n,2);
+  const sync=async(user,masterFlag,scopes)=>(await q('SELECT anna_sd.portal_sync_v2($1,$2,$3,$4::jsonb) AS v',user,masterFlag,'portal@example.invalid',JSON.stringify(scopes))).rows[0].v;
+  await q('UPDATE anna_sd.portal_identity_links SET active=true WHERE central_user_id=$1',nonmaster);
+  assert.equal(await sync(master,true,[]),localMaster);
+  assert.equal(await sync(nonmaster,false,[{id:inst,role:'teacher'}]),localUser);
+  assert.equal(await sync(nonmaster,false,[{id:inst,role:'teacher'}]),localUser);
+  assert.equal((await q("SELECT count(*)::int n FROM anna_sd.portal_managed_memberships")).rows[0].n,1);
+  assert.equal((await q('SELECT anna_sd.actor_tenant_allowed_v1($1,$2) v',tenant,localUser)).rows[0].v,false,'historical test tenant not authorized');
+  assert.equal((await q('SELECT anna_sd.actor_tenant_allowed_v1($1,$2) v',root.tenant_id,localUser)).rows[0].v,true);
+  // Central role replacement preserves the previous membership row as revoked.
+  await sync(nonmaster,false,[{id:inst,role:'technician'}]);
+  const managed=(await q("SELECT m.role,m.status,m.unit_id FROM anna_sd.memberships m JOIN anna_sd.portal_managed_memberships pm ON pm.membership_id=m.id ORDER BY m.role")).rows;
+  assert.deepEqual(managed.map(m=>[m.role,m.status]),[['requester','revoked'],['technician','active']]);assert.ok(managed.every(m=>m.unit_id===unitLink.unit_id));
+  const newUser=await sync(foreign,false,[{id:parent,role:'institution_admin'}]);assert.ok(newUser);
+  assert.equal((await q("SELECT role FROM anna_sd.memberships WHERE user_id=$1",newUser)).rows[0].role,'manager');
+  assert.equal((await q("SELECT count(*)::int n FROM anna_sd.portal_identity_links")).rows[0].n,3);
+  await manage(localMaster,parent,null,'disable');assert.equal((await q('SELECT anna_sd.portal_access_probe_v2($1,$2::jsonb) v',nonmaster,JSON.stringify([{id:inst,role:'technician'}]))).rows[0].v,false);
+  assert.equal((await q('SELECT anna_sd.actor_tenant_allowed_v1($1,$2) v',root.tenant_id,localUser)).rows[0].v,false);
+  // Operational unlink never deletes tenant, ticket/user history.
+  assert.equal((await q('SELECT count(*)::int n FROM anna_sd.central_unit_links')).rows[0].n,2);
+  await manage(localMaster,parent,null);assert.equal((await q('SELECT anna_sd.portal_access_probe_v2($1,$2::jsonb) v',nonmaster,JSON.stringify([{id:inst,role:'technician'}]))).rows[0].v,true);
+  await q("SET ROLE anna_sd_portal_reader");assert.equal((await catalog(master)).length,3);await assert.rejects(q('SELECT * FROM neon_auth."user"'),{code:'42501'});await q('RESET ROLE');
+
  }finally{await db.end();}
 });

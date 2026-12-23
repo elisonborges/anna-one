@@ -14,6 +14,8 @@ const {createMasterCompaniesHandler} = require('./master-companies.cjs');
 const {createTechnicalHandler} = require('./technical.cjs');
 const {createPortalExchange,authorizePortal,centralContext,centralPublicKeys}=require('./portal-exchange.cjs');
 const {verifyToken}=require('./auth.cjs');
+const {createOrganizationHandler,accessProbe}=require('./portal-organizations.cjs');
+const {verifyPortalPrincipal}=require('./portal-exchange.cjs');
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8787);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid PORT');
@@ -62,6 +64,7 @@ const branding = createBrandingHandler(getPool);
 const brandingLogo = createLogoHandler(getPool);
 const masterCompanies = createMasterCompaniesHandler(getPool);
 const technical = createTechnicalHandler(getPool);
+const organizations=createOrganizationHandler(getPool);
 const authConfigured = () => Boolean((process.env.SD_JWT_SECRET && Buffer.byteLength(process.env.SD_JWT_SECRET) >= 32 && process.env.SD_JWT_ISSUER && process.env.SD_JWT_AUDIENCE));
 async function dispatch(req,res) {
   let path;
@@ -79,7 +82,7 @@ async function dispatch(req,res) {
     res.setHeader('Access-Control-Allow-Headers','Content-Type, Authorization, X-Tenant-Id, X-Portal-Authorization');
     res.setHeader('Access-Control-Max-Age','600');
   }
-  if(req.method==='OPTIONS' && (path==='/api/v1/auth/portal'||path==='/api/v1/auth/login'||path==='/api/v1/tickets'||path==='/api/v1/units'||path==='/api/v1/auth/profile'||path==='/api/v1/admin/branding'||path==='/api/v1/master/companies'||path==='/api/v1/master/invitations'||path==='/api/v1/auth/accept-invitation'||path.startsWith('/api/v1/branding-logo/')||path.startsWith('/api/v1/technical/'))){
+  if(req.method==='OPTIONS' && (path==='/api/v1/auth/portal'||path==='/api/v1/auth/access'||path==='/api/v1/master/portal-organizations'||path==='/api/v1/auth/login'||path==='/api/v1/tickets'||path==='/api/v1/units'||path==='/api/v1/auth/profile'||path==='/api/v1/admin/branding'||path==='/api/v1/master/companies'||path==='/api/v1/master/invitations'||path==='/api/v1/auth/accept-invitation'||path.startsWith('/api/v1/branding-logo/')||path.startsWith('/api/v1/technical/'))){
     if(!allowedOrigins.has(origin)){
       // Origin is a public website address, not a credential. Never log request bodies or headers.
       console.warn('[service-desk/cors] preflight rejected', {
@@ -98,7 +101,7 @@ async function dispatch(req,res) {
     const db = await databaseStatus();
     let portal='not-configured';if(process.env.SD_PORTAL_DATABASE_URL){try{await centralContext('00000000-0000-4000-8000-000000000000',process.env);const jwks=await centralPublicKeys(process.env);if(!Array.isArray(jwks?.keys)||!jwks.keys.length)throw Error('public keys unavailable');portal='reachable';}catch(e){portal='unavailable';console.warn('[service-desk/context-health]',{code:e?.code||'internal',name:e?.name||'Error'});}}
     res.writeHead((db === 'unavailable'||portal==='unavailable') ? 503 : 200, {'Content-Type':'application/json; charset=utf-8'});
-    res.end(JSON.stringify({service:'anna-service-desk-api',status:'ok',version:'0.12.3',database:db,portal_context:portal,auth:authConfigured() && process.env.SD_PORTAL_DATABASE_URL ? 'portal-only' : 'not-configured'}));
+    res.end(JSON.stringify({service:'anna-service-desk-api',status:'ok',version:'0.13.0',database:db,portal_context:portal,auth:authConfigured() && process.env.SD_PORTAL_DATABASE_URL ? 'portal-only' : 'not-configured'}));
     return;
   }
   // Account creation and authentication belong to the central Portal. Keep
@@ -107,16 +110,27 @@ async function dispatch(req,res) {
     res.writeHead(410,{'Content-Type':'application/json; charset=utf-8'});
     res.end(JSON.stringify({error:'portal_registration_required'}));return;
   }
+  if(req.method==='POST'&&path==='/api/v1/auth/access'){
+   const principal=await verifyPortalPrincipal(req.headers.authorization);
+   let allowed=false;try{allowed=await accessProbe(getPool,principal);}catch(_){}
+   res.writeHead(principal.status===401?401:principal.status===503?503:200,{'Content-Type':'application/json; charset=utf-8'});
+   res.end(JSON.stringify({authorized:allowed}));return;
+  }
   const publicRoute=req.method==='POST'&&path==='/api/v1/auth/portal';
+  let principal;
   if(path.startsWith('/api/v1/')&&!publicRoute&&req.method!=='OPTIONS'){
     const reject=(status,error)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify({error}));};
     const actor=verifyToken(req.headers.authorization);
     if(!actor)return reject(401,'unauthorized');
-    const principal=await authorizePortal(getPool,req.headers['x-portal-authorization']);
+    principal=await authorizePortal(getPool,req.headers['x-portal-authorization']);
     if(principal.status!==200)return reject(principal.status,principal.status===503?'identity_unavailable':'central_authorization_required');
     if(principal.localId!==actor.id)return reject(403,'identity_mismatch');
   }
-  if ((req.method === 'GET'||req.method === 'POST'||req.method === 'PUT'||req.method === 'PATCH') && path === '/api/v1/master/companies') return masterCompanies(req,res);
+  if (path==='/api/v1/master/portal-organizations') return organizations(req,res,principal);
+  if ((path==='/api/v1/master/companies'&&['POST','PUT'].includes(req.method))||(path==='/api/v1/technical/members'&&req.method==='POST')){
+    res.writeHead(410,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify({error:'portal_management_required'}));return;
+  }
+  if ((req.method === 'GET'||req.method === 'PATCH') && path === '/api/v1/master/companies') return masterCompanies(req,res);
   if ((req.method === 'GET'||req.method === 'POST') && path.startsWith('/api/v1/branding-logo/')) return brandingLogo(req,res,path.slice('/api/v1/branding-logo/'.length));
   if ((req.method === 'GET'||req.method === 'PUT') && path === '/api/v1/admin/branding') return branding(req,res);
   if (req.method === 'POST' && path === '/api/v1/auth/portal') return portalExchange(req,res);

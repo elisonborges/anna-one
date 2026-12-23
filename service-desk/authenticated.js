@@ -83,12 +83,8 @@ else{
    for(const value of [company?.name||'—',admin.name||admin.email,admin.status==='active'?'Ativo':'Suspenso']){
     const td=document.createElement('td');td.textContent=value;tr.append(td);
    }
-   const td=document.createElement('td'),edit=document.createElement('button');
-   edit.type='button';edit.className='secondary';edit.textContent='Editar';edit.onclick=()=>editAdmin(admin);td.append(edit);
-   const b=document.createElement('button');b.type='button';b.className='secondary';
-   b.textContent=admin.status==='active'?'Suspender':'Reativar';
-   b.onclick=()=>changeMasterStatus(admin.tenant_id,admin.user_id,admin.status==='active'?'suspended':'active',admin.name||admin.email);
-   td.append(b);tr.append(td);list.append(tr);
+   const td=document.createElement('td');const manage=document.createElement('a');manage.href='/app/gestao-usuarios.html';manage.textContent='Gerenciar no Portal';td.append(manage);
+   tr.append(td);list.append(tr);
   }
  }
  document.getElementById('master-admin-search').addEventListener('input',renderAdminRows);
@@ -155,8 +151,7 @@ else{
    for(const value of [company.name,company.code,labels[company.status]||company.status]){
     const td=document.createElement('td');td.textContent=String(value||'');tr.append(td);
    }
-   const td=document.createElement('td'),edit=document.createElement('button');
-   edit.type='button';edit.className='secondary';edit.textContent='Editar';edit.onclick=()=>editCompany(company);td.append(edit);
+   const td=document.createElement('td');
    for(const [status,label] of [['active','Ativar'],['suspended','Suspender'],['closed','Encerrar']]){
     if(company.status===status||company.status==='closed')continue;
     const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label;
@@ -222,7 +217,41 @@ else{
   }catch(e){masterStatus.textContent=e.message;}
   finally{button.disabled=false;}
  });
- document.getElementById('master-reload')?.addEventListener('click',loadMasterCompanies);
+ const organizationApi='https://anna-service-desk-api.elisonborg.workers.dev/api/v1/master/portal-organizations';
+ async function loadPortalOrganizations(){
+  const list=document.getElementById('portal-org-list');if(!list)return;
+  const auth=session();if(!auth)return;list.textContent='Consultando organizações do Portal…';
+  try{
+   const headers={Authorization:'Bearer '+auth.token,'X-Portal-Authorization':'Bearer '+auth.portalToken};
+   const response=await sdFetch(organizationApi,{headers,cache:'no-store'});
+   if(!response.ok)throw Error('Não foi possível consultar os vínculos.');
+   const data=await response.json();list.replaceChildren();
+   for(const o of data.organizations){
+    const row=document.createElement('div');row.className='portal-org-row';const info=document.createElement('div');
+    const title=document.createElement('strong');title.textContent=o.name;const detail=document.createElement('small');
+    const parent=data.organizations.find(x=>x.id===o.parent_id);
+    detail.textContent=(parent?'Unidade de '+parent.name:'Matriz / organização')+' · '+(o.effective?'Módulo liberado':'Aguardando liberação no Portal')+' · '+(o.link?.operational?'Vinculada':o.link?'Vínculo inativo':'Não vinculada');
+    info.append(title,detail);row.append(info);
+    const b=document.createElement('button');b.type='button';b.className='secondary';const disable=o.link?.active===true;
+    b.textContent=disable?'Desativar vínculo':o.link?'Reativar vínculo':'Vincular';
+    b.disabled=!disable&&!!o.parent_id&&!parent?.link?.operational;
+    b.addEventListener('click',async()=>{
+     if(!confirm((disable?'Desativar':'Vincular')+' '+o.name+' ao Service Desk? Nenhum histórico será excluído.'))return;
+     b.disabled=true;
+     try{
+      const r=await sdFetch(organizationApi,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({id:o.id,action:disable?'disable':'link',confirm:true}),cache:'no-store'});
+      if(!r.ok)throw Error(r.status===409?'Vincule a matriz antes da unidade.':'Não foi possível alterar o vínculo.');
+      await loadPortalOrganizations();await loadMasterCompanies();
+     }catch(e){alert(e.message);b.disabled=false;}
+    });row.append(b);list.append(row);
+   }
+   if(!data.organizations.length)list.textContent='Nenhuma organização ativa no Portal.';
+   if(data.orphaned?.length){const p=document.createElement('p');p.textContent=data.orphaned.length+' vínculo(s) preservado(s) de organizações indisponíveis no Portal.';list.append(p);}
+  }catch(e){list.textContent=e.message;}
+ }
+ document.getElementById('portal-org-reload')?.addEventListener('click',loadPortalOrganizations);
+ masterNav?.addEventListener('click',loadPortalOrganizations);
+  document.getElementById('master-reload')?.addEventListener('click',loadMasterCompanies);
  loadMasterCompanies();
 
  const brandingNav=document.getElementById('branding-nav');

@@ -71,7 +71,7 @@ $('consult').addEventListener('click',async()=>{
   $('modules').replaceChildren();
   $('account').textContent='2. Módulos de '+data.user.email+' · '+data.user.role;
   for(const m of data.modules||[]){
-   const allowed=m.institution_enabled&&m.status==='available'&&m.code!=='service-desk'&&data.institution_status==='active'&&data.user.active;
+   const allowed=m.institution_enabled&&m.status==='available'&&data.institution_status==='active'&&data.user.active;
    const l=document.createElement('label');l.className='module';
    const c=document.createElement('input');c.type='checkbox';c.checked=!!m.user_enabled;c.disabled=!allowed;
    const v=document.createElement('span');v.textContent=m.name;

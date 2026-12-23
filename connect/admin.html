@@ -1,6 +1,6 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0e2e52"><meta name="description" content="Painel de integrações AnnA One Connect.">
-<title>AnnA One Connect | Administração v1.8</title><link rel="icon" href="../assets/anna-symbol.svg" type="image/svg+xml">
+<title>AnnA One Connect | Administração v1.9</title><link rel="icon" href="../assets/anna-symbol.svg" type="image/svg+xml">
 <style>:root{font-family:Inter,"Segoe UI",Arial,sans-serif;background:#f5f7fb;color:#182d46}
 *{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}
 a{color:inherit}.topbar{background:#0e2e52;color:#fff;padding:13px max(20px,calc((100vw - 1080px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
@@ -68,7 +68,7 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-siz
 @media(max-width:830px){.shell{grid-template-columns:1fr}.side{position:static;display:flex;overflow:auto;gap:5px}.side button{white-space:nowrap;width:auto;flex:1;justify-content:center}.side button[aria-selected="true"]{box-shadow:inset 0 -3px #1675be}}
 @media(max-width:570px){.overview-metrics{grid-template-columns:1fr}.hero{padding-top:20px}.panel{padding:16px}.quickgrid,.cards{grid-template-columns:1fr}.side button{font-size:12px;min-height:42px;padding:9px}.toplinks{gap:10px}.row>button{flex-shrink:0}#run-diagnostics,#check-live{width:100%}.formarea button{width:100%}}</style></head><body>
 <header class="topbar"><a class="brand" href="../"><img src="../assets/anna-symbol.svg" alt=""><span>AnnA One<small>Tecnologia e educação juntas · CONNECT</small></span></a><div class="toplinks"><a href="./">Ver catálogo</a><a href="../app/">Voltar ao Hub</a></div></header>
-<div class="hero"><div class="eyebrow">Painel administrativo · v1.8</div><h1>Integrações do ecossistema</h1><p>Verifique as conexões, consulte instituições e explore os serviços em um só lugar.</p></div>
+<div class="hero"><div class="eyebrow">Painel administrativo · v1.9</div><h1>Integrações do ecossistema</h1><p>Verifique as conexões, consulte instituições e explore os serviços em um só lugar.</p></div>
 <main>
 <section class="panel" id="gate" role="status" aria-live="polite"><div><strong id="status">Verificando acesso ao AnnA One…</strong><p id="detail">Você precisa de uma conta Master autorizada para usar este painel.</p><div class="row"><a id="login" class="button alt" style="display:none" href="../app/login-neon.html">Entrar no AnnA One</a><button id="retry" type="button">Tentar novamente</button></div></div></section>
 <div id="private" aria-hidden="true">
@@ -114,7 +114,7 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-siz
 <div class="quick"><strong>1. Verificar conexões</strong><p>Confira se a autorização, a Agenda e os serviços do Connect respondem.</p><button type="button" data-go="overview" data-run="diagnostic">Verificar agora</button></div>
 <div class="quick"><strong>2. Consultar instituições</strong><p>Veja os cadastros do AnnA One e da Agenda e suas correspondências.</p><button type="button" data-go="institutions">Consultar instituições</button></div><div class="quick"><strong>3. Monitorar serviços</strong><p>Confira as últimas verificações registradas pelo Health Monitor.</p><button type="button" data-go="monitoring">Ver monitoramento</button></div>
 </div></section>
-<section class="panel" id="diagnostic-panel"><div class="step"><span class="step-number">1</span><div><h2>Saúde das conexões</h2><p class="muted">A consulta é protegida. O diagnóstico manual registra um evento técnico e não altera cadastros.</p></div></div>
+<section class="panel" id="diagnostic-panel"><div class="step"><span class="step-number">1</span><div><h2>Saúde das conexões</h2><p class="muted">A consulta é protegida. O diagnóstico manual registra um evento técnico identificado pelo Master e não altera cadastros.</p></div></div>
 <div class="row"><button id="run-diagnostics" type="button">Executar diagnóstico</button><span id="diagnostic-status" class="muted" role="status" aria-live="polite">Ainda não verificado nesta sessão.</span></div>
 <div id="diagnostic-results" class="cards" aria-live="polite"></div></section>
 <section class="panel"><h2>Como o Connect funciona?</h2><p class="muted">O Connect organiza integrações entre os módulos da AnnA One. A consulta institucional, diagnóstico e histórico possuem API própria. O mapa distingue código verificado de homologação operacional. O catálogo público não expõe dados administrativos.</p><button type="button" class="button alt" data-go="registry">Explorar integrações</button></section>
@@ -207,7 +207,7 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-siz
 <section class="panel"><h3>Integrações futuras</h3><div class="cards"><article class="card"><strong>Identidade e instituições</strong><p>A autenticação Master já é reutilizada; outras permissões ainda exigem ampliação.</p><span class="pill">Em evolução</span></article><article class="card"><strong>Bancos e serviços</strong><p>Neon, Supabase, Cloudflare D1, Workers, Resend e GitHub.</p><span class="pill">Parcial</span></article><article class="card"><strong>Ambientes locais</strong><p>LabManager, agentes, Service Desk e ferramentas offline.</p><span class="pill">Planejado</span></article></div></section>
 </div>
 </div></div></div></main>
-<footer>AnnA One Connect v1.8 · Acesso administrativo somente para Master · Ações indisponíveis não são simuladas.</footer>
+<footer>AnnA One Connect v1.9 · Acesso administrativo somente para Master · Permissão revalidada durante a sessão.</footer>
 <script>
 (()=>{const tabs=[...document.querySelectorAll('.side [role="tab"]')];
 function show(view){for(const t of tabs){const chosen=t.dataset.view===view;t.setAttribute('aria-selected',String(chosen));document.getElementById('view-'+t.dataset.view).hidden=!chosen}history.replaceState(null,'',location.pathname+'#'+view)}
@@ -220,8 +220,33 @@ import {loadCatalog,normalize} from './catalog.mjs?v=1.8';
 const authUrl='https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth';
 const authorizeUrl='https://anna-one-auditoria.elisonborg.workers.dev/v1/admin/authorize';
 const status=document.getElementById('status'),detail=document.getElementById('detail'),gate=document.getElementById('gate'),privatePanel=document.getElementById('private'),retry=document.getElementById('retry'),login=document.getElementById('login');
-let authClient=null;let currentJwt=null;
+let authClient=null;let currentJwt=null;let permanentlyLocked=false;let authorizationCheckedAt=0;let rechecking=false;const activeRequests=new Set();
 function showBlocked(title,why,showLogin=false){currentJwt=null;privatePanel.setAttribute('aria-hidden','true');status.textContent=title;detail.textContent=why;retry.style.display='inline-block';login.style.display=showLogin?'inline-block':'none'}
+function lockSession(title,why){
+ if(permanentlyLocked)return;
+ permanentlyLocked=true;for(const controller of activeRequests)controller.abort();activeRequests.clear();
+ showBlocked(title,why,true);privatePanel.replaceChildren();
+}
+async function authorizedFetch(url,options={}){
+ const token=currentJwt;if(!token||permanentlyLocked)throw Error("sessao_encerrada");
+ const controller=new AbortController();activeRequests.add(controller);
+ try{
+  const response=await fetch(url,{...options,headers:{...options.headers,Authorization:'Bearer '+token},signal:options.signal?AbortSignal.any([options.signal,controller.signal]):controller.signal});
+  if(response.status===401||response.status===403){lockSession("Sessão ou autorização encerrada","Seu acesso Master precisa ser revalidado no Portal. Os dados administrativos foram ocultados.");throw Error("autorizacao_encerrada")}
+  if(token!==currentJwt||permanentlyLocked)throw Error("sessao_encerrada");
+  return response;
+ }finally{activeRequests.delete(controller)}
+}
+async function recheckPermission(){
+ if(!currentJwt||permanentlyLocked||rechecking||document.hidden||Date.now()-authorizationCheckedAt<30000)return;
+ rechecking=true;const token=currentJwt;
+ try{
+  const response=await authorizedFetch(authorizeUrl,{cache:"no-store",signal:AbortSignal.timeout(10000)});
+  if(!response.ok||(await response.json())?.admin_authorized!==true)lockSession("Autorização não confirmada","Não foi possível confirmar a permissão Master. Revalide seu acesso pelo Portal.");
+  else if(token===currentJwt)authorizationCheckedAt=Date.now();
+ }catch{if(token===currentJwt)lockSession("Autorização não confirmada","A permissão Master não pôde ser confirmada. Revalide seu acesso pelo Portal.")}
+ finally{rechecking=false}
+}
 async function authorize(){
  privatePanel.setAttribute('aria-hidden','true');retry.style.display='none';login.style.display='none';
  status.textContent='Validando autenticação e permissão Master…';detail.textContent='Consulta ao Neon Auth e à API de autorização do AnnA One.';
@@ -242,11 +267,12 @@ async function authorize(){
   const data=await response.json();
   if(data?.admin_authorized!==true){showBlocked('Acesso restrito','Esta versão administrativa é reservada a perfis Master autorizados.');return}
   status.textContent='Acesso Master autorizado';detail.textContent='Autenticação e autorização confirmadas pelo serviço do AnnA One.';
-  currentJwt=jwt;retry.style.display='none';privatePanel.setAttribute('aria-hidden','false');await loadRegistry();void loadOverview();void loadOccurrenceSummary();
+  currentJwt=jwt;authorizationCheckedAt=Date.now();retry.style.display='none';privatePanel.setAttribute('aria-hidden','false');await loadRegistry();void loadOverview();void loadOccurrenceSummary();
  }catch{showBlocked('Não foi possível validar o acesso','Falha de rede, sessão ou autorização. O painel permanece bloqueado.',true)}
 }
-retry.addEventListener('click',authorize);
-document.getElementById('signout').addEventListener('click',async()=>{try{const r=await authClient?.signOut();if(r?.error)throw r.error;location.replace('../app/login-neon.html?signed_out=1')}catch{showBlocked('Não foi possível encerrar a sessão','Use o painel do AnnA One para encerrar a sessão com segurança.')}});
+retry.addEventListener('click',()=>permanentlyLocked?location.reload():authorize());
+setInterval(recheckPermission,60000);document.addEventListener('visibilitychange',recheckPermission);window.addEventListener('focus',recheckPermission);window.addEventListener('pageshow',e=>{if(e.persisted){authorizationCheckedAt=0;void recheckPermission()}});
+document.getElementById('signout').addEventListener('click',async()=>{try{lockSession('Encerrando sessão','Aguarde o encerramento pelo Portal.');const r=await authClient?.signOut();if(r?.error)throw r.error;location.replace('../app/login-neon.html?signed_out=1')}catch{showBlocked('Não foi possível encerrar a sessão','Use o painel do AnnA One para encerrar a sessão com segurança.')}});
 
 let registry=null;
 const labels={verified:'Verificado em código/estrutura',historical:'Relato histórico',planned:'Planejado'};
@@ -296,7 +322,7 @@ async function checkLive(){
  if(!currentJwt||privatePanel.getAttribute('aria-hidden')!=='false')return;
  st.textContent='Consultando…';btn.disabled=true;
  try{
-  const response=await fetch(liveUrl,{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(16000)});
+  const response=await authorizedFetch(liveUrl,{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(16000)});
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw Error(data.error||'http_'+response.status);
   if(!Array.isArray(data.core_institutions)||!Array.isArray(data.agenda_institutions)||!Array.isArray(data.links))throw Error('resposta_invalida');
@@ -312,7 +338,7 @@ document.getElementById('link-form').addEventListener('submit',async event=>{
  if(!window.confirm('Confirmar que as duas instituições representam a mesma entidade? Esta ação registra somente a correspondência.'))return;
  button.disabled=true;msg.textContent='Registrando correspondência…';
  try{
-  const result=await fetch(liveUrl,{method:'POST',headers:{Authorization:'Bearer '+currentJwt,'Content-Type':'application/json'},body:JSON.stringify({action:'link',core_institution_id:a,agenda_institution_id:b}),signal:AbortSignal.timeout(16000)});
+  const result=await authorizedFetch(liveUrl,{method:'POST',headers:{Authorization:'Bearer '+currentJwt,'Content-Type':'application/json'},body:JSON.stringify({action:'link',core_institution_id:a,agenda_institution_id:b}),signal:AbortSignal.timeout(16000)});
   const data=await result.json().catch(()=>({}));if(!result.ok)throw Error(data.error||'http_'+result.status);
   msg.textContent='Correspondência registrada com sucesso.';await checkLive();
  }catch(e){msg.textContent='Não foi possível registrar: '+(e?.message||'erro')+'.'}
@@ -325,7 +351,7 @@ document.getElementById('run-diagnostics').addEventListener('click',async()=>{
  const btn=document.getElementById('run-diagnostics'),status=document.getElementById('diagnostic-status'),results=document.getElementById('diagnostic-results');
  btn.disabled=true;status.textContent='Verificando fontes autorizadas…';results.replaceChildren();
  try{
-  const r=await fetch(liveUrl+'?mode=diagnostic',{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(25000)});
+  const r=await authorizedFetch(liveUrl+'?mode=diagnostic',{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(25000)});
   const data=await r.json().catch(()=>null);
   if(!data?.checks||typeof data.checks!=='object')throw Error(data?.error||'diagnostic_unavailable');
   const names={authorization:'Permissão Master',agenda_neon:'Banco Neon Agenda',connect_storage:'Registro Supabase Connect',core_institutions:'Instituições AnnA One'};
@@ -345,7 +371,7 @@ async function loadHealth(){
  const status=document.getElementById('health-status'),button=document.getElementById('refresh-health'),summary=document.getElementById('health-summary'),container=document.getElementById('health-services');
  status.textContent='Consultando histórico…';button.disabled=true;
  try{
-  const response=await fetch(liveUrl+'?mode=health',{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(18000)});
+  const response=await authorizedFetch(liveUrl+'?mode=health',{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(18000)});
   const body=await response.json().catch(()=>null);
   if(!response.ok||!body||!Array.isArray(body.services))throw Error(body?.error||'resposta_indisponivel');
   const services=body.services,recents=services.filter(s=>s.freshness==='recent'),healthy=recents.filter(s=>s.healthy===true).length;
@@ -374,7 +400,7 @@ async function loadOverview(){
  const button=document.getElementById('refresh-overview'),st=document.getElementById('overview-health-status'),metrics=document.getElementById('overview-metrics'),alerts=document.getElementById('overview-alerts');
  button.disabled=true;st.textContent='Consultando diagnóstico e histórico do Health Monitor…';metrics.replaceChildren();alerts.replaceChildren();
  const headers={Authorization:'Bearer '+currentJwt};
- const get=async (mode)=>{const resp=await fetch(liveUrl+'?mode='+mode,{headers,cache:'no-store',signal:AbortSignal.timeout(25000)});const data=await resp.json().catch(()=>null);if(!data||!data.checks&&!Array.isArray(data.services))throw Error(data?.error||'resposta_invalida');return {data,http:resp.status}};
+ const get=async (mode)=>{const resp=await authorizedFetch(liveUrl+'?mode='+mode,{headers,cache:'no-store',signal:AbortSignal.timeout(25000)});const data=await resp.json().catch(()=>null);if(!data||!data.checks&&!Array.isArray(data.services))throw Error(data?.error||'resposta_invalida');return {data,http:resp.status}};
  const responses=await Promise.allSettled([get('diagnostic&record=0'),get('health')]);
  if(!currentJwt||privatePanel.getAttribute('aria-hidden')!=='false'){button.disabled=false;return}
  const diag=responses[0].status==='fulfilled'&&responses[0].value.data?.checks?responses[0].value.data:null;
@@ -418,7 +444,7 @@ async function loadHistory(){
  button.disabled=true;status.textContent='Consultando histórico…';result.hidden=true;
  try{
   const url=liveUrl+'?mode=health_history&service='+encodeURIComponent(service)+'&period='+encodeURIComponent(period);
-  const response=await fetch(url,{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(30000)});
+  const response=await authorizedFetch(url,{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(30000)});
   const data=await response.json().catch(()=>null);
   if(!response.ok||!data||!Array.isArray(data.timeline)||!Array.isArray(data.failures))throw Error(data?.error||'resposta_indisponivel');
   const buckets=data.timeline,totals=buckets.reduce((a,b)=>({total:a.total+b.total,failures:a.failures+b.failures}),{total:0,failures:0});
@@ -468,7 +494,7 @@ async function loadEvents(reset=false){
   const params=new URLSearchParams({mode:'events',offset:String(eventsOffset)});
   const type=document.getElementById('events-type').value,severity=document.getElementById('events-severity').value;
   if(type)params.set('type',type);if(severity)params.set('severity',severity);
-  const response=await fetch(liveUrl+'?'+params.toString(),{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(18000)});
+  const response=await authorizedFetch(liveUrl+'?'+params.toString(),{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(18000)});
   const data=await response.json().catch(()=>null);
   if(!response.ok||!data||!Array.isArray(data.events))throw Error(data?.error||'consulta_indisponivel');
   list.replaceChildren();
@@ -501,7 +527,7 @@ async function loadOperations(){
  const period=document.getElementById('operations-period').value,status=document.getElementById('operations-status'),btn=document.getElementById('operations-refresh'),summary=document.getElementById('operations-summary'),recurring=document.getElementById('operations-recurring'),latest=document.getElementById('operations-latest');
  operationsBusy=true;btn.disabled=true;status.textContent='Consultando histórico operacional…';summary.replaceChildren();recurring.replaceChildren();latest.replaceChildren();
  try{
-  const response=await fetch(liveUrl+'?mode=operations&period='+encodeURIComponent(period),{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(18000)});
+  const response=await authorizedFetch(liveUrl+'?mode=operations&period='+encodeURIComponent(period),{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(18000)});
   const data=await response.json().catch(()=>null);
   if(!response.ok||!data||!Array.isArray(data.recurring_sources)||!Array.isArray(data.latest_important))throw Error(data?.error||'resposta_invalida');
   for(const [label,value] of [['Eventos registrados',data.total_events],['Alertas e erros',data.important_events],['Fontes recorrentes',data.recurring_sources.length]]){
@@ -538,7 +564,7 @@ function formatOccurrenceDate(dateValue){
 async function occurrenceApi(method,body=null,status=''){
  if(!currentJwt)throw Error('sem_sessao');
  const url=liveUrl+'?mode=occurrences'+(status?'&status='+encodeURIComponent(status):'');
- const r=await fetch(url,{method,headers:{Authorization:'Bearer '+currentJwt,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(18000)});
+ const r=await authorizedFetch(url,{method,headers:{Authorization:'Bearer '+currentJwt,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(18000)});
  const data=await r.json().catch(()=>null);
  if(!r.ok)throw Error(data?.error||'http_'+r.status);
  return data;
@@ -597,7 +623,7 @@ async function loadOccurrenceCandidates(){
  try{
   const request=async(severity)=>{
    const params=new URLSearchParams({mode:'events',severity,offset:'0'});
-   const r=await fetch(liveUrl+'?'+params,{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(18000)});
+   const r=await authorizedFetch(liveUrl+'?'+params,{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(18000)});
    const body=await r.json().catch(()=>null);if(!r.ok||!Array.isArray(body?.events))throw Error(body?.error||'consulta_indisponivel');return body.events;
   };
   const [errors,warnings]=await Promise.all([request('error'),request('warning')]);
@@ -632,7 +658,7 @@ async function loadOccurrenceSummary(){
  const btn=document.getElementById('refresh-occurrence-summary'),status=document.getElementById('occurrence-summary-status'),metrics=document.getElementById('occurrence-summary-metrics'),latest=document.getElementById('occurrence-summary-latest');
  btn.disabled=true;status.textContent='Consultando situações das ocorrências…';metrics.replaceChildren();latest.replaceChildren();
  try{
-  const response=await fetch(liveUrl+'?mode=occurrence_summary',{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(20000)});
+  const response=await authorizedFetch(liveUrl+'?mode=occurrence_summary',{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(20000)});
   const body=await response.json().catch(()=>null);
   const valid=body?.counts&&['open','in_progress','resolved','reopened'].every(key=>Number.isSafeInteger(body.counts[key])&&body.counts[key]>=0);
   if(!response.ok||!valid||!Array.isArray(body.latest))throw Error(body?.error||'resposta_indisponivel');
@@ -677,7 +703,7 @@ async function openRecordDetail(kind,id){
  section.scrollIntoView({behavior:'smooth',block:'start'});
  try{
   const url=liveUrl+'?mode=record_detail&kind='+encodeURIComponent(kind)+'&id='+encodeURIComponent(String(id));
-  const resp=await fetch(url,{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(18000)});
+  const resp=await authorizedFetch(url,{headers:{Authorization:'Bearer '+currentJwt},cache:'no-store',signal:AbortSignal.timeout(18000)});
   const data=await resp.json().catch(()=>null);
   if(sequence!==recordDetailSequence||section.hidden)return;
   if(!resp.ok||!data||typeof data!=='object'||!data.event)throw Error(data?.error||'detalhe_indisponivel');
@@ -705,7 +731,7 @@ async function openRecordDetail(kind,id){
    const h3=document.createElement('h3');h3.textContent='Histórico de mudanças';historyBox.append(h3);
    if(!Array.isArray(data.actions)||!data.actions.length){const empty=document.createElement('p');empty.textContent='Nenhuma mudança registrada.';historyBox.append(empty)}
    else for(const a of data.actions){
-    const row=document.createElement('p');row.textContent=formatOccurrenceDate(a.acted_at)+' · '+(occurrenceStates[a.old_status]||'Início')+' → '+(occurrenceStates[a.new_status]||a.new_status)+(a.note?' · '+a.note:'');historyBox.append(row)
+    const row=document.createElement('p');row.textContent=formatOccurrenceDate(a.acted_at)+' · '+(occurrenceStates[a.old_status]||'Início')+' → '+(occurrenceStates[a.new_status]||a.new_status)+(a.note?' · '+a.note:'')+' · '+(a.actor_id?'Master identificado (ID '+String(a.actor_id).slice(0,8)+')':'Autoria histórica não registrada');historyBox.append(row)
    }
    box.append(historyBox);
   }

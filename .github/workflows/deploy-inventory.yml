@@ -1,0 +1,48 @@
+name: Validar e publicar AnnA Inventory
+on:
+  pull_request:
+    paths: ['services/anna-inventory-release/**','inventory/**','.github/workflows/deploy-inventory.yml']
+  push:
+    branches: [main]
+    paths: ['services/anna-inventory-release/**','inventory/**','.github/workflows/deploy-inventory.yml']
+permissions:
+  contents: read
+concurrency:
+  group: anna-inventory
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/anna-inventory-release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: npm ci
+      - run: npm test
+      - run: node --check ../../inventory/inventory.js
+      - run: npx wrangler deploy --dry-run --outdir /tmp/inventory-dist
+  deploy:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/anna-inventory-release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: npm ci
+      - name: Implantar apenas Inventory
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '[:space:]')"
+          export CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]')"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          npx wrangler deploy --keep-vars
+          curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 5 https://anna-inventory-homolog.elisonborg.workers.dev/api/v1/health

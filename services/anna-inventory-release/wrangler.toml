@@ -1,0 +1,7 @@
+name = "anna-inventory-homolog"
+main = "src/worker.js"
+compatibility_date = "2026-12-09"
+workers_dev = true
+[[services]]
+binding = "AUTHORITY"
+service = "anna-one-auditoria"

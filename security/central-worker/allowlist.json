@@ -1,0 +1,594 @@
+{
+  "role": "anna_central_runtime",
+  "relations": {
+    "agenda_display.policies": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": false
+    },
+    "agenda_display.publications": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": false
+    },
+    "anna_audit.audit_logs": {
+      "ops": [
+        "INSERT",
+        "SELECT"
+      ],
+      "rls": true
+    },
+    "anna_nexus_service.credentials": {
+      "ops": [
+        "SELECT"
+      ],
+      "rls": false
+    },
+    "business.display_screen_allocations": {
+      "ops": [
+        "SELECT"
+      ],
+      "rls": true
+    },
+    "business.master_commercial_active": {
+      "ops": [
+        "SELECT"
+      ],
+      "rls": false
+    },
+    "business.master_commercial_candidates": {
+      "ops": [
+        "SELECT"
+      ],
+      "rls": false
+    },
+    "business.master_commercial_decisions": {
+      "ops": [
+        "SELECT"
+      ],
+      "rls": false
+    },
+    "business.master_effective_institution_modules": {
+      "ops": [
+        "SELECT"
+      ],
+      "rls": false
+    },
+    "public.agenda_assignment_import_batches": {
+      "ops": [
+        "INSERT",
+        "SELECT"
+      ],
+      "rls": true
+    },
+    "public.agenda_calendar_history": {
+      "ops": [
+        "INSERT",
+        "SELECT"
+      ],
+      "rls": true
+    },
+    "public.agenda_class_diary": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.agenda_class_diary_history": {
+      "ops": [
+        "INSERT",
+        "SELECT"
+      ],
+      "rls": true
+    },
+    "public.agenda_class_schedules": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.agenda_communications_central": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.agenda_curriculum_history": {
+      "ops": [
+        "INSERT",
+        "SELECT"
+      ],
+      "rls": true
+    },
+    "public.agenda_curriculum_items": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.agenda_curriculum_links": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.agenda_daily_entries": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.agenda_daily_entry_history": {
+      "ops": [
+        "INSERT",
+        "SELECT"
+      ],
+      "rls": true
+    },
+    "public.agenda_diary_closure_history": {
+      "ops": [
+        "INSERT",
+        "SELECT"
+      ],
+      "rls": true
+    },
+    "public.agenda_diary_closures": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.agenda_diary_export_events": {
+      "ops": [
+        "INSERT",
+        "SELECT"
+      ],
+      "rls": true
+    },
+    "public.agenda_diary_export_receipts": {
+      "ops": [
+        "INSERT",
+        "SELECT"
+      ],
+      "rls": true
+    },
+    "public.agenda_diary_export_templates": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.agenda_distribution": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.agenda_editorial_delivery": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.agenda_notifications": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.agenda_print_events": {
+      "ops": [
+        "INSERT",
+        "SELECT"
+      ],
+      "rls": true
+    },
+    "public.agenda_print_jobs": {
+      "ops": [
+        "INSERT",
+        "SELECT"
+      ],
+      "rls": true
+    },
+    "public.agenda_school_calendars": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.agenda_study_guide_subjects": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.agenda_study_guides": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.agenda_teaching_assignments": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.anna_storage_events": {
+      "ops": [
+        "INSERT",
+        "SELECT"
+      ],
+      "rls": true
+    },
+    "public.anna_storage_files": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.anna_storage_operation_months": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.anna_storage_policy": {
+      "ops": [
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.anna_storage_quotas": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.app_users": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.institution_admin_invitations": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": false
+    },
+    "public.institution_modules": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.institution_profiles": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": false
+    },
+    "public.institutions": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.master_invitations": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": false
+    },
+    "public.memberships": {
+      "ops": [
+        "DELETE",
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.modules": {
+      "ops": [
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.organization_audit_events": {
+      "ops": [
+        "SELECT"
+      ],
+      "rls": false
+    },
+    "public.organization_lifecycle_batches": {
+      "ops": [
+        "INSERT",
+        "SELECT"
+      ],
+      "rls": true
+    },
+    "public.organization_membership_events": {
+      "ops": [
+        "INSERT",
+        "SELECT"
+      ],
+      "rls": true
+    },
+    "public.organization_membership_lifecycle": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.organization_membership_profiles": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.organization_permission_batches": {
+      "ops": [
+        "INSERT",
+        "SELECT"
+      ],
+      "rls": true
+    },
+    "public.organization_user_import_batches": {
+      "ops": [
+        "INSERT",
+        "SELECT"
+      ],
+      "rls": true
+    },
+    "public.organization_user_invite_events": {
+      "ops": [
+        "INSERT",
+        "SELECT"
+      ],
+      "rls": true
+    },
+    "public.organization_user_invites": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.organization_user_requests": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": true
+    },
+    "public.platform_admins": {
+      "ops": [
+        "DELETE",
+        "INSERT",
+        "SELECT"
+      ],
+      "rls": true
+    },
+    "public.user_module_permissions": {
+      "ops": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "rls": false
+    }
+  },
+  "functions": [
+    {
+      "name": "agenda_display.agenda_enabled",
+      "args": "p_id uuid"
+    },
+    {
+      "name": "agenda_display.calendar_matches",
+      "args": "p_id uuid, p_template text, p_date date"
+    },
+    {
+      "name": "agenda_display.can_manage",
+      "args": "p_actor uuid, p_id uuid"
+    },
+    {
+      "name": "agenda_display.classroom_screen_feed",
+      "args": "p_id uuid, p_channel uuid, p_screen uuid"
+    },
+    {
+      "name": "agenda_display.screen_feed",
+      "args": "p_id uuid, p_channel uuid, p_screen uuid"
+    },
+    {
+      "name": "business.master_display_screen_allowed",
+      "args": "p_institution uuid, p_channel uuid, p_screen uuid"
+    },
+    {
+      "name": "public.agenda_assignment_import",
+      "args": "p_institution uuid, p_actor uuid, p_rows jsonb, p_apply boolean, p_expected jsonb"
+    },
+    {
+      "name": "public.agenda_curriculum_link_guard",
+      "args": ""
+    },
+    {
+      "name": "public.agenda_curriculum_plan_guard",
+      "args": ""
+    },
+    {
+      "name": "public.agenda_diary_assert_open",
+      "args": "a uuid, d date"
+    },
+    {
+      "name": "public.agenda_diary_assignment_guard",
+      "args": ""
+    },
+    {
+      "name": "public.agenda_diary_config_guard",
+      "args": ""
+    },
+    {
+      "name": "public.agenda_diary_daily_guard",
+      "args": ""
+    },
+    {
+      "name": "public.agenda_diary_day_slots",
+      "args": "cal jsonb, sch jsonb, d date"
+    },
+    {
+      "name": "public.agenda_diary_record_guard",
+      "args": ""
+    },
+    {
+      "name": "public.agenda_diary_snapshot",
+      "args": "a uuid, lo date, hi date, today date"
+    },
+    {
+      "name": "public.agenda_diary_transition",
+      "args": "i uuid, a uuid, actor uuid, is_manager boolean, lo date, hi date, today date, act text, note text"
+    },
+    {
+      "name": "public.agenda_diary_year_lock",
+      "args": "i uuid, y integer"
+    },
+    {
+      "name": "public.anna_storage_allowed",
+      "args": "p_inst uuid, p_actor uuid"
+    },
+    {
+      "name": "public.anna_storage_charge_ops",
+      "args": "p_inst uuid, p_actor uuid, p_write integer, p_read integer"
+    },
+    {
+      "name": "public.anna_storage_config",
+      "args": "p_actor uuid, p_inst uuid, p_limit bigint, p_enabled boolean"
+    },
+    {
+      "name": "public.anna_storage_ready",
+      "args": "p_inst uuid, p_actor uuid, p_id uuid"
+    },
+    {
+      "name": "public.anna_storage_reserve",
+      "args": "p_inst uuid, p_actor uuid, p_name text, p_hash text, p_size integer"
+    },
+    {
+      "name": "public.organization_inactive_grant_guard",
+      "args": ""
+    },
+    {
+      "name": "public.organization_invite_accept",
+      "args": "p_actor uuid, p_hash text"
+    },
+    {
+      "name": "public.organization_invite_manage",
+      "args": "p_institution uuid, p_actor uuid, p_request uuid, p_action text, p_hash text"
+    },
+    {
+      "name": "public.organization_lifecycle_batch",
+      "args": "p_institution uuid, p_actor uuid, p_users uuid[], p_operation text, p_apply boolean, p_expected jsonb, p_reason text"
+    },
+    {
+      "name": "public.organization_lifecycle_guard",
+      "args": ""
+    },
+    {
+      "name": "public.organization_membership_edit",
+      "args": "p_institution uuid, p_actor uuid, p_user uuid, p_expected_role text, p_revision integer, p_role text, p_department text, p_job_title text, p_reason text"
+    },
+    {
+      "name": "public.organization_permission_batch",
+      "args": "p_institution uuid, p_actor uuid, p_users uuid[], p_modules uuid[], p_enabled boolean, p_apply boolean, p_expected jsonb, p_reason text"
+    },
+    {
+      "name": "public.organization_permission_catalog",
+      "args": "p_institution uuid"
+    },
+    {
+      "name": "public.organization_profile_from_invite",
+      "args": ""
+    }
+  ],
+  "schemas": [
+    "public",
+    "business",
+    "neon_auth",
+    "agenda_display",
+    "anna_audit",
+    "anna_nexus_service"
+  ],
+  "authColumns": [
+    "id",
+    "email",
+    "name",
+    "emailVerified",
+    "banned"
+  ],
+  "sequences": [
+    "public.institution_client_code_seq",
+    "anna_audit.audit_logs_id_seq"
+  ]
+}

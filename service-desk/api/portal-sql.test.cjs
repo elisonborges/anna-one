@@ -200,5 +200,40 @@ test('Portal scope and legacy identity links in isolated PostgreSQL', {skip:!url
   await assert.rejects(q('SELECT * FROM anna_sd.service_catalog_v4'),{code:'42501'});await assert.rejects(q('SELECT * FROM anna_sd.ticket_sla_v4'),{code:'42501'});
   await q('RESET ROLE');assert.equal((await q('SELECT count(*)::int n FROM anna_sd.service_catalog_events_v4')).rows[0].n,3);await q("UPDATE anna_sd.ticket_sla_v4 SET resolution_due_at=now()-interval '1 minute' WHERE ticket_id=$1",tracked.id);await q('SET ROLE anna_sd_api_runtime');await actor(localMaster);assert.equal((await list4('all')).find(t=>t.id===tracked.id).resolution_sla,'overdue');await q('RESET ROLE');
 
+  // Stage 5: opt-in distribution, workload cap, duplicate protection and private notification inbox.
+  await db.query(fs.readFileSync(__dirname+'/routing-notifications-v5.sql','utf8'));
+  const [centralTech2,centralTech3]=[randomUUID(),randomUUID()];const tech2=await sync(centralTech2,false,[{id:inst,role:'technician'}]);const tech3=await sync(centralTech3,false,[{id:inst,role:'technician'}]);
+  const routingAdmin=async(scope,admin)=>(await q('SELECT anna_sd.routing_admin_v5($1,$2) data',scope,admin)).rows[0].data;
+  const rule=(scope,admin,code,enabled,ids,cap)=>q('SELECT anna_sd.scoped_save_routing_v5($1,$2,$3,$4,$5::uuid[],$6)',scope,admin,code,enabled,ids,cap);
+  const create5=async(scope,code='OUTROS')=>(await q('SELECT * FROM anna_sd.scoped_create_ticket_v5($1,$2,$3,$4,$5,$6)',scope,scope,code,'Chamado novo sintético','Descrição sintética','normal')).rows[0];
+  const candidates=async(scope,ticket)=>(await q('SELECT * FROM anna_sd.routing_candidates_v5($1,$2)',scope,ticket)).rows;
+  const apply=async(scope,ticket,verified)=>(await q('SELECT anna_sd.routing_apply_v5($1,$2,$3::uuid[]) applied',scope,ticket,verified)).rows[0].applied;
+  const notices=async(scope)=>(await q('SELECT anna_sd.scoped_notifications_v5($1) data',scope)).rows[0].data;
+  const readNotices=async(scope,id)=>(await q('SELECT anna_sd.scoped_read_notifications_v5($1,$2::uuid) n',scope,id)).rows[0].n;
+  const update5=(scope,ticket,action,value,note)=>q('SELECT anna_sd.scoped_technical_update_v5($1,$2,$3,$4,$5)',scope,ticket,action,value,note);
+  await q('SET ROLE anna_sd_api_runtime');await actor(localMaster);assert.equal((await routingAdmin(unitLink.unit_id,false)).services.find(s=>s.code==='OUTROS').enabled,false);
+  assert.equal((await routingAdmin(unitLink.unit_id,false)).team.length,3);await assert.rejects(rule(root.unit_id,false,'OUTROS',true,[tech2],1),{code:'22023'});
+  await rule(unitLink.unit_id,false,'OUTROS',true,[tech2,tech3],1);await rule(unitLink.unit_id,false,'OUTROS',true,[tech2,tech3],1);
+  await actor(multi);await assert.rejects(routingAdmin(unitLink.unit_id,true),{code:'42501'});await assert.rejects(rule(unitLink.unit_id,true,'OUTROS',true,[tech2],1),{code:'42501'});
+  const first=await create5(unitLink.unit_id);assert.equal((await notices(unitLink.unit_id)).unread,1);assert.equal((await candidates(unitLink.unit_id,first.id)).length,2);
+  assert.equal(await apply(unitLink.unit_id,first.id,[tech2,tech3]),true);assert.equal(await apply(unitLink.unit_id,first.id,[tech2,tech3]),false);assert.equal((await notices(unitLink.unit_id)).unread,2);
+  const second=await create5(unitLink.unit_id);assert.equal(await apply(unitLink.unit_id,second.id,[tech2,tech3]),true);
+  const third=await create5(unitLink.unit_id);assert.equal(await apply(unitLink.unit_id,third.id,[tech2,tech3]),false);assert.equal(await apply(unitLink.unit_id,third.id,[tech]),false);
+  await assert.rejects(candidates(root.unit_id,first.id),{code:'42501'});assert.equal((await notices(root.unit_id)).unread,0);
+  const requesterNotice=(await notices(unitLink.unit_id)).items[0].id;
+  await actor(tech2);let techInbox=await notices(unitLink.unit_id);assert.equal(techInbox.unread,1);assert.equal(await readNotices(unitLink.unit_id,requesterNotice),0);assert.equal(await readNotices(unitLink.unit_id,techInbox.items[0].id),1);assert.equal(await readNotices(unitLink.unit_id,techInbox.items[0].id),0);
+  const assignedTicket=techInbox.items[0].ticket_id;await update5(unitLink.unit_id,assignedTicket,'status','in_progress','');await update5(unitLink.unit_id,assignedTicket,'status','resolved','Solução sintetica');
+  await actor(multi);assert.equal((await notices(unitLink.unit_id)).items.filter(n=>n.kind==='status').length,2);assert.equal(await apply(unitLink.unit_id,third.id,[tech2,tech3]),true);
+  await actor(localMaster);assert.equal((await notices('all')).unread,0);await rule(unitLink.unit_id,false,'OUTROS',false,[],1);
+  await actor(multi);const manual=await create5(unitLink.unit_id);assert.equal((await candidates(unitLink.unit_id,manual.id)).length,0);assert.equal(await apply(unitLink.unit_id,manual.id,[tech2]),false);
+  await assert.rejects(q('SELECT * FROM anna_sd.notifications_v5'),{code:'42501'});await assert.rejects(q('SELECT * FROM anna_sd.routing_rules_v5'),{code:'42501'});await q('RESET ROLE');
+  assert.equal((await q('SELECT count(*)::int n FROM anna_sd.routing_events_v5')).rows[0].n,2);assert.equal((await q('SELECT count(DISTINCT technician_id)::int n FROM anna_sd.ticket_assignments WHERE ticket_id IN ($1,$2)',first.id,second.id)).rows[0].n,2);
+  await sync(centralTech2,false,[{id:inst,role:'teacher'}]);await q('SET ROLE anna_sd_api_runtime');await actor(tech2);assert.equal((await notices(unitLink.unit_id)).items.length,0,'downgraded requester must not see prior technical alerts for others');await q('RESET ROLE');
+
+  // Two requests competing for the last automatic slot must not overrun capacity.
+  await q('SET ROLE anna_sd_api_runtime');await actor(localMaster);const active3=(await routingAdmin(unitLink.unit_id,false)).team.find(t=>t.user_id===tech3).open_count;await rule(unitLink.unit_id,false,'OUTROS',true,[tech3],Number(active3)+1);await actor(multi);const concurrentA=await create5(unitLink.unit_id),concurrentB=await create5(unitLink.unit_id);await q('RESET ROLE');
+  const runConcurrent=async ticket=>{const c=new Client({connectionString:url});await c.connect();try{await c.query('BEGIN');await c.query('SET LOCAL ROLE anna_sd_api_runtime');await c.query("SELECT set_config('anna_sd.actor_id',$1,true)",[multi]);const r=await c.query('SELECT anna_sd.routing_apply_v5($1,$2,$3::uuid[]) applied',[unitLink.unit_id,ticket,[tech3]]);await c.query('COMMIT');return r.rows[0].applied;}finally{await c.end();}};
+  assert.equal((await Promise.all([runConcurrent(concurrentA.id),runConcurrent(concurrentB.id)])).filter(Boolean).length,1);
+
  }finally{await db.end();}
 });

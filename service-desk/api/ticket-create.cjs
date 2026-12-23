@@ -1,5 +1,6 @@
 'use strict';
 const {verifyToken}=require('./auth.cjs');
+const {routeNewTicket}=require('./routing.cjs');
 const {sendTicketConfirmation}=require('./ticket-email.cjs');
 function send(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));}
 function createTicketWriter(poolFactory,config=process.env){
@@ -22,7 +23,11 @@ function createTicketWriter(poolFactory,config=process.env){
    await client.query('BEGIN');
    await client.query('SET LOCAL ROLE anna_sd_api_runtime');
    await client.query("SELECT set_config('anna_sd.actor_id',$1,true)",[identity.id]);
-   const result=await client.query('SELECT * FROM anna_sd.scoped_create_ticket_v4($1,$2,$3,$4,$5,$6)',[req.headers['x-unit-id']||'',data.unit_id,data.category_code,data.title,data.description,data.priority||'normal']);
+   const result=await client.query('SELECT * FROM anna_sd.scoped_create_ticket_v5($1,$2,$3,$4,$5,$6)',[req.headers['x-unit-id']||'',data.unit_id,data.category_code,data.title,data.description,data.priority||'normal']);
+   let routingStatus='manual';
+   // Distribution is optional and cannot prevent ticket registration if the central roster is temporarily unavailable.
+   await client.query('SAVEPOINT sd_route');
+   try{routingStatus=await routeNewTicket(client,req.headers['x-unit-id']||'',result.rows[0].id,config);await client.query('RELEASE SAVEPOINT sd_route');}catch(_){await client.query('ROLLBACK TO SAVEPOINT sd_route');await client.query('RELEASE SAVEPOINT sd_route');}
    await client.query('COMMIT');
    // A confirmed ticket must never be rolled back because of an email delivery failure.
    // Resolve recipient in a separate restricted transaction after committing the ticket.
@@ -37,7 +42,7 @@ function createTicketWriter(poolFactory,config=process.env){
      emailStatus=(await sendTicketConfirmation({to:emailResult.rows[0]?.email,protocol:result.rows[0].public_protocol,title:data.title,category:result.rows[0].category_label,description:data.description,config})).status;
     }catch(_){try{await client.query('ROLLBACK');}catch(_){}emailStatus='failed';}
    }
-   return send(res,201,{ticket:result.rows[0],email_status:emailStatus});
+   return send(res,201,{ticket:result.rows[0],email_status:emailStatus,routing_status:routingStatus});
   }catch(e){
    if(client){try{await client.query('ROLLBACK');}catch(_){}}
    return send(res,e.code==='42501'?403:e.code==='22023'?400:503,{error:e.code==='42501'?'forbidden':e.code==='22023'?'invalid_fields':'service_unavailable'});

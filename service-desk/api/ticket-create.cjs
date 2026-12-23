@@ -26,7 +26,7 @@ function createTicketWriter(poolFactory,config=process.env){
    await client.query('SET LOCAL ROLE anna_sd_api_runtime');
    await client.query("SELECT set_config('anna_sd.actor_id',$1,true)",[identity.id]);
    const params=[req.headers['x-unit-id']||'',data.unit_id,data.category_code,data.title,data.description,data.priority||'normal'];
-   const result=data.request_key?await client.query('SELECT * FROM anna_sd.scoped_create_ticket_v9($1,$2,$3,$4,$5,$6,$7)',[...params,data.request_key]):await client.query('SELECT * FROM anna_sd.scoped_create_ticket_v5($1,$2,$3,$4,$5,$6)',params);
+   const result=await client.query('SELECT * FROM anna_sd.scoped_create_ticket_v13($1,$2,$3,$4,$5,$6,$7)',[...params,data.request_key??null]);
    if(result.rows[0]?.replayed){await client.query('COMMIT');return send(res,200,{ticket:result.rows[0],replayed:true,email_status:'not_repeated',routing_status:'not_repeated',coverage_status:'not_repeated'});}
    let routingStatus='manual';
    // Distribution is optional and cannot prevent ticket registration if the central roster is temporarily unavailable.

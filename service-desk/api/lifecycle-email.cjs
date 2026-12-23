@@ -8,7 +8,7 @@ async function deliverLifecycle(client,actor,scope,id,config,context=centralCont
  if(!id)return 'not_repeated';
  const transaction=async(fn)=>{await client.query('BEGIN');try{await client.query('SET LOCAL ROLE anna_sd_api_runtime');await client.query("SELECT set_config('anna_sd.actor_id',$1,true)",[actor]);const value=await fn();await client.query('COMMIT');return value;}catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;}};
  try{
-  const event=await transaction(async()=>(await client.query('SELECT anna_sd.lifecycle_delivery_v11($1,$2) event',[scope,id])).rows[0]?.event);
+  const event=await transaction(async()=>(await client.query('SELECT anna_sd.lifecycle_delivery_v13($1,$2) event',[scope,id])).rows[0]?.event);
   if(!event)return 'disabled_or_unavailable';
   let result={status:'failed'};
   try{
@@ -34,7 +34,7 @@ function createLifecycleHandler(poolFactory,config=process.env){return async(req
   client=await pool.connect();const guard=(await client.query('SELECT rolname,rolsuper,rolbypassrls,rolcreaterole FROM pg_roles WHERE rolname=current_user')).rows[0];if(!guard||guard.rolname!=='anna_sd_app_login'||guard.rolsuper||guard.rolbypassrls||guard.rolcreaterole)throw Error('unsafe role');
   await client.query('BEGIN');await client.query('SET LOCAL ROLE anna_sd_api_runtime');await client.query("SELECT set_config('anna_sd.actor_id',$1,true)",[actor.id]);const scope=req.headers['x-unit-id']||'';
   let data;
-  if(settings){const s=(await client.query('SELECT * FROM anna_sd.catalog_scope_v4($1)',[scope])).rows[0];if(!canManage(principal,s))throw Object.assign(Error('forbidden'),{code:'42501'});data=(await client.query('SELECT anna_sd.email_manage_v11($1,true,$2,$3,$4) data',[scope,b.opening??null,b.progress??null,b.closing??null])).rows[0].data;}
+  if(settings){const s=(await client.query('SELECT * FROM anna_sd.catalog_scope_v4($1)',[scope])).rows[0];if(!canManage(principal,s))throw Object.assign(Error('forbidden'),{code:'42501'});data=(await client.query('SELECT anna_sd.email_manage_v13($1,true,$2,$3,$4) data',[scope,b.opening??null,b.progress??null,b.closing??null])).rows[0].data;}
   else if(write&&'reply' in b)data=(await client.query('SELECT anna_sd.requester_reply_v12($1,$2,$3,$4) data',[scope,match[1],b.request_key,b.reply])).rows[0].data;
   else data=(await client.query('SELECT anna_sd.lifecycle_view_v12($1,$2,$3) data',[scope,match[1],b.score??null])).rows[0].data;
   await client.query('COMMIT');return reply(200,data);

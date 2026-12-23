@@ -406,5 +406,38 @@ test('Portal scope and legacy identity links in isolated PostgreSQL', {skip:!url
   await actor(localMaster);await update11(unitLink.unit_id,new11.id,'status','resolved','Resolvido','Concluído');await update11(unitLink.unit_id,new11.id,'status','closed');
   await actor(multi);assert.equal((await view12(unitLink.unit_id,new11.id)).can_reply,false);await assert.rejects(reply12(unitLink.unit_id,new11.id,randomUUID(),'Fechado'),{code:'22023'});
   await assert.rejects(q('SELECT * FROM anna_sd.requester_replies_v12'),{code:'42501'});await q('RESET ROLE');
+
+  // Stage 13: stable short aliases, no mutation of old ticket identifiers; global uniqueness and scoped lookup.
+  const before13=(await q('SELECT id,public_protocol,protocol_year,protocol_sequence,status FROM anna_sd.tickets ORDER BY id')).rows;
+  await db.query(fs.readFileSync(__dirname+'/short-protocol-v13.sql','utf8'));
+  assert.deepEqual((await q('SELECT id,public_protocol,protocol_year,protocol_sequence,status FROM anna_sd.tickets ORDER BY id')).rows,before13);
+  const aliases13=(await q('SELECT ticket_id,client_protocol FROM anna_sd.ticket_aliases_v13')).rows;
+  assert.equal(aliases13.length,before13.length);assert.equal(new Set(aliases13.map(x=>x.client_protocol)).size,aliases13.length);
+  const parentPrefix=(await q('SELECT prefix FROM anna_sd.protocol_prefixes_v13 WHERE tenant_id=$1',root.tenant_id)).rows[0].prefix;
+  const otherPrefix=(await q('SELECT prefix FROM anna_sd.protocol_prefixes_v13 WHERE tenant_id=$1',otherLink.tenant_id)).rows[0].prefix;
+  assert.notEqual(parentPrefix,otherPrefix);
+  const rootAlias=aliases13.find(x=>x.ticket_id===rootTicket.id).client_protocol,branchAlias=aliases13.find(x=>x.ticket_id===ownBranch.id).client_protocol,foreignAlias=aliases13.find(x=>x.ticket_id===foreignBranch.id).client_protocol;
+  assert.equal(rootAlias.split('-')[0],branchAlias.split('-')[0]);assert.notEqual(rootAlias,branchAlias);
+  const queue13=async(scope,technical,p=null,page=1)=>(await q("SELECT anna_sd.scoped_queue_v13($1,$2,$3,'all','all','all','all',$4) data",scope,technical,page,p)).rows[0].data;
+  const report13=async(scope,p=null)=>(await q("SELECT anna_sd.scoped_report_v13($1,NULL,NULL,'all','all','all',1,50,$2) data",scope,p)).rows[0].data;
+  await q('SET ROLE anna_sd_api_runtime');await actor(multi);
+  assert.equal((await queue13(unitLink.unit_id,false,branchAlias)).tickets[0].id,ownBranch.id);
+  assert.equal((await queue13(unitLink.unit_id,false,ownBranch.public_protocol)).tickets[0].client_protocol,branchAlias);
+  assert.equal((await queue13(unitLink.unit_id,false,foreignAlias)).total,0);assert.equal((await queue13(unitLink.unit_id,false,rootAlias)).total,0);assert.equal((await report13(unitLink.unit_id,rootAlias)).total,0);
+  await assert.rejects(queue13(unitLink.unit_id,true,branchAlias),{code:'42501'});await assert.rejects(queue13('all',false,rootAlias),{code:'42501'});
+  await q('BEGIN');const aliasKey=randomUUID();const create13=async()=> (await q("SELECT * FROM anna_sd.scoped_create_ticket_v13($1,$2,'OUTROS','Protocolo curto sintético','Descrição','normal',$3)",unitLink.unit_id,unitLink.unit_id,aliasKey)).rows[0];
+  const ticket13=await create13();assert.match(ticket13.client_protocol,/^[A-Z][A-Z0-9]+-[0-9]{2}-[0-9]{6}$/);assert.notEqual(ticket13.client_protocol,ticket13.public_protocol);const replay13=await create13();assert.equal(replay13.id,ticket13.id);assert.equal(replay13.client_protocol,ticket13.client_protocol);assert.equal(replay13.replayed,true);
+  const event13=(await q('SELECT anna_sd.lifecycle_opening_v11($1,$2) id',unitLink.unit_id,ticket13.id)).rows[0].id;await q('COMMIT');
+  const delivery13=(await q('SELECT anna_sd.lifecycle_delivery_v13($1,$2) data',unitLink.unit_id,event13)).rows[0].data;assert.equal(delivery13.protocol,ticket13.client_protocol);
+  assert.equal((await q('SELECT anna_sd.lifecycle_delivery_v13($1,$2) data',unitLink.unit_id,event13)).rows[0].data,null);
+  const inbox13=(await q('SELECT anna_sd.scoped_notifications_v13($1) data',unitLink.unit_id)).rows[0].data;
+  assert.equal(inbox13.items.find(n=>n.ticket_id===ticket13.id).client_protocol,ticket13.client_protocol);
+  await actor(localMaster);assert.equal((await queue13('all',true,rootAlias)).tickets[0].id,rootTicket.id);assert.equal((await report13('all',ticket13.public_protocol)).tickets[0].client_protocol,ticket13.client_protocol);
+  const settings13=(await q('SELECT anna_sd.email_manage_v13($1,false) data',unitLink.unit_id)).rows[0].data;assert.equal(settings13.recent.find(e=>e.public_protocol===ticket13.public_protocol).client_protocol,ticket13.client_protocol);
+  await assert.rejects(q('SELECT * FROM anna_sd.ticket_aliases_v13'),{code:'42501'});await assert.rejects(q('SELECT * FROM anna_sd.protocol_prefixes_v13'),{code:'42501'});
+  await q('RESET ROLE');
+  // Legacy / future long sequence and century disambiguation: no silently truncated digits.
+  const future=(await q("INSERT INTO anna_sd.tickets(tenant_id,requester_id,unit_id,category_code,category_label,protocol_year,protocol_sequence,public_protocol,title,description) VALUES($1,$2,$3,'OUTROS','Outros',2126,1000001,'FUTURE-LONG','Futuro fictício','Teste') RETURNING id",root.tenant_id,multi,root.unit_id)).rows[0].id;
+  assert.equal((await q('SELECT client_protocol FROM anna_sd.ticket_aliases_v13 WHERE ticket_id=$1',future)).rows[0].client_protocol,parentPrefix+'-2126-1000001');
  }finally{await db.end();}
 });

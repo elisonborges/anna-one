@@ -7,13 +7,11 @@ const {createTicketReader} = require('./tickets.cjs');
 const {createTicketWriter} = require('./ticket-create.cjs');
 const {createUnitsReader} = require('./units.cjs');
 const {createProfileReader} = require('./profile.cjs');
-const {createLoginHandler} = require('./login.cjs');
 const {createBrandingHandler} = require('./branding.cjs');
 const {createLogoHandler} = require('./branding-logo.cjs');
 const {createMasterCompaniesHandler} = require('./master-companies.cjs');
-const {createInvitesHandler} = require('./master-invites.cjs');
 const {createTechnicalHandler} = require('./technical.cjs');
-const {createPortalExchange,verifyPortalPrincipal}=require('./portal-exchange.cjs');
+const {createPortalExchange,authorizePortal}=require('./portal-exchange.cjs');
 const {verifyToken}=require('./auth.cjs');
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8787);
@@ -52,12 +50,10 @@ const readTickets = createTicketReader(getPool);
 const writeTicket = createTicketWriter(getPool);
 const readUnits = createUnitsReader(getPool);
 const readProfile = createProfileReader(getPool);
-const login = createLoginHandler(getPool);
 const portalExchange=createPortalExchange(getPool);
 const branding = createBrandingHandler(getPool);
 const brandingLogo = createLogoHandler(getPool);
 const masterCompanies = createMasterCompaniesHandler(getPool);
-const invites = createInvitesHandler(getPool);
 const technical = createTechnicalHandler(getPool);
 const authConfigured = () => Boolean((process.env.SD_JWT_SECRET && Buffer.byteLength(process.env.SD_JWT_SECRET) >= 32 && process.env.SD_JWT_ISSUER && process.env.SD_JWT_AUDIENCE));
 const server = http.createServer(async (req,res) => {
@@ -94,45 +90,28 @@ const server = http.createServer(async (req,res) => {
   if (req.method === 'GET' && path === '/health') {
     const db = await databaseStatus();
     res.writeHead(db === 'unavailable' ? 503 : 200, {'Content-Type':'application/json; charset=utf-8'});
-    res.end(JSON.stringify({service:'anna-service-desk-api',status:'foundation',database:db,auth:authConfigured() ? 'configured-not-verified' : 'not-configured'}));
+    res.end(JSON.stringify({service:'anna-service-desk-api',status:'ok',version:'0.12.0',database:db,auth:authConfigured() && process.env.SD_PORTAL_DATABASE_URL ? 'portal-only' : 'not-configured'}));
     return;
   }
-  // Revalidate Master on every protected request, including tokens issued before this change.
-  // Public login, invitation acceptance and health do not require a local session.
-  const publicRoute=req.method==='POST'&&['/api/v1/auth/login','/api/v1/auth/portal','/api/v1/auth/accept-invitation'].includes(path);
+  // Account creation and authentication belong to the central Portal. Keep
+  // legacy credentials, invitations and historical data, but do not accept them.
+  if(req.method==='POST'&&['/api/v1/auth/login','/api/v1/auth/accept-invitation','/api/v1/master/invitations'].includes(path)){
+    res.writeHead(410,{'Content-Type':'application/json; charset=utf-8'});
+    res.end(JSON.stringify({error:'portal_registration_required'}));return;
+  }
+  const publicRoute=req.method==='POST'&&path==='/api/v1/auth/portal';
   if(path.startsWith('/api/v1/')&&!publicRoute&&req.method!=='OPTIONS'){
     const reject=(status,error)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify({error}));};
     const actor=verifyToken(req.headers.authorization);
     if(!actor)return reject(401,'unauthorized');
-    let client,broken=false,master,local;
-    try{
-      const db=getPool();if(!db)return reject(503,'service_unavailable');
-      client=await db.connect();
-      const role=(await client.query('SELECT rolname,rolsuper,rolbypassrls,rolcreaterole FROM pg_roles WHERE rolname=current_user')).rows[0];
-      if(!role||role.rolname!=='anna_sd_app_login'||role.rolsuper||role.rolbypassrls||role.rolcreaterole)throw Error('unsafe role');
-      await client.query('BEGIN READ ONLY');
-      await client.query('SET LOCAL ROLE anna_sd_identity_runtime');
-      master=(await client.query('SELECT active FROM anna_sd.platform_admins WHERE user_id=$1',[actor.id])).rows[0];
-      if(!master)local=(await client.query("SELECT 1 FROM anna_sd.local_credentials c WHERE c.user_id=$1 AND c.enabled AND EXISTS(SELECT 1 FROM anna_sd.memberships m WHERE m.user_id=c.user_id AND m.status='active' AND anna_sd.actor_tenant_allowed_v1(m.tenant_id,m.user_id))",[actor.id])).rows[0];
-      await client.query('COMMIT');
-    }catch(_){if(client)try{await client.query('ROLLBACK');}catch(_){broken=true;}return reject(503,'service_unavailable');}
-    finally{if(client)client.release(broken);}
-    if(master){
-      if(!master.active)return reject(403,'master_revoked');
-      try{
-        const central=await verifyPortalPrincipal(req.headers['x-portal-authorization']);
-        if(central.status!==200)return reject(central.status,central.status===503?'identity_unavailable':'central_authorization_required');
-        if(central.localId!==actor.id)return reject(403,'identity_mismatch');
-      }catch(_){return reject(503,'identity_unavailable');}
-    }else if(!local)return reject(401,'session_revoked');
+    const principal=await authorizePortal(getPool,req.headers['x-portal-authorization']);
+    if(principal.status!==200)return reject(principal.status,principal.status===503?'identity_unavailable':'central_authorization_required');
+    if(principal.localId!==actor.id)return reject(403,'identity_mismatch');
   }
-  if (req.method === 'POST' && path === '/api/v1/master/invitations') return invites(req,res,false);
-  if (req.method === 'POST' && path === '/api/v1/auth/accept-invitation') return invites(req,res,true);
   if ((req.method === 'GET'||req.method === 'POST'||req.method === 'PUT'||req.method === 'PATCH') && path === '/api/v1/master/companies') return masterCompanies(req,res);
   if ((req.method === 'GET'||req.method === 'POST') && path.startsWith('/api/v1/branding-logo/')) return brandingLogo(req,res,path.slice('/api/v1/branding-logo/'.length));
   if ((req.method === 'GET'||req.method === 'PUT') && path === '/api/v1/admin/branding') return branding(req,res);
   if (req.method === 'POST' && path === '/api/v1/auth/portal') return portalExchange(req,res);
-  if (req.method === 'POST' && path === '/api/v1/auth/login') return login(req,res);
   if (req.method === 'GET' && path === '/api/v1/auth/profile') return readProfile(req,res);
   if (req.method === 'GET' && path === '/api/v1/units') return readUnits(req,res);
   if (req.method === 'GET' && path === '/api/v1/tickets') return readTickets(req,res);

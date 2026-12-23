@@ -44,7 +44,7 @@ jobs:
         run: |
           base='https://anna-service-desk-api.elisonborg.workers.dev'
           for i in $(seq 1 12); do
-            if curl --fail --silent --max-time 20 "$base/health" | grep -q '"version":"0.18.0"'; then break; fi
+            if curl --fail --silent --max-time 20 "$base/health" | grep -q '"version":"0.19.0"'; then break; fi
             test "$i" -lt 12 || exit 1
             sleep 5
           done

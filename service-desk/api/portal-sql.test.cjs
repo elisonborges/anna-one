@@ -357,5 +357,37 @@ test('Portal scope and legacy identity links in isolated PostgreSQL', {skip:!url
   await q('RESET ROLE');const incidentCounts=(await q('SELECT (SELECT count(*)::int FROM anna_sd.incident_cases_v10) cases,(SELECT count(*)::int FROM anna_sd.incident_keys_v10) keys,(SELECT count(*)::int FROM anna_sd.incident_keys_v10 WHERE opened) opened')).rows[0];assert.deepEqual(incidentCounts,{cases:2,keys:4,opened:2});assert.equal((await q("SELECT count(*)::int n FROM anna_sd.portal_identity_links WHERE local_user_id IN (SELECT system_actor FROM anna_sd.incident_routes_v10)")).rows[0].n,0);
   await q('UPDATE business.master_effective_institution_modules SET enabled=false WHERE institution_id=$1 AND module_id=$2',parent,displayMod);await q('SET ROLE anna_sd_portal_reader');assert.equal(await sourceAllow(inst,'display'),false);await q('RESET ROLE');
 
+
+  // Stage 11: lifecycle email audit, scope, opt-in, no legacy replay and rating per closing cycle.
+  await db.query(fs.readFileSync(__dirname+'/lifecycle-email-v11.sql','utf8'));
+  const settings11=async(scope,adm,a=null,b=null,c=null)=>(await q('SELECT anna_sd.email_manage_v11($1,$2,$3,$4,$5) data',scope,adm,a,b,c)).rows[0].data;
+  const update11=async(scope,ticket,action,value,note='',publicMsg='')=>(await q('SELECT anna_sd.scoped_technical_update_v11($1,$2,$3,$4,$5,$6) id',scope,ticket,action,value,note,publicMsg)).rows[0].id;
+  const deliver11=async(scope,id)=>(await q('SELECT anna_sd.lifecycle_delivery_v11($1,$2) data',scope,id)).rows[0].data;
+  const lifecycle11=async(scope,ticket,score=null)=>(await q('SELECT anna_sd.lifecycle_view_v11($1,$2,$3) data',scope,ticket,score)).rows[0].data;
+  await q('SET ROLE anna_sd_api_runtime');await actor(localMaster);
+  const default11=await settings11(unitLink.unit_id,false);assert.deepEqual([default11.opening,default11.progress,default11.closing],[true,false,false]);
+  await settings11(unitLink.unit_id,false,true,true,true);
+  await actor(multi);await assert.rejects(settings11(unitLink.unit_id,true,false,false,false),{code:'42501'});await assert.rejects(lifecycle11(unitLink.unit_id,foreignBranch.id),{code:'42501'});
+  await q('BEGIN');const new11=await create5(unitLink.unit_id,'OUTROS');const open11=(await q('SELECT anna_sd.lifecycle_opening_v11($1,$2) id',unitLink.unit_id,new11.id)).rows[0].id;assert.ok(open11);assert.equal((await q('SELECT anna_sd.lifecycle_opening_v11($1,$2) id',unitLink.unit_id,new11.id)).rows[0].id,null);await q('COMMIT');
+  assert.equal((await deliver11(unitLink.unit_id,open11)).kind,'created');assert.equal(await deliver11(unitLink.unit_id,open11),null);
+  await q('SELECT anna_sd.lifecycle_delivery_result_v11($1,$2,$3,$4)',unitLink.unit_id,open11,'sent',randomUUID());
+  assert.equal((await q('SELECT anna_sd.lifecycle_opening_v11($1,$2) id',unitLink.unit_id,first.id)).rows[0].id,null);
+  await actor(localMaster);
+  await assert.rejects(update11(root.unit_id,new11.id,'status','in_progress'),{code:'42501'});
+  const started11=await update11(unitLink.unit_id,new11.id,'status','in_progress');assert.ok(started11);
+  await assert.rejects(update11(unitLink.unit_id,new11.id,'status','in_progress'),{code:'22023'});
+  assert.equal((await deliver11(unitLink.unit_id,started11)).central_id,foreign);
+  const pending11=await update11(unitLink.unit_id,new11.id,'status','pending','PRIVATE TEST','Favor informar o equipamento.');
+  const pendingDelivery=await deliver11(unitLink.unit_id,pending11);assert.equal(pendingDelivery.message,'Favor informar o equipamento.');assert.ok(!JSON.stringify(pendingDelivery).includes('PRIVATE TEST'));
+  const solution11=await update11(unitLink.unit_id,new11.id,'status','resolved','Solução interna','Solução ao solicitante');
+  assert.equal((await deliver11(unitLink.unit_id,solution11)).kind,'resolved');
+  const close11=await update11(unitLink.unit_id,new11.id,'status','closed');assert.equal((await deliver11(unitLink.unit_id,close11)).kind,'closed');assert.equal(await deliver11(unitLink.unit_id,close11),null);
+  await assert.rejects(lifecycle11(unitLink.unit_id,new11.id,5),{code:'42501'});await actor(multi);
+  const own11=await lifecycle11(unitLink.unit_id,new11.id);assert.equal(own11.can_rate,true);assert.equal(own11.events.length,5);assert.ok(!JSON.stringify(own11).includes('PRIVATE TEST'));
+  assert.equal((await lifecycle11(unitLink.unit_id,new11.id,5)).rating,5);assert.equal((await lifecycle11(unitLink.unit_id,new11.id,2)).rating,5);assert.equal((await lifecycle11(unitLink.unit_id,new11.id)).can_rate,false);
+  await actor(localMaster);assert.equal((await settings11(unitLink.unit_id,false)).ratings.average,5);
+  await settings11(unitLink.unit_id,false,true,false,false);const reopen11=await update11(unitLink.unit_id,new11.id,'status','open','Reabrir');assert.equal(await deliver11(unitLink.unit_id,reopen11),null);
+  await assert.rejects(q('SELECT * FROM anna_sd.lifecycle_events_v11'),{code:'42501'});await assert.rejects(q('SELECT * FROM anna_sd.ticket_ratings_v11'),{code:'42501'});
+  await q('RESET ROLE');
  }finally{await db.end();}
 });

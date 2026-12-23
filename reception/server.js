@@ -5,8 +5,9 @@ import rateLimit from 'express-rate-limit';
 import {createHmac,randomBytes} from 'node:crypto';
 import {createAuthority,AccessError,uuid as isUuid} from './authority.js';
 import {pathToFileURL} from 'node:url';
+import {createBridge,unitOk} from './integrations.js';
 import {reasons,validity,proofFactory,attemptLimiter} from './withdrawal-security.js';
-export function createApp({pool,authority,secret}){
+export function createApp({pool,authority,secret,bridge=null}){
 const app=express();
 app.disable('x-powered-by');app.set('trust proxy',1);app.use(helmet());app.use(express.json({limit:'16kb'}));
 const portal='https://annaone.com.br';
@@ -47,7 +48,7 @@ function secured(roles,handler){return async(req,res)=>{
   return res.status(status).json(payload);
  }catch(e){return error(res,e)}
 }}
-app.get('/api/health',(_req,res)=>res.json({status:'online',version:'0.2.2'}));
+app.get('/api/health',(_req,res)=>res.json({status:'online',version:'0.2.3'}));
 app.get('/api/context',async(req,res)=>{try{
  const id=await authority.identity(req),contexts=await authority.contexts(id);const organizations=[];
  for(const x of contexts){const role=await scoped(x.organization_id,c=>effective(c,x,id));organizations.push({id:x.organization_id,name:x.organization_name,role,master:x.is_master})}
@@ -285,6 +286,25 @@ app.get('/api/resumo',secured(['admin','recepcao','apoio','portaria'],async(req,
  res.json(x.rows[0]);
 }));
 app.get('/api/historico',secured(['apoio','recepcao','admin'],async(req,res)=>{const x=await req.db.query(`SELECT l.id,l.status,l.conferencia_id IS NOT NULL AS adicional,CASE WHEN l.status='pendente' AND (l.authorization_revision IS NULL OR l.authorization_revision<>ar.policy_revision OR NOT a.ativo OR NOT (${ticketPolicy})) THEN 'autorizacao_invalidada' WHEN l.status='pendente' AND l.expira_em<=clock_timestamp() THEN 'expirada' ELSE l.status END status_operacional,l.criada_em,l.confirmada_em,l.cancelada_em,a.nome aluno,r.nome responsavel FROM reception.liberacoes l JOIN reception.alunos a ON a.id=l.aluno_id JOIN reception.responsaveis r ON r.id=l.responsavel_id JOIN reception.autorizacoes_retirada ar ON ar.id=l.autorizacao_id WHERE $1::boolean OR l.emitida_por=$2 ORDER BY l.criada_em DESC LIMIT 100`,[req.user.perfil!=='apoio',req.user.id]);res.json(x.rows)}));
+// Reception-independent integration endpoints. School routes and data never enter a bridge payload.
+const getBridge=()=>{if(!bridge)throw new AccessError(503,'Integração temporariamente indisponível');return bridge};
+app.get('/api/integracoes',secured(['admin','recepcao','apoio'],async(req,res)=>res.json(await getBridge().management(req.centralId,req.organization))));
+app.patch('/api/integracoes/politica',secured(['admin'],async(req,res)=>res.json({ok:await getBridge().policy(req.centralId,req.organization,req.body)})));
+app.get('/api/integracoes/flow-unidades',secured(['admin','recepcao','apoio'],async(req,res)=>{const b=getBridge(),m=await b.management(req.centralId,req.organization);if(!m.policies.some(x=>x.kind==='flow'&&x.available))return fail(res,403,'Integração Flow não liberada');res.json({items:await b.flowTargets(req.organization)})}));
+app.post('/api/integracoes/flow',secured(['admin','recepcao','apoio'],async(req,res)=>res.status(201).json({id:await getBridge().send(req.centralId,req.organization,req.body)})));
+app.patch('/api/integracoes/flow',secured(['admin','recepcao','apoio'],async(req,res)=>res.json({ok:await getBridge().cancel(req.centralId,req.organization,req.body)})));
+app.get('/api/integracoes/display-telas',secured(['admin'],async(req,res)=>{const b=getBridge(),m=await b.management(req.centralId,req.organization);if(!m.policies.some(x=>x.kind==='display'&&x.available))return fail(res,403,'Integração Display não liberada');res.json({items:await b.displayTargets(req.organization)})}));
+app.post('/api/integracoes/display',secured(['admin'],async(req,res)=>res.status(201).json({id:await getBridge().publish(req.centralId,req.organization,req.body)})));
+app.patch('/api/integracoes/display',secured(['admin'],async(req,res)=>res.json({ok:await getBridge().revoke(req.centralId,req.organization,req.body)})));
+// Flow receiver can use its own Portal permission without any Reception role or school-data connection.
+const flowScope=async(req,withUnit=false)=>{const actor=await authority.identity(req),b=getBridge(),contexts=await b.flowContext(actor),org=req.get('x-organization-id')?.toLowerCase();
+ if(!withUnit&&!org)return {actor,b,contexts};const ctx=contexts.find(x=>x.id===org);if(!ctx)throw new AccessError(403,'Instituição Flow não autorizada');
+ const units=await b.flowTargets(org,actor,ctx.role==='master',true),unit=new URL(req.originalUrl,'http://local').searchParams.get('unit');if(withUnit&&(!unitOk(unit)||!units.some(x=>x.id===unit)))throw new AccessError(403,'Unidade Flow não autorizada');
+ return {actor,b,contexts,org,unit,units};
+};
+app.get('/api/flow-inbox/context',async(req,res)=>{try{const x=await flowScope(req);res.json({organizations:x.contexts,...(x.org?{units:x.units}:{})})}catch(e){return error(res,e)}});
+app.get('/api/flow-inbox',async(req,res)=>{try{const x=await flowScope(req,true);res.json({items:await x.b.inbox(x.actor,x.org,x.unit)})}catch(e){return error(res,e)}});
+app.patch('/api/flow-inbox',async(req,res)=>{try{const x=await flowScope(req,true);res.json({ok:await x.b.transition(x.actor,x.org,x.unit,req.body)})}catch(e){return error(res,e)}});
 app.all('/api/{*path}',(_req,res)=>fail(res,404,'Rota não disponível'));
 app.get('/{*path}',(_req,res)=>res.redirect(302,'https://annaone.com.br/reception/'));
 app.use((err,req,res,next)=>error(res,err));
@@ -295,5 +315,7 @@ const secret=process.env.SESSION_SECRET||'';
 if(!process.env.DATABASE_URL||!process.env.RECEPTION_AUTHORITY_DATABASE_URL||secret.length<48)throw Error('Missing secure configuration');
 const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,ssl:{rejectUnauthorized:true},max:5});
 const centralPool=new pg.Pool({connectionString:process.env.RECEPTION_AUTHORITY_DATABASE_URL,ssl:{rejectUnauthorized:true},max:3});
-createApp({pool,authority:createAuthority(centralPool),secret}).listen(Number(process.env.PORT||3000),'0.0.0.0');
+const makeTargetPool=url=>url?new pg.Pool({connectionString:url,ssl:{rejectUnauthorized:true},max:2,connectionTimeoutMillis:6000}):null;
+const bridge=createBridge({central:centralPool,flow:makeTargetPool(process.env.RECEPTION_FLOW_TARGETS_DATABASE_URL),display:makeTargetPool(process.env.RECEPTION_DISPLAY_TARGETS_DATABASE_URL)});
+createApp({pool,authority:createAuthority(centralPool),secret,bridge}).listen(Number(process.env.PORT||3000),'0.0.0.0');
 }

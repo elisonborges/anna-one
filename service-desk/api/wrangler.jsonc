@@ -1,0 +1,15 @@
+{
+  "name": "anna-service-desk-api",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    "SD_JWT_ISSUER": "anna-service-desk",
+    "SD_JWT_AUDIENCE": "anna-service-desk-api"
+  }
+}

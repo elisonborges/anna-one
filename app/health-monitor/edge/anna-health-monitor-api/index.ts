@@ -34,7 +34,7 @@ Deno.serve(async(req:Request)=>{
  const actor=actorFromVerifiedJwt(auth);if(!actor)return reply({error:"actor_required"},403);
  if(!master&&!orgs.length)return reply({error:"module_not_granted"},403);
  const p=new URL(req.url).searchParams,mode=p.get("mode")||"context";
- if(mode==="context")return req.method==="GET"?reply({master,institutions:orgs}):reply({error:"method_denied"},405);
+ if(mode==="context")return req.method==="GET"?reply({master,institutions:orgs,actor_id:actor}):reply({error:"method_denied"},405);
  const sb=Deno.env.get("SUPABASE_URL"),key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
  if(!sb||!key)return reply({error:"storage_unavailable"},503);
  const h={apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json"};

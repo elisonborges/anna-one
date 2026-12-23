@@ -1,0 +1,30 @@
+name: Validar privilégios do Worker central
+on:
+  pull_request:
+    paths: ['security/central-worker/**', '.github/workflows/central-worker-security.yml']
+  push:
+    branches: [main]
+    paths: ['security/central-worker/**', '.github/workflows/central-worker-security.yml']
+permissions:
+  contents: read
+jobs:
+  restricted-fixtures:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:18
+        env:
+          POSTGRES_USER: agenda_test
+          POSTGRES_PASSWORD: agenda_test
+          POSTGRES_DB: agenda_test
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U agenda_test -d agenda_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: git fetch --depth=1 origin daa7f5c7b7ad4127eb3d0aa8d9aa8002be8941c2
+      - run: bash security/central-worker/run-fixtures.sh
+        env:
+          AGENDA_TEST_DATABASE_URL: postgresql://agenda_test:agenda_test@127.0.0.1:5432/agenda_test

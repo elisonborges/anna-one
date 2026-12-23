@@ -25,11 +25,93 @@ const exactKeys=(data:any,keys:string[])=>Object.keys(data).length===keys.length
 
 
 const GOVERNANCE_CODES=["agenda-correspondence","agenda-display","classroom-display","reception-flow","reception-display","inventory-service-desk"];
-const governanceModes=new Set(["governance_master","governance_context","governance_institution"]);
+const governanceModes=new Set(["governance_master","governance_context","governance_institution","governance_native_master","governance_native_institution"]);
+
+const NATIVE_CODES=["agenda-display","classroom-display","reception-flow","reception-display"];
+function nativeSpec(code:string,org:string):{read:string,write:string,method:string,headers:Record<string,string>,kind:string}|null{
+ if(code==="agenda-display"){const url=WORKER+"/v1/agenda/display?institution_id="+encodeURIComponent(org);return {read:url,write:url,method:"PUT",headers:{},kind:"agenda"}}
+ if(code==="classroom-display")return {read:"https://anna-classroom-api.onrender.com/v1/display",write:"https://anna-classroom-api.onrender.com/v1/display/policy",method:"POST",headers:{"X-Institution-Id":org},kind:"classroom"};
+ if(code==="reception-flow"||code==="reception-display")return {read:"https://recepcao.annaone.com.br/api/integracoes",write:"https://recepcao.annaone.com.br/api/integracoes/politica",method:"PATCH",headers:{"X-Organization-Id":org},kind:code==="reception-flow"?"flow":"display"};
+ return null
+}
+const validRevision=(x:unknown)=>typeof x==="string"&&/^\d{1,16}$/.test(x);
+function nativeProjection(code:string,data:any){
+ if(!data||typeof data.master!=="boolean")return null;
+ if(code.startsWith("reception-")){
+  const kind=code==="reception-flow"?"flow":"display",p=Array.isArray(data.policies)?data.policies.find((x:any)=>x.kind===kind):null;
+  if(!p||typeof p.enabled!=="boolean"||typeof p.available!=="boolean"||!validRevision(String(p.revision)))return null;
+  return {contract_code:code,state:"observed",enabled:p.enabled,available:p.available,revision:String(p.revision),can_change:data.master,can_enable:data.master}
+ }
+ const readiness=code==="agenda-display"?data.agenda_enabled:data.module_enabled;
+ if(typeof data.enabled!=="boolean"||typeof readiness!=="boolean")return null;
+ return {contract_code:code,state:"observed",enabled:data.enabled,available:data.enabled&&readiness,revision:null,can_change:data.master,can_enable:data.master&&readiness}
+}
+async function nativeRead(code:string,org:string,auth:string,origin:string):Promise<any>{
+ const spec=nativeSpec(code,org);
+ if(!spec)return {contract_code:code,state:"external_control"};
+ try{
+  const r=await fetch(spec.read,{headers:{Authorization:auth,Origin:origin,...spec.headers},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(14000)});
+  if(!r.ok)return {contract_code:code,state:[401,403].includes(r.status)?"not_authorized":"unavailable"};
+  return nativeProjection(code,await r.json())||{contract_code:code,state:"unavailable"}
+ }catch{return {contract_code:code,state:"unavailable"}}
+}
+async function nativeGovernance(req:Request,origin:string,auth:string,actor:string,master:boolean,valid:Map<string,{id:string,name:string}>,read:(table:string,query:Record<string,string>)=>Promise<any[]>,sb:string,h:Record<string,string>,reply:(data:unknown,status?:number)=>Response){
+ const params=new URL(req.url).searchParams;
+ let body:any=null;
+ if(req.method==="POST"){
+  if(!master)return reply({error:"master_required"},403);
+  const p=await boundedJson(req,2048);if(p.error)return reply({error:p.error},p.status??400);body=p.data;
+  if(!exactKeys(body,["institution_id","contract","operation_id","enabled","expected_enabled","expected_revision"])||typeof body.contract!=="string"||!NATIVE_CODES.includes(body.contract)||typeof body.operation_id!=="string"||!UUID.test(body.operation_id)||typeof body.institution_id!=="string"||!UUID.test(body.institution_id)||typeof body.enabled!=="boolean"||typeof body.expected_enabled!=="boolean"||(body.contract.startsWith("reception-")?!validRevision(body.expected_revision):body.expected_revision!==null))return reply({error:"invalid_native_command"},400)
+ }
+ const org=String(req.method==="POST"?body.institution_id:params.get("institution_id")||"").toLowerCase();
+ if(!UUID.test(org)||!valid.has(org))return reply({error:"institution_denied"},403);
+ try{
+  if(req.method==="GET"){
+   let contracts=GOVERNANCE_CODES;
+   if(!master){const allowed=await read("connect_governance_policies",{select:"contract_code",institution_id:"eq."+org,allowed:"eq.true",limit:"6"});contracts=GOVERNANCE_CODES.filter(c=>allowed.some((x:any)=>x.contract_code===c));if(!contracts.length)return reply({error:"grant_required"},403)}
+   const tasks=contracts.map(async code=>{
+    if(code==="agenda-correspondence"){try{const rows=await read("connect_institution_links",{select:"id",core_institution_id:"eq."+org,limit:"1"});return {contract_code:code,state:rows.length?"linked":"unlinked",can_change:false}}catch{return {contract_code:code,state:"unavailable"}}}
+    if(code==="inventory-service-desk")return {contract_code:code,state:"unit_control",can_change:false};
+    const d=await nativeRead(code,org,auth,origin);return {...d,can_change:master&&d.can_change===true,can_enable:master&&d.can_enable===true}
+   });
+   const rows=await Promise.all(tasks);
+   let recent:any[]=[];if(master){try{recent=await read("connect_native_commands",{select:"operation_id,contract_code,requested_enabled,status,observed_enabled,created_at,finished_at",institution_id:"eq."+org,order:"created_at.desc",limit:"20"})}catch{/* Source status is still shown. */}}
+   return reply({institution:valid.get(org),rows,recent,checked_at:new Date().toISOString(),source:"native_controls"})
+  }
+  const query={select:"operation_id,institution_id,contract_code,actor_id,requested_enabled,expected_enabled,expected_revision,status,observed_enabled",operation_id:"eq."+body.operation_id,limit:"1"};
+  const existing=await read("connect_native_commands",query);
+  const replay=(row:any)=>{
+   if(row.institution_id!==org||row.contract_code!==body.contract||row.actor_id!==actor||row.requested_enabled!==body.enabled||row.expected_enabled!==body.expected_enabled||row.expected_revision!==body.expected_revision)return reply({error:"operation_conflict"},409);
+   return reply({status:row.status,observed_enabled:row.observed_enabled,replayed:true,operation_id:body.operation_id},row.status==="confirmed"?200:409)
+  };
+  if(existing.length)return replay(existing[0]);
+  const current=await nativeRead(body.contract,org,auth,origin);
+  if(current.state!=="observed"||current.can_change!==true)return reply({error:"native_permission_or_source_unavailable"},403);
+  if(current.enabled!==body.expected_enabled||current.revision!==body.expected_revision)return reply({error:"native_state_conflict"},409);
+  if(current.enabled===body.enabled)return reply({status:"unchanged",observed_enabled:current.enabled});
+  if(body.enabled&&current.can_enable!==true)return reply({error:"native_prerequisite_required"},409);
+  const url=sb+"/rest/v1/connect_native_commands";
+  const insert=await fetch(url,{method:"POST",headers:{...h,Prefer:"return=minimal"},signal:AbortSignal.timeout(8000),body:JSON.stringify({operation_id:body.operation_id,institution_id:org,contract_code:body.contract,actor_id:actor,requested_enabled:body.enabled,expected_enabled:body.expected_enabled,expected_revision:body.expected_revision})});
+  if(!insert.ok){if(insert.status===409){const replayRows=await read("connect_native_commands",query);if(replayRows.length)return replay(replayRows[0])}return reply({error:"audit_reservation_unavailable"},503)}
+  const spec=nativeSpec(body.contract,org)!;
+  let nativeHttp:null|number=null,observed:boolean|null=null,status="uncertain";
+  try{
+   const payload=body.contract.startsWith("reception-")?{kind:spec.kind,enabled:body.enabled,revision:body.expected_revision}:{enabled:body.enabled};
+   const result=await fetch(spec.write,{method:spec.method,headers:{Authorization:auth,Origin:origin,"Content-Type":"application/json",...spec.headers},body:JSON.stringify(payload),cache:"no-store",redirect:"error",signal:AbortSignal.timeout(14000)});
+   nativeHttp=result.status;
+   if(result.ok){const after=await nativeRead(body.contract,org,auth,origin);if(after.state==="observed"){observed=after.enabled??null;if(observed===body.enabled)status="confirmed"}}
+   else if([400,401,403,404,409,415,422].includes(result.status))status="rejected";
+  }catch{/* Do not retry a possibly completed native mutation. */}
+  const finish=new URL(url);finish.searchParams.set("operation_id","eq."+body.operation_id);finish.searchParams.set("status","eq.pending");
+  let recorded=false;try{const r=await fetch(finish,{method:"PATCH",headers:{...h,Prefer:"return=minimal"},signal:AbortSignal.timeout(8000),body:JSON.stringify({status,observed_enabled:observed,native_http:nativeHttp,finished_at:new Date().toISOString()})});recorded=r.ok}catch{}
+  return reply({status,observed_enabled:observed,operation_id:body.operation_id,audit_recorded:recorded},status==="confirmed"?200:409)
+ }catch{return reply({error:"native_source_unavailable"},503)}
+}
+
 async function governance(req:Request,origin:string,auth:string,mode:string,reply:(data:unknown,status?:number)=>Response){
  const actor=actorFromVerifiedToken(auth);
  const params=new URL(req.url).searchParams;
- const master=mode==="governance_master";
+ const master=mode==="governance_master"||mode==="governance_native_master";
  if(mode==="governance_context"&&req.method!=="GET")return reply({error:"method_denied"},405);
  let institutions:Array<{id:string,name:string}>=[];
  try{
@@ -62,6 +144,7 @@ async function governance(req:Request,origin:string,auth:string,mode:string,repl
   const r=await fetch(url,{headers:h,cache:"no-store",signal:AbortSignal.timeout(8500)});
   if(!r.ok)throw Error("source_unavailable");const data=await r.json();if(!Array.isArray(data))throw Error("source_invalid");return data;
  };
+ if(mode.startsWith("governance_native_"))return nativeGovernance(req,origin,auth,actor,master,valid,read,sb,h,reply);
  const defaultRows=()=>GOVERNANCE_CODES.map(contract_code=>({contract_code,allowed:false,request_state:"none",revision:0,changed_at:null}));
  const fields="contract_code,allowed,request_state,revision,changed_at";
  try{

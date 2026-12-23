@@ -1,0 +1,5 @@
+export const lifecycleAlerts={warranty_expiring:'Garantia a vencer',warranty_expired:'Garantia vencida',maintenance_due:'Preventiva a vencer',maintenance_overdue:'Preventiva atrasada',review_due:'Revisão de vida útil próxima',review_overdue:'Revisão de vida útil atrasada',missing_lifecycle:'Sem datas de ciclo de vida',followup:'Manutenção exige acompanhamento'};
+export const dateBr=value=>{const m=String(value??'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[3]+'/'+m[2]+'/'+m[1]:'—';};
+export function todayBR(now=new Date()){const p=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Fortaleza',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);const get=t=>p.find(x=>x.type===t).value;return get('year')+'-'+get('month')+'-'+get('day');}
+export const dateInput=v=>String(v??'').match(/^\d{4}-\d{2}-\d{2}/)?.[0]||'';
+export const eventNames={lifecycle:'Ciclo de vida atualizado',plan_created:'Plano criado',plan_edited:'Plano atualizado',plan_completed:'Execução preventiva registrada'};

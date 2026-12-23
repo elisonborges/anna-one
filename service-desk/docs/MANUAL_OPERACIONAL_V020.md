@@ -255,3 +255,6 @@ Fluxo: Abertura → Encaminhamento / início → Pendência ou retomada → Solu
 
 ### Complemento v0.22.1 — responder à equipe
 No chamado ativo, em **Acompanhamento do atendimento**, o solicitante pode enviar informação complementar de até 2.000 caracteres. É exibida à equipe no Painel Técnico; o responsável atribuído recebe notificação interna. Não responda por e-mail ao remetente automático. O envio não altera o status por conta própria e as respostas anteriores são preservadas. Em caso de conexão interrompida, repita o mesmo texto na tela para recuperar a confirmação sem duplicar. Após a solução, aguarde encerramento e, então, avalie o atendimento.
+
+## 18. Complemento v0.23.0 — protocolo simplificado
+O número que o solicitante informa ou anota é o **protocolo do cliente**, como AO-26-000002 (organização, ano, sequência). O código longo anterior permanece válido e imutável, e pode ser consultado e copiado por perfis operacionais autorizados em **Código interno (técnico)**. Busque qualquer um dos números no campo Buscar protocolo dos Chamados ou Painel Técnico, ou pelo filtro dos Relatórios. O e-mail de cada etapa passa a exibir o protocolo curto. As exportações de perfis operacionais incluem a referência interna em coluna separada, sem alterar registros ou e-mails anteriores.

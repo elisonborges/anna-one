@@ -24,7 +24,7 @@ test('mensagens do ciclo: assunto por etapa, protocolo, link oficial, mensagem p
 test('envio usa exclusivamente identidade central atual com acesso vigente; falha não repete evento',async()=>{
  const {deliverLifecycle}=require('./lifecycle-email.cjs');let sends=0,claimed=false,results=[];
  const event={id,central_id:id,institution_id:id,protocol:'TEST-123',kind:'closed',message:'Solução'};
- const client={query:async(sql,params)=>{if(sql.includes('lifecycle_delivery_v11')){const next=claimed?null:event;claimed=true;return {rows:[{event:next}]};}if(sql.includes('lifecycle_delivery_result_v11'))results.push(params);return {rows:[]};}};
+ const client={query:async(sql,params)=>{if(sql.includes('lifecycle_delivery_v13')){const next=claimed?null:event;claimed=true;return {rows:[{event:next}]};}if(sql.includes('lifecycle_delivery_result_v11'))results.push(params);return {rows:[]};}};
  const send=async opts=>{sends++;assert.equal(opts.to,'fresh@example.invalid');return {status:'sent',message_id:id};};
  assert.equal(await deliverLifecycle(client,id,id,id,config,async()=>({master:false,scopes:[{id:'wrong'}],email:'revoked@example.invalid'}),send),'recipient_unavailable');assert.equal(sends,0);assert.equal(results[0][2],'recipient_unavailable');
  claimed=false;assert.equal(await deliverLifecycle(client,id,id,id,config,async()=>({master:false,scopes:[{id}],email:'fresh@example.invalid'}),send),'sent');assert.equal(sends,1);

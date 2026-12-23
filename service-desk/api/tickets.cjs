@@ -22,7 +22,7 @@ function createTicketReader(poolFactory, config=process.env) {
      await client.query('BEGIN READ ONLY');
      await client.query('SET LOCAL ROLE anna_sd_api_runtime');
      await client.query("SELECT set_config('anna_sd.actor_id', $1, true)",[identity.id]);
-     const scope=req.headers['x-unit-id']||'';const result=filters?await client.query('SELECT anna_sd.scoped_queue_v9($1,false,$2,$3,$4,$5,$6) data',[scope,...filters]):await client.query('SELECT * FROM anna_sd.scoped_tickets_v4($1,false)',[scope]);
+     const scope=req.headers['x-unit-id']||'';const result=filters?await client.query('SELECT anna_sd.scoped_queue_v13($1,false,$2,$3,$4,$5,$6,$7) data',[scope,...filters]):await client.query('SELECT * FROM anna_sd.scoped_tickets_v4($1,false)',[scope]);
      await client.query('COMMIT');
      return send(res,200,filters?result.rows[0].data:{tickets:result.rows});
    } catch (error) {

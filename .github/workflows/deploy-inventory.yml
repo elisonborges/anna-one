@@ -46,7 +46,7 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           npx wrangler deploy --keep-vars
           for attempt in $(seq 1 12); do
-            if curl --fail --silent --show-error --max-time 15 https://anna-inventory-homolog.elisonborg.workers.dev/api/v1/health | jq -e '.version == "0.1.6" and .database == "reachable" and .institutional_authority == "reachable" and .movements == "reachable" and .labels == "reachable"'; then exit 0; fi
+            if curl --fail --silent --show-error --max-time 15 https://anna-inventory-homolog.elisonborg.workers.dev/api/v1/health | jq -e '.version == "0.1.7" and .database == "reachable" and .institutional_authority == "reachable" and .movements == "reachable" and .labels == "reachable" and .physical_checks == "reachable"'; then exit 0; fi
             sleep 5
           done
           exit 1

@@ -12,7 +12,7 @@ const {createBrandingHandler} = require('./branding.cjs');
 const {createLogoHandler} = require('./branding-logo.cjs');
 const {createMasterCompaniesHandler} = require('./master-companies.cjs');
 const {createTechnicalHandler} = require('./technical.cjs');
-const {createPortalExchange,authorizePortal,centralContext}=require('./portal-exchange.cjs');
+const {createPortalExchange,authorizePortal,centralContext,centralPublicKeys}=require('./portal-exchange.cjs');
 const {verifyToken}=require('./auth.cjs');
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8787);
@@ -96,9 +96,9 @@ async function dispatch(req,res) {
   }
   if (req.method === 'GET' && path === '/health') {
     const db = await databaseStatus();
-    let portal='not-configured';if(process.env.SD_PORTAL_DATABASE_URL){try{await centralContext('00000000-0000-4000-8000-000000000000',process.env);portal='reachable';}catch(e){portal='unavailable';console.warn('[service-desk/context-health]',{code:e?.code||'internal',name:e?.name||'Error'});}}
+    let portal='not-configured';if(process.env.SD_PORTAL_DATABASE_URL){try{await centralContext('00000000-0000-4000-8000-000000000000',process.env);const jwks=await centralPublicKeys(process.env);if(!Array.isArray(jwks?.keys)||!jwks.keys.length)throw Error('public keys unavailable');portal='reachable';}catch(e){portal='unavailable';console.warn('[service-desk/context-health]',{code:e?.code||'internal',name:e?.name||'Error'});}}
     res.writeHead((db === 'unavailable'||portal==='unavailable') ? 503 : 200, {'Content-Type':'application/json; charset=utf-8'});
-    res.end(JSON.stringify({service:'anna-service-desk-api',status:'ok',version:'0.12.2',database:db,portal_context:portal,auth:authConfigured() && process.env.SD_PORTAL_DATABASE_URL ? 'portal-only' : 'not-configured'}));
+    res.end(JSON.stringify({service:'anna-service-desk-api',status:'ok',version:'0.12.3',database:db,portal_context:portal,auth:authConfigured() && process.env.SD_PORTAL_DATABASE_URL ? 'portal-only' : 'not-configured'}));
     return;
   }
   // Account creation and authentication belong to the central Portal. Keep

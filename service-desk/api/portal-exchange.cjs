@@ -11,10 +11,17 @@ async function centralContext(userId,config){
  const result=await sql`SELECT anna_sd_bridge.context_v1(${userId}::uuid) AS context`;
  return result[0]?.context??null;
 }
+async function centralPublicKeys(config){
+ if(!config.SD_PORTAL_DATABASE_URL)throw Error('context unavailable');
+ const {neon}=require('@neondatabase/serverless');
+ const sql=neon(config.SD_PORTAL_DATABASE_URL);
+ const result=await sql`SELECT anna_sd_bridge.public_jwks_v1() AS jwks`;
+ return result[0]?.jwks??null;
+}
 async function verifyPortalPrincipal(authorization,config=process.env,deps={}){
  if(!isBearer(authorization))return {status:401};
  try{
-  const identity=await verifyCentralJwt(authorization,deps.fetch||fetch);
+  const identity=await verifyCentralJwt(authorization,deps.fetch||fetch,deps.keys||(!deps.fetch?()=>centralPublicKeys(config):undefined));
   if(identity.status!==200)return identity;
   let context;try{context=await (deps.context||centralContext)(identity.userId,config);}catch(e){console.warn('[service-desk/portal-context]',{code:e?.code||'internal',name:e?.name||'Error'});return {status:503,stage:'portal_context'};}
   if(!context||typeof context.master!=='boolean'||!Array.isArray(context.institutions)||context.institutions.some(id=>!UUID.test(id)))return {status:403};
@@ -51,4 +58,4 @@ function createPortalExchange(poolFactory,config,deps={}){
   try{return send(200,{access_token:issueToken(principal.localId,runtimeConfig),expires_in:900,token_type:'Bearer'});}catch(e){console.warn('[service-desk/token-issue]',{code:e?.code||'internal',name:e?.name||'Error'});return send(503,{error:'service_unavailable',diagnostic_stage:'token_issue'});}
  };
 }
-module.exports={createPortalExchange,verifyPortalPrincipal,resolveLocal,authorizePortal,centralContext};
+module.exports={createPortalExchange,verifyPortalPrincipal,resolveLocal,authorizePortal,centralContext,centralPublicKeys};

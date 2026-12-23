@@ -11,7 +11,7 @@ const payload=enc({alg:'EdDSA',kid:'sd-test'})+'.'+enc({iss:issuer,sub:id,iat:no
 const token='Bearer '+payload+'.'+sign(null,Buffer.from(payload),privateKey).toString('base64url');
 const jwks={keys:[{...publicKey.export({format:'jwk'}),kid:'sd-test',alg:'EdDSA',use:'sig'}]};
 const response=(status,data)=>({url:jwksUrl,status,ok:status===200,json:async()=>data});
-const api=(ctx={master:true,institutions:[]})=>({fetch:async(url,opts)=>{assert.equal(url,jwksUrl);assert.equal(opts.redirect,'error');return response(200,jwks)},context:async(user)=>{assert.equal(user,id);return ctx}});
+const api=(ctx={master:true,institutions:[]})=>({fetch:async(url,opts)=>{assert.equal(url,jwksUrl);assert.equal(opts.redirect,'manual');return response(200,jwks)},context:async(user)=>{assert.equal(user,id);return ctx}});
 const pool=(result=local,role='anna_sd_app_login')=>{const calls=[];return {calls,factory:()=>({connect:async()=>({query:async(q,args)=>{calls.push([q,args]);if(q.includes('pg_roles'))return {rows:[{rolname:role}]};if(q.includes('portal_principal_v1'))return {rows:[{local_id:result}]};return {rows:[]}},release:()=>calls.push(['release'])})})}};
 test('Portal verifies JWT, then exact central identity and scoped permissions',async()=>{
  assert.deepEqual(await verifyPortalPrincipal(token,{},api({master:false,institutions:[org]})),{status:200,centralId:id,master:false,institutions:[org]});
@@ -21,6 +21,7 @@ test('Portal verifies JWT, then exact central identity and scoped permissions',a
  assert.equal((await verifyPortalPrincipal(token,{},api({master:false,institutions:['wrong']}))).status,403);
  assert.equal((await verifyPortalPrincipal(token,{}, {...api(),fetch:async()=>response(401,{})})).status,503);
  assert.equal((await verifyPortalPrincipal(token.slice(0,-5)+'XXXXX',{},api())).status,401);
+ assert.equal((await verifyPortalPrincipal(token,{}, {...api(),keys:async()=>jwks})).status,200);
  assert.equal((await verifyPortalPrincipal(token,{}, {...api(),context:async()=>{throw Error('down')}})).status,503);
 });
 test('Local link is read-only with restricted role, no email fallback',async()=>{

@@ -7,6 +7,7 @@ const SPECS:Record<string,[string,string,string,number]> = {
  resend:["health_monitor_resend_metrics","checked_at,period_days,sent,delivered,bounced,failed,suppressed,complained","checked_at.desc",30],
  database:["health_monitor_database_metrics","source,checked_at,database_bytes,public_tables,estimated_public_rows","checked_at.desc",100],
  storage:["health_monitor_storage_metrics","checked_at,source,bucket_count,object_count,total_bytes,status","checked_at.desc",50],
+ autoruns:["health_autorun_runs","state,queued_at,claimed_at,finished_at,sample_count,healthy_count,notification_result,preventive_result,error_code","queued_at.desc",10],
  processing:["health_monitor_processing_metrics","checked_at,total_runs,success_runs,failed_runs,other_runs,average_duration_seconds","checked_at.desc",1],
  preventive:["health_monitor_preventive_events","service_code,event,checked_at,mode","checked_at.desc",1000]
 };

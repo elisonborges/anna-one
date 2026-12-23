@@ -1,7 +1,7 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0e2e52"><meta name="description" content="Painel de integrações AnnA One Connect.">
-<title>AnnA One Connect | Administração v1.7</title><link rel="icon" href="../assets/anna-symbol.svg" type="image/svg+xml">
-<style>:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f5f7fb;color:#182d46}
+<title>AnnA One Connect | Administração v1.8</title><link rel="icon" href="../assets/anna-symbol.svg" type="image/svg+xml">
+<style>:root{font-family:Inter,"Segoe UI",Arial,sans-serif;background:#f5f7fb;color:#182d46}
 *{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}
 a{color:inherit}.topbar{background:#0e2e52;color:#fff;padding:13px max(20px,calc((100vw - 1080px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:12px;text-decoration:none;font-weight:800;font-size:16px}.brand img{width:35px;height:35px}.brand small{display:block;color:#b9d7f5;font-size:10px;font-weight:650;letter-spacing:.5px}
@@ -67,8 +67,8 @@ label select,label input{display:block;margin-top:7px;width:100%}
 footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-size:11px;line-height:1.6}
 @media(max-width:830px){.shell{grid-template-columns:1fr}.side{position:static;display:flex;overflow:auto;gap:5px}.side button{white-space:nowrap;width:auto;flex:1;justify-content:center}.side button[aria-selected="true"]{box-shadow:inset 0 -3px #1675be}}
 @media(max-width:570px){.overview-metrics{grid-template-columns:1fr}.hero{padding-top:20px}.panel{padding:16px}.quickgrid,.cards{grid-template-columns:1fr}.side button{font-size:12px;min-height:42px;padding:9px}.toplinks{gap:10px}.row>button{flex-shrink:0}#run-diagnostics,#check-live{width:100%}.formarea button{width:100%}}</style></head><body>
-<header class="topbar"><a class="brand" href="../"><img src="../assets/anna-symbol.svg" alt=""><span>AnnA One<small>CONNECT · INTEGRAÇÕES</small></span></a><div class="toplinks"><a href="./">Ver catálogo</a><a href="../app/">Voltar ao Hub</a></div></header>
-<div class="hero"><div class="eyebrow">Painel administrativo · v1.7</div><h1>Integrações do ecossistema</h1><p>Verifique as conexões, consulte instituições e explore os serviços em um só lugar.</p></div>
+<header class="topbar"><a class="brand" href="../"><img src="../assets/anna-symbol.svg" alt=""><span>AnnA One<small>Tecnologia e educação juntas · CONNECT</small></span></a><div class="toplinks"><a href="./">Ver catálogo</a><a href="../app/">Voltar ao Hub</a></div></header>
+<div class="hero"><div class="eyebrow">Painel administrativo · v1.8</div><h1>Integrações do ecossistema</h1><p>Verifique as conexões, consulte instituições e explore os serviços em um só lugar.</p></div>
 <main>
 <section class="panel" id="gate" role="status" aria-live="polite"><div><strong id="status">Verificando acesso ao AnnA One…</strong><p id="detail">Você precisa de uma conta Master autorizada para usar este painel.</p><div class="row"><a id="login" class="button alt" style="display:none" href="../app/login-neon.html">Entrar no AnnA One</a><button id="retry" type="button">Tentar novamente</button></div></div></section>
 <div id="private" aria-hidden="true">
@@ -114,10 +114,10 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-siz
 <div class="quick"><strong>1. Verificar conexões</strong><p>Confira se a autorização, a Agenda e os serviços do Connect respondem.</p><button type="button" data-go="overview" data-run="diagnostic">Verificar agora</button></div>
 <div class="quick"><strong>2. Consultar instituições</strong><p>Veja os cadastros do AnnA One e da Agenda e suas correspondências.</p><button type="button" data-go="institutions">Consultar instituições</button></div><div class="quick"><strong>3. Monitorar serviços</strong><p>Confira as últimas verificações registradas pelo Health Monitor.</p><button type="button" data-go="monitoring">Ver monitoramento</button></div>
 </div></section>
-<section class="panel" id="diagnostic-panel"><div class="step"><span class="step-number">1</span><div><h2>Saúde das conexões</h2><p class="muted">A consulta é protegida, somente leitura e não altera cadastros.</p></div></div>
+<section class="panel" id="diagnostic-panel"><div class="step"><span class="step-number">1</span><div><h2>Saúde das conexões</h2><p class="muted">A consulta é protegida. O diagnóstico manual registra um evento técnico e não altera cadastros.</p></div></div>
 <div class="row"><button id="run-diagnostics" type="button">Executar diagnóstico</button><span id="diagnostic-status" class="muted" role="status" aria-live="polite">Ainda não verificado nesta sessão.</span></div>
 <div id="diagnostic-results" class="cards" aria-live="polite"></div></section>
-<section class="panel"><h2>Como o Connect funciona?</h2><p class="muted">O Connect organiza integrações entre os módulos da AnnA One. A consulta institucional já possui API própria; outras conexões permanecem mapeadas, mas ainda não são operacionais. O catálogo público não expõe dados administrativos.</p><button type="button" class="button alt" data-go="registry">Explorar integrações</button></section>
+<section class="panel"><h2>Como o Connect funciona?</h2><p class="muted">O Connect organiza integrações entre os módulos da AnnA One. A consulta institucional, diagnóstico e histórico possuem API própria. O mapa distingue código verificado de homologação operacional. O catálogo público não expõe dados administrativos.</p><button type="button" class="button alt" data-go="registry">Explorar integrações</button></section>
 </div>
 <div id="view-institutions" class="view" role="tabpanel" hidden>
 <section class="panel" id="live-integration"><div class="step"><span class="step-number">2</span><div><h2>Instituições e Agenda</h2><p class="muted">Confira os cadastros existentes nos dois sistemas antes de relacioná-los.</p></div></div>
@@ -207,7 +207,7 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 27px;color:#74859a;font-siz
 <section class="panel"><h3>Integrações futuras</h3><div class="cards"><article class="card"><strong>Identidade e instituições</strong><p>A autenticação Master já é reutilizada; outras permissões ainda exigem ampliação.</p><span class="pill">Em evolução</span></article><article class="card"><strong>Bancos e serviços</strong><p>Neon, Supabase, Cloudflare D1, Workers, Resend e GitHub.</p><span class="pill">Parcial</span></article><article class="card"><strong>Ambientes locais</strong><p>LabManager, agentes, Service Desk e ferramentas offline.</p><span class="pill">Planejado</span></article></div></section>
 </div>
 </div></div></div></main>
-<footer>AnnA One Connect v1.7 · Acesso administrativo somente para Master · Ações indisponíveis não são simuladas.</footer>
+<footer>AnnA One Connect v1.8 · Acesso administrativo somente para Master · Ações indisponíveis não são simuladas.</footer>
 <script>
 (()=>{const tabs=[...document.querySelectorAll('.side [role="tab"]')];
 function show(view){for(const t of tabs){const chosen=t.dataset.view===view;t.setAttribute('aria-selected',String(chosen));document.getElementById('view-'+t.dataset.view).hidden=!chosen}history.replaceState(null,'',location.pathname+'#'+view)}
@@ -216,6 +216,7 @@ for(const b of document.querySelectorAll('[data-go]'))b.addEventListener('click'
 const initial=location.hash.slice(1);if(tabs.some(t=>t.dataset.view===initial))show(initial);
 })();
 </script><script type="module">
+import {loadCatalog,normalize} from './catalog.mjs?v=1.8';
 const authUrl='https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth';
 const authorizeUrl='https://anna-one-auditoria.elisonborg.workers.dev/v1/admin/authorize';
 const status=document.getElementById('status'),detail=document.getElementById('detail'),gate=document.getElementById('gate'),privatePanel=document.getElementById('private'),retry=document.getElementById('retry'),login=document.getElementById('login');
@@ -252,22 +253,17 @@ const labels={verified:'Verificado em código/estrutura',historical:'Relato hist
 async function loadRegistry(){
  const msg=document.getElementById('registry-message');msg.textContent='Carregando registro versionado…';
  try{
-  const r=await fetch('./registry.json',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
-  const data=await r.json();
-  if(!Array.isArray(data.systems)||!Array.isArray(data.connections))throw Error('Formato de inventário inválido');
-  const ids=new Set(data.systems.map(x=>x.id));
-  if(data.connections.some(x=>!ids.has(x.from)||!ids.has(x.to)))throw Error('Referência de sistema inexistente');
-  registry=data;renderRegistry();
+  registry=await loadCatalog();renderRegistry();
  }catch{registry=null;document.getElementById('registry-summary').replaceChildren();document.getElementById('registry-rows').replaceChildren();msg.textContent='Não foi possível carregar o inventário. Tente novamente.'}
 }
 function renderRegistry(){
  if(!registry||privatePanel.getAttribute('aria-hidden')!=='false')return;
- const $=id=>document.getElementById(id),v=$('registry-status').value,q=$('registry-search').value.toLocaleLowerCase('pt-BR'),byId=new Map(registry.systems.map(x=>[x.id,x]));
- const matches=registry.connections.filter(c=>(!v||c.state===v)&&[byId.get(c.from)?.name,byId.get(c.to)?.name,c.evidence,c.type].join(' ').toLocaleLowerCase('pt-BR').includes(q));
- $('registry-message').textContent='Registro v'+registry.catalog_version+' • '+registry.updated_on+' • carregado. Nenhum teste de disponibilidade foi realizado.';
+ const $=id=>document.getElementById(id),v=$('registry-status').value,q=normalize($('registry-search').value),byId=new Map(registry.systems.map(x=>[x.id,x]));
+ const matches=registry.connections.filter(c=>(!v||c.state===v)&&normalize([byId.get(c.from)?.name,byId.get(c.to)?.name,c.evidence,c.type].join(' ')).includes(q));
+ $('registry-message').textContent='Registro v'+registry.catalog_version+' • '+registry.updated_on.split('-').reverse().join('/')+' • carregado. Nenhum teste de disponibilidade foi realizado.';
  const cards=[['Sistemas cadastrados',registry.systems.length],['Conexões registradas',registry.connections.length],['Conexões exibidas',matches.length]].map(([label,value])=>{const el=document.createElement('div');el.className='card';const strong=document.createElement('strong');strong.textContent=String(value);strong.style.fontSize='26px';const p=document.createElement('p');p.textContent=label;el.append(strong,p);return el});
  $('registry-summary').replaceChildren(...cards);
- const rows=matches.map(c=>{const el=document.createElement('article');el.className='card';const title=document.createElement('strong');title.textContent=byId.get(c.from).name+' → '+byId.get(c.to).name;const info=document.createElement('p');info.textContent='Tipo: '+c.type+' · Evidência: '+c.evidence;const status=document.createElement('span');status.className='pill';status.textContent=labels[c.state]||'Não classificado';el.append(title,info,status);return el});
+ const rows=matches.map(c=>{const el=document.createElement('article');el.className='card';const title=document.createElement('strong');title.textContent=byId.get(c.from).name+' → '+byId.get(c.to).name;const info=document.createElement('p');info.textContent='Tipo: '+c.type+' · Evidência: '+c.evidence;const status=document.createElement('span');status.className='pill';status.textContent=labels[c.state]||'Não classificado';const operation=document.createElement('p');operation.textContent=c.verified_operation?'Operação homologada conforme evidência':'Aceite operacional não registrado';el.append(title,info,status,operation);return el});
  if(!rows.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='Nenhuma conexão encontrada.';rows.push(empty)}
  $('registry-rows').replaceChildren(...rows);
 }
@@ -362,11 +358,11 @@ async function loadHealth(){
   for(const item of services){
    const card=document.createElement('article');card.className='card';const title=document.createElement('strong');title.textContent=item.code.replaceAll('_',' ');
    const fresh=item.freshness==='recent';const state=document.createElement('span');state.className='pill';state.textContent=!fresh?'Medição antiga':item.healthy===true?'Última medição saudável':'Falha na última medição';
-   const date=document.createElement('p');const dt=new Date(item.checked_at);date.textContent='Verificado em: '+(Number.isNaN(dt.getTime())?'data indisponível':dt.toLocaleString('pt-BR'));
+   const date=document.createElement('p');const dt=new Date(item.checked_at);date.textContent='Verificado em: '+(Number.isNaN(dt.getTime())?'data indisponível':dt.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}));
    const latency=document.createElement('p');latency.textContent=typeof item.latency_ms==='number'?'Latência registrada: '+item.latency_ms+' ms':'Latência não registrada';
    card.append(title,state,date,latency);container.append(card);
   }
-  status.textContent='Histórico consultado em '+new Date().toLocaleString('pt-BR')+'. '+(body.truncated?'Consulta limitada aos últimos 1.000 registros.':'');
+  status.textContent='Histórico consultado em '+new Date().toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+'. '+(body.truncated?'Consulta limitada aos últimos 1.000 registros.':'');
  }catch(e){summary.replaceChildren();container.replaceChildren();status.textContent='Não foi possível carregar as medições ('+(e?.message||'erro')+').'}
  finally{button.disabled=false}
 }
@@ -379,7 +375,7 @@ async function loadOverview(){
  button.disabled=true;st.textContent='Consultando diagnóstico e histórico do Health Monitor…';metrics.replaceChildren();alerts.replaceChildren();
  const headers={Authorization:'Bearer '+currentJwt};
  const get=async (mode)=>{const resp=await fetch(liveUrl+'?mode='+mode,{headers,cache:'no-store',signal:AbortSignal.timeout(25000)});const data=await resp.json().catch(()=>null);if(!data||!data.checks&&!Array.isArray(data.services))throw Error(data?.error||'resposta_invalida');return {data,http:resp.status}};
- const responses=await Promise.allSettled([get('diagnostic'),get('health')]);
+ const responses=await Promise.allSettled([get('diagnostic&record=0'),get('health')]);
  if(!currentJwt||privatePanel.getAttribute('aria-hidden')!=='false'){button.disabled=false;return}
  const diag=responses[0].status==='fulfilled'&&responses[0].value.data?.checks?responses[0].value.data:null;
  const monitoring=responses[1].status==='fulfilled'&&Array.isArray(responses[1].value.data?.services)?responses[1].value.data:null;
@@ -401,7 +397,7 @@ async function loadOverview(){
   if(monitoring.truncated)append('Histórico limitado','A consulta considerou no máximo os últimos 1.000 registros.');
  }
  if(!alerts.children.length)append('Sem problemas identificados nas amostras consultadas','Os resultados refletem somente as verificações que responderam e as medições armazenadas.');
- st.textContent='Resumo consultado em '+new Date().toLocaleString('pt-BR')+'. '+(!diag||!monitoring?'Algumas fontes não responderam.':'');
+ st.textContent='Resumo consultado em '+new Date().toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+'. '+(!diag||!monitoring?'Algumas fontes não responderam.':'');
  button.disabled=false;
 }
 document.getElementById('refresh-overview').addEventListener('click',loadOverview);
@@ -445,11 +441,11 @@ async function loadHistory(){
    }
    const label=document.createElement('small');label.className='history-label';
    const d=new Date(t);label.textContent=period==='7d'?d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}):d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
-   column.title=(bucket?bucket.total+' medições; '+bucket.failures+' falhas':'Sem registros')+' · '+d.toLocaleString('pt-BR');column.append(bar,label);chart.append(column);
+   column.title=(bucket?bucket.total+' medições; '+bucket.failures+' falhas':'Sem registros')+' · '+d.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'});column.append(bar,label);chart.append(column);
   }
   const failures=document.getElementById('history-failures');failures.replaceChildren();
   if(!data.failures.length){const p=document.createElement('p');p.className='history-empty';p.textContent='Nenhuma falha registrada entre as amostras consultadas.';failures.append(p)}
-  else for(const x of data.failures){const item=document.createElement('div');item.className='history-failure';item.textContent='Falha em '+new Date(x.checked_at).toLocaleString('pt-BR')+(typeof x.latency_ms==='number'?' · '+x.latency_ms+' ms':'');failures.append(item)}
+  else for(const x of data.failures){const item=document.createElement('div');item.className='history-failure';item.textContent='Falha em '+new Date(x.checked_at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+(typeof x.latency_ms==='number'?' · '+x.latency_ms+' ms':'');failures.append(item)}
   status.textContent='Histórico consultado: '+service.replaceAll('_',' ')+'. '+(data.truncated?'Limite de 4.000 registros atingido; resultados parciais.':'');
   result.hidden=false;
  }catch(e){status.textContent='Histórico indisponível ('+(e?.message||'erro')+').'}
@@ -482,13 +478,13 @@ async function loadEvents(reset=false){
    name.textContent=eventLabels[e.event_type]||'Evento do Connect';description.textContent=String(e.summary||'Sem descrição');
    pill.className='event-pill '+(e.severity==='error'?'error':e.severity==='warning'?'warning':'');
    pill.textContent=eventSeverity[e.severity]||'Informativo';left.append(name,description,pill);
-   const dt=new Date(e.occurred_at);date.textContent=Number.isNaN(dt.getTime())?'Data indisponível':dt.toLocaleString('pt-BR');if(!Number.isNaN(dt.getTime()))date.dateTime=dt.toISOString();
+   const dt=new Date(e.occurred_at);date.textContent=Number.isNaN(dt.getTime())?'Data indisponível':dt.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'});if(!Number.isNaN(dt.getTime()))date.dateTime=dt.toISOString();
    const inspect=document.createElement('button');inspect.type='button';inspect.className='button alt linked-record-link';inspect.textContent='Ver evento e ocorrência';inspect.addEventListener('click',()=>openRecordDetail('event',e.id));
    left.append(inspect);row.append(left,date);list.append(row);
   }
   if(!data.events.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='Nenhum evento registrado para os filtros selecionados.';list.append(empty)}
   prev.disabled=eventsOffset===0;next.disabled=!data.has_more||eventsOffset>=500;page.textContent='Página '+(Math.floor(eventsOffset/50)+1);
-  status.textContent=data.events.length+' evento(s) exibido(s). Histórico consultado em '+new Date().toLocaleString('pt-BR')+'.';
+  status.textContent=data.events.length+' evento(s) exibido(s). Histórico consultado em '+new Date().toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+'.';
  }catch(e){list.replaceChildren();status.textContent='Não foi possível consultar os eventos ('+(e?.message||'erro')+').';page.textContent='';prev.disabled=true;next.disabled=true}
  finally{eventsBusy=false;refresh.disabled=false}
 }
@@ -519,11 +515,11 @@ async function loadOperations(){
   for(const entry of data.latest_important){
    const item=document.createElement('article');item.className='ops-item',title=document.createElement('strong'),desc=document.createElement('p'),date=document.createElement('time');
    title.textContent=entry.severity==='error'?'Erro registrado':'Alerta registrado';desc.textContent=entry.summary||'Ocorrência sem descrição';
-   const d=new Date(entry.occurred_at);date.textContent=Number.isNaN(d.getTime())?'Horário não informado':d.toLocaleString('pt-BR');if(!Number.isNaN(d.getTime()))date.dateTime=d.toISOString();
+   const d=new Date(entry.occurred_at);date.textContent=Number.isNaN(d.getTime())?'Horário não informado':d.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'});if(!Number.isNaN(d.getTime()))date.dateTime=d.toISOString();
    item.append(title,desc,date);latest.append(item);
   }
   if(!data.latest_important.length){const none=document.createElement('p');none.className='ops-empty';none.textContent='Nenhum alerta ou erro registrado no período.';latest.append(none)}
-  status.textContent='Acompanhamento atualizado em '+new Date().toLocaleString('pt-BR')+'.'+(data.truncated?' Consulta limitada a 1.000 eventos; resumo parcial.':'');
+  status.textContent='Acompanhamento atualizado em '+new Date().toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+'.'+(data.truncated?' Consulta limitada a 1.000 eventos; resumo parcial.':'');
  }catch(e){status.textContent='Acompanhamento indisponível ('+(e?.message||'erro')+').'}
  finally{operationsBusy=false;btn.disabled=false}
 }
@@ -537,7 +533,7 @@ function occurrenceElement(tag,textValue,className=''){
  const el=document.createElement(tag);el.textContent=String(textValue);if(className)el.className=className;return el;
 }
 function formatOccurrenceDate(dateValue){
- const d=new Date(dateValue);return Number.isNaN(d.getTime())?'Data indisponível':d.toLocaleString('pt-BR');
+ const d=new Date(dateValue);return Number.isNaN(d.getTime())?'Data indisponível':d.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'});
 }
 async function occurrenceApi(method,body=null,status=''){
  if(!currentJwt)throw Error('sem_sessao');
@@ -665,7 +661,7 @@ async function loadOccurrenceSummary(){
    });
    card.append(title,details,action);latest.append(card);
   }
-  status.textContent=body.total+' ocorrência(s) cadastrada(s). Última consulta: '+new Date().toLocaleString('pt-BR')+'.';
+  status.textContent=body.total+' ocorrência(s) cadastrada(s). Última consulta: '+new Date().toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+'.';
  }catch(error){metrics.replaceChildren();latest.replaceChildren();status.textContent='Resumo das ocorrências indisponível ('+(error?.message||'erro')+').';}
  finally{occurrenceSummaryLoading=false;btn.disabled=false}
 }

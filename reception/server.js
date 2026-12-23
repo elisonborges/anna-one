@@ -5,6 +5,7 @@ import rateLimit from 'express-rate-limit';
 import {createHmac,randomBytes} from 'node:crypto';
 import {createAuthority,AccessError,uuid as isUuid} from './authority.js';
 import {pathToFileURL} from 'node:url';
+import {reasons,validity,proofFactory,attemptLimiter} from './withdrawal-security.js';
 export function createApp({pool,authority,secret}){
 const app=express();
 app.disable('x-powered-by');app.set('trust proxy',1);app.use(helmet());app.use(express.json({limit:'16kb'}));
@@ -40,12 +41,13 @@ function secured(roles,handler){return async(req,res)=>{
    req.db=c;req.organization=org;req.centralId=id;const perfil=await effective(c,ctx,id);
    if(!perfil||!roles.includes(perfil))throw new AccessError(403,'Perfil operacional não autorizado nesta organização');
    const u=await actor(c,id,ctx.user_name);req.user={...u,perfil,master:ctx.is_master,organization:org};
+   await c.query("SELECT set_config('reception.actor_id',$1,true)",[u.id]);
    await handler(req,reply);if(payload===undefined)throw Error('missing_response');if(status>=400)throw new AccessError(status,payload?.error||'Operação recusada');
   });
   return res.status(status).json(payload);
  }catch(e){return error(res,e)}
 }}
-app.get('/api/health',(_req,res)=>res.json({status:'online',version:'0.2.0'}));
+app.get('/api/health',(_req,res)=>res.json({status:'online',version:'0.2.1'}));
 app.get('/api/context',async(req,res)=>{try{
  const id=await authority.identity(req),contexts=await authority.contexts(id);const organizations=[];
  for(const x of contexts){const role=await scoped(x.organization_id,c=>effective(c,x,id));organizations.push({id:x.organization_id,name:x.organization_name,role,master:x.is_master})}
@@ -75,7 +77,7 @@ app.get('/api/cadastros',secured(['admin'],async(req,res)=>{
   req.db.query('SELECT id,identificacao,ano_letivo,turno,setor_apoio FROM reception.turmas ORDER BY ano_letivo DESC,identificacao LIMIT 500'),
   req.db.query('SELECT id,nome,matricula,turma_id,ativo FROM reception.alunos ORDER BY nome LIMIT 500'),
   req.db.query('SELECT id,nome,telefone FROM reception.responsaveis ORDER BY nome LIMIT 500'),
-  req.db.query('SELECT aluno_id,responsavel_id,autorizada,exige_conferencia,referencia_documental,valida_de,valida_ate FROM reception.autorizacoes_retirada ORDER BY atualizado_em DESC LIMIT 1000')
+  req.db.query('SELECT id,aluno_id,responsavel_id,autorizada,exige_conferencia,referencia_documental,valida_de::text,valida_ate::text,policy_revision FROM reception.autorizacoes_retirada ORDER BY atualizado_em DESC LIMIT 1000')
  ]);
  res.set('Cache-Control','no-store');res.json({turmas:t.rows,alunos:a.rows,responsaveis:r.rows,autorizacoes:l.rows});
 }));
@@ -94,32 +96,101 @@ app.post('/api/responsaveis-cadastro',secured(['admin'],async(req,res)=>{
  if(!nameOk(nome)||typeof telefone!=='string'||telefone.length>30)return fail(res,400,'Dados de responsável inválidos');
  const x=await req.db.query('INSERT INTO reception.responsaveis(nome,telefone) VALUES($1,$2) RETURNING id',[nome.trim(),telefone.trim()||null]);res.status(201).json(x.rows[0])
 }));
+const authReason=async(req,reason)=>req.db.query("SELECT set_config('reception.audit_reason',$1,true)",[reason]);
+const revisionOk=x=>typeof x==='string'&&/^[1-9][0-9]{0,15}$/.test(x)||Number.isSafeInteger(x)&&x>0;
+function datesOf(body){try{return validity(body.valida_de,body.valida_ate)}catch{return null}}
 app.post('/api/autorizacoes-cadastro',secured(['admin'],async(req,res)=>{
- const {aluno_id,responsavel_id,referencia_documental,exige_conferencia}=req.body||{};
- if(!uuid.test(String(aluno_id||''))||!uuid.test(String(responsavel_id||''))||typeof referencia_documental!=='string'||referencia_documental.trim().length<5||referencia_documental.length>300||typeof exige_conferencia!=='boolean')return fail(res,400,'Referência documental e vínculo válidos são obrigatórios');
- const x=await req.db.query("INSERT INTO reception.autorizacoes_retirada(aluno_id,responsavel_id,autorizada,exige_conferencia,referencia_documental,atualizado_por) VALUES($1,$2,false,$3,$4,$5) ON CONFLICT(aluno_id,responsavel_id) DO UPDATE SET autorizada=false,exige_conferencia=EXCLUDED.exige_conferencia,referencia_documental=EXCLUDED.referencia_documental,atualizado_por=EXCLUDED.atualizado_por,atualizado_em=now() RETURNING id,autorizada",[aluno_id,responsavel_id,exige_conferencia,referencia_documental.trim(),req.user.id]);res.status(201).json(x.rows[0])
+ const {aluno_id,responsavel_id,referencia_documental,exige_conferencia}=req.body||{},dates=datesOf(req.body||{});
+ if(!uuid.test(String(aluno_id||''))||!uuid.test(String(responsavel_id||''))||typeof referencia_documental!=='string'||referencia_documental.trim().length<5||referencia_documental.length>300||typeof exige_conferencia!=='boolean'||!dates)return fail(res,400,'Referência documental, datas e vínculo válidos são obrigatórios');
+ await authReason(req,'registro_documental');
+ const x=await req.db.query("INSERT INTO reception.autorizacoes_retirada(aluno_id,responsavel_id,autorizada,exige_conferencia,referencia_documental,atualizado_por,valida_de,valida_ate) VALUES($1,$2,false,$3,$4,$5,$6,$7) ON CONFLICT(aluno_id,responsavel_id) DO NOTHING RETURNING id,autorizada,policy_revision",[aluno_id,responsavel_id,exige_conferencia,referencia_documental.trim(),req.user.id,...dates]);
+ if(!x.rows[0])return fail(res,409,'Vínculo existente. Use Revisar vínculo, sem sobrescrever o registro.');
+ res.status(201).json(x.rows[0]);
 }));
 app.patch('/api/autorizacoes-cadastro',secured(['admin'],async(req,res)=>{
- const {aluno_id,responsavel_id,autorizada}=req.body||{};
- if(!uuid.test(String(aluno_id||''))||!uuid.test(String(responsavel_id||''))||typeof autorizada!=='boolean')return fail(res,400,'Dados inválidos');
- const x=await req.db.query('UPDATE reception.autorizacoes_retirada SET autorizada=$3,atualizado_por=$4,atualizado_em=now() WHERE aluno_id=$1 AND responsavel_id=$2 AND referencia_documental IS NOT NULL RETURNING id,autorizada',[aluno_id,responsavel_id,autorizada,req.user.id]);
- if(!x.rows[0])return fail(res,404,'Vínculo sem documentação não encontrado');res.json(x.rows[0])
+ const {aluno_id,responsavel_id,action,reason,revision,referencia_documental,exige_conferencia}=req.body||{};
+ if(!uuid.test(String(aluno_id||''))||!uuid.test(String(responsavel_id||''))||!revisionOk(revision)||!['approve','revoke','review'].includes(action))return fail(res,400,'Ação e revisão válidas são obrigatórias');
+ const actionReason=action==='approve'?'documentacao_conferida':action==='review'?'revisao_documental':reason;
+ if(action==='revoke'&&!reasons.includes(reason))return fail(res,400,'Selecione o motivo da revogação');
+ await authReason(req,actionReason);
+ let x;
+ if(action==='review'){
+  const dates=datesOf(req.body);
+  if(typeof referencia_documental!=='string'||referencia_documental.trim().length<5||referencia_documental.length>300||typeof exige_conferencia!=='boolean'||!dates)return fail(res,400,'Revise documentação, condição e datas');
+  x=await req.db.query("UPDATE reception.autorizacoes_retirada SET autorizada=false,exige_conferencia=$4,referencia_documental=$5,valida_de=$6,valida_ate=$7,atualizado_por=$8,atualizado_em=now() WHERE aluno_id=$1 AND responsavel_id=$2 AND policy_revision=$3 RETURNING id,autorizada,policy_revision",[aluno_id,responsavel_id,revision,exige_conferencia,referencia_documental.trim(),...dates,req.user.id]);
+ }else{
+  x=await req.db.query("UPDATE reception.autorizacoes_retirada ar SET autorizada=$4,atualizado_por=$5,atualizado_em=now() WHERE aluno_id=$1 AND responsavel_id=$2 AND policy_revision=$3 AND autorizada IS DISTINCT FROM $4::boolean AND (NOT $4::boolean OR (referencia_documental IS NOT NULL AND EXISTS(SELECT 1 FROM reception.alunos a WHERE a.id=ar.aluno_id AND a.ativo))) RETURNING id,autorizada,policy_revision",[aluno_id,responsavel_id,revision,action==='approve',req.user.id]);
+ }
+ if(!x.rows[0])return fail(res,409,'Vínculo alterado, duplicado ou indisponível. Atualize os cadastros.');
+ res.json(x.rows[0]);
 }));
-app.get('/api/alunos',secured(['apoio','admin','recepcao'],async(req,res)=>{const q=String(req.query.q||'').trim();if(q.length<2)return res.json([]);const x=await req.db.query('SELECT a.id,a.nome,t.identificacao turma FROM reception.alunos a LEFT JOIN reception.turmas t ON t.id=a.turma_id WHERE a.ativo=true AND a.nome ILIKE $1 ORDER BY a.nome LIMIT 20',['%'+q+'%']);res.json(x.rows)}));
-app.get('/api/responsaveis/:id',secured(['apoio','admin','recepcao'],async(req,res)=>{const x=await req.db.query("SELECT r.id,r.nome,ar.exige_conferencia FROM reception.autorizacoes_retirada ar JOIN reception.responsaveis r ON r.id=ar.responsavel_id WHERE ar.aluno_id=$1 AND ar.autorizada AND (ar.valida_de IS NULL OR ar.valida_de<=CURRENT_DATE) AND (ar.valida_ate IS NULL OR ar.valida_ate>=CURRENT_DATE) ORDER BY r.nome",[req.params.id]);res.json(x.rows)}));
-app.post('/api/liberacoes',secured(['apoio','admin'],async(req,res)=>{const {aluno_id,responsavel_id,motivo,presencial}=req.body||{};if(presencial!==true||!uuid.test(String(aluno_id||''))||!uuid.test(String(responsavel_id||''))||!String(motivo||'').trim()||String(motivo).length>500)return fail(res,400,'Conferência presencial e motivo obrigatórios');const c=req.db,code=randomBytes(9).toString('base64url').toUpperCase();try{const ar=await c.query("SELECT ar.id FROM reception.autorizacoes_retirada ar JOIN reception.alunos a ON a.id=ar.aluno_id WHERE a.ativo AND ar.aluno_id=$1 AND ar.responsavel_id=$2 AND ar.autorizada AND NOT ar.exige_conferencia AND (ar.valida_de IS NULL OR ar.valida_de<=CURRENT_DATE) AND (ar.valida_ate IS NULL OR ar.valida_ate>=CURRENT_DATE) FOR UPDATE OF ar",[aluno_id,responsavel_id]);if(!ar.rows[0]){return fail(res,409,'Responsável sem autorização válida')}const x=await c.query("INSERT INTO reception.liberacoes(aluno_id,responsavel_id,autorizacao_id,emitida_por,codigo_hash,motivo,expira_em) VALUES($1,$2,$3,$4,$5,$6,now()+interval '2 hours') RETURNING id,expira_em",[aluno_id,responsavel_id,ar.rows[0].id,req.user.id,sign(code),String(motivo).trim()]);await c.query("INSERT INTO reception.historico_operacoes(liberacao_id,usuario_id,acao) VALUES($1,$2,'emissao')",[x.rows[0].id,req.user.id]);res.json({...x.rows[0],code})}catch(e){throw e}}));
-app.post('/api/validar',secured(['portaria','admin'],async(req,res)=>{const code=String(req.body?.code||'').trim().toUpperCase();if(!/^[A-Z0-9_-]{12}$/.test(code))return fail(res,400,'Código inválido');const x=await req.db.query('SELECT l.status,l.expira_em,l.motivo,a.nome aluno,r.nome responsavel,t.identificacao turma,(a.ativo AND EXISTS(SELECT 1 FROM reception.autorizacoes_retirada ar WHERE ar.id=l.autorizacao_id AND ar.autorizada AND NOT ar.exige_conferencia AND (ar.valida_de IS NULL OR ar.valida_de<=CURRENT_DATE) AND (ar.valida_ate IS NULL OR ar.valida_ate>=CURRENT_DATE))) AS autorizacao_valida FROM reception.liberacoes l JOIN reception.alunos a ON a.id=l.aluno_id JOIN reception.responsaveis r ON r.id=l.responsavel_id LEFT JOIN reception.turmas t ON t.id=a.turma_id WHERE l.codigo_hash=$1',[sign(code)]);if(!x.rows[0])return fail(res,404,'Código não encontrado');res.json({...x.rows[0],validavel:x.rows[0].status==='pendente'&&new Date(x.rows[0].expira_em)>new Date()&&x.rows[0].autorizacao_valida===true})}));
-app.post('/api/confirmar',secured(['portaria','admin'],async(req,res)=>{const code=String(req.body?.code||'').trim().toUpperCase();if(!/^[A-Z0-9_-]{12}$/.test(code)||req.body?.conferido!==true)return fail(res,400,'Conferência presencial obrigatória');const c=req.db;try{const x=await c.query("UPDATE reception.liberacoes l SET status='confirmada',confirmada_em=now(),confirmada_por=$2 WHERE codigo_hash=$1 AND status='pendente' AND expira_em>now() AND EXISTS(SELECT 1 FROM reception.alunos a WHERE a.id=l.aluno_id AND a.ativo) AND EXISTS(SELECT 1 FROM reception.autorizacoes_retirada ar WHERE ar.id=l.autorizacao_id AND ar.autorizada AND NOT ar.exige_conferencia AND (ar.valida_de IS NULL OR ar.valida_de<=CURRENT_DATE) AND (ar.valida_ate IS NULL OR ar.valida_ate>=CURRENT_DATE)) RETURNING id,confirmada_em",[sign(code),req.user.id]);if(!x.rows[0]){return fail(res,409,'Liberação inválida, expirada ou já utilizada')}await c.query("INSERT INTO reception.historico_operacoes(liberacao_id,usuario_id,acao) VALUES($1,$2,'saida_confirmada')",[x.rows[0].id,req.user.id]);res.json(x.rows[0])}catch(e){throw e}}));
+app.get('/api/auditoria',secured(['admin'],async(req,res)=>{
+ const offset=Number(req.query.offset||0);if(!Number.isSafeInteger(offset)||offset<0||offset>100000)return fail(res,400,'Página inválida');
+ const r=await req.db.query("SELECT a.id,a.entity_type,a.entity_id,a.action,a.reason,a.details,a.occurred_at,u.nome actor FROM reception.auditoria_administrativa a JOIN reception.usuarios u ON u.id=a.actor_id ORDER BY a.occurred_at DESC,a.id DESC LIMIT 51 OFFSET $1",[offset]);
+ res.json({items:r.rows.slice(0,50),hasMore:r.rows.length>50});
+}));
+app.get('/api/alunos',secured(['apoio','admin','recepcao'],async(req,res)=>{
+ const q=String(req.query.q||'').trim();if(q.length<2)return res.json([]);if(q.length>150)return fail(res,400,'Busca muito longa');
+ const x=await req.db.query('SELECT a.id,a.nome,t.identificacao turma FROM reception.alunos a LEFT JOIN reception.turmas t ON t.id=a.turma_id WHERE a.ativo=true AND a.nome ILIKE $1 ORDER BY a.nome LIMIT 20',['%'+q+'%']);res.json(x.rows);
+}));
+const validPolicy="ar.autorizada AND NOT ar.exige_conferencia AND (ar.valida_de IS NULL OR ar.valida_de<=(clock_timestamp() AT TIME ZONE 'America/Fortaleza')::date) AND (ar.valida_ate IS NULL OR ar.valida_ate>=(clock_timestamp() AT TIME ZONE 'America/Fortaleza')::date)";
+app.get('/api/responsaveis/:id',secured(['apoio','admin','recepcao'],async(req,res)=>{
+ if(!uuid.test(req.params.id))return fail(res,400,'Aluno inválido');
+ const x=await req.db.query("SELECT r.id,r.nome,ar.exige_conferencia FROM reception.autorizacoes_retirada ar JOIN reception.responsaveis r ON r.id=ar.responsavel_id JOIN reception.alunos a ON a.id=ar.aluno_id WHERE ar.aluno_id=$1 AND a.ativo AND ar.autorizada AND (ar.valida_de IS NULL OR ar.valida_de<=CURRENT_DATE) AND (ar.valida_ate IS NULL OR ar.valida_ate>=CURRENT_DATE) ORDER BY r.nome",[req.params.id]);res.json(x.rows);
+}));
+app.post('/api/liberacoes',secured(['apoio','admin'],async(req,res)=>{
+ const {aluno_id,responsavel_id,motivo,presencial}=req.body||{};
+ if(presencial!==true||!uuid.test(String(aluno_id||''))||!uuid.test(String(responsavel_id||''))||typeof motivo!=='string'||!motivo.trim()||motivo.length>500)return fail(res,400,'Conferência presencial e motivo obrigatórios');
+ const c=req.db,code=randomBytes(9).toString('base64url').toUpperCase();
+ // Lock policy and student in the same order as confirmation. The student lock serializes all guardians' issuance.
+ const ar=(await c.query("SELECT ar.id,ar.policy_revision,("+validPolicy+") valid FROM reception.autorizacoes_retirada ar WHERE ar.aluno_id=$1 AND ar.responsavel_id=$2 FOR UPDATE",[aluno_id,responsavel_id])).rows[0];
+ const aluno=(await c.query("SELECT id,ativo FROM reception.alunos WHERE id=$1 FOR UPDATE",[aluno_id])).rows[0];
+ const current=(await c.query("SELECT ("+validPolicy+") valid FROM reception.autorizacoes_retirada ar WHERE ar.id=$1",[ar?.id||null])).rows[0];
+ if(!ar?.valid||!current?.valid||!aluno?.ativo)return fail(res,409,'Responsável sem autorização válida');
+ const duplicate=(await c.query("SELECT 1 FROM reception.liberacoes l JOIN reception.autorizacoes_retirada ar ON ar.id=l.autorizacao_id WHERE l.aluno_id=$1 AND l.status='pendente' AND l.expira_em>clock_timestamp() AND l.authorization_revision=ar.policy_revision AND "+validPolicy+" LIMIT 1",[aluno_id])).rows[0];
+ if(duplicate)return fail(res,409,'Já existe uma liberação válida pendente para este aluno');
+ const x=(await c.query("INSERT INTO reception.liberacoes(aluno_id,responsavel_id,autorizacao_id,emitida_por,codigo_hash,motivo,expira_em,authorization_revision) VALUES($1,$2,$3,$4,$5,$6,clock_timestamp()+interval '2 hours',$7) RETURNING id,expira_em",[aluno_id,responsavel_id,ar.id,req.user.id,sign(code),motivo.trim(),ar.policy_revision])).rows[0];
+ await c.query("INSERT INTO reception.historico_operacoes(liberacao_id,usuario_id,acao) VALUES($1,$2,'emissao')",[x.id,req.user.id]);res.json({...x,code});
+}));
+const unavailable='Código ou autorização indisponível. Confira com o Apoio.';
+const proof=proofFactory(secret),attempt=attemptLimiter();
+const limitValidation=(req,res)=>attempt(req.centralId+':'+req.organization)?true:(fail(res,429,'Limite de conferências atingido. Aguarde um minuto.'),false);
+app.post('/api/validar',secured(['portaria','admin'],async(req,res)=>{
+ if(!limitValidation(req,res))return;
+ const code=String(req.body?.code||'').trim().toUpperCase();if(!/^[A-Z0-9_-]{12}$/.test(code))return fail(res,400,'Código inválido');
+ const hash=sign(code);
+ const x=(await req.db.query("SELECT l.id,l.expira_em,l.authorization_revision, a.nome aluno,r.nome responsavel,t.identificacao turma FROM reception.liberacoes l JOIN reception.alunos a ON a.id=l.aluno_id JOIN reception.responsaveis r ON r.id=l.responsavel_id JOIN reception.autorizacoes_retirada ar ON ar.id=l.autorizacao_id LEFT JOIN reception.turmas t ON t.id=a.turma_id WHERE l.codigo_hash=$1 AND l.status='pendente' AND l.expira_em>clock_timestamp() AND a.ativo AND l.authorization_revision=ar.policy_revision AND "+validPolicy,[hash])).rows[0];
+ if(!x)return fail(res,404,unavailable);
+ const challenge=proof.issue({id:x.id,org:req.organization,actor:req.user.id,hash,revision:x.authorization_revision});
+ await req.db.query("INSERT INTO reception.historico_operacoes(liberacao_id,usuario_id,acao) VALUES($1,$2,'validacao_portaria')",[x.id,req.user.id]);
+ res.json({aluno:x.aluno,responsavel:x.responsavel,turma:x.turma,expira_em:x.expira_em,validavel:true,challenge,challenge_ttl_seconds:120});
+}));
+app.post('/api/confirmar',secured(['portaria','admin'],async(req,res)=>{
+ if(!limitValidation(req,res))return;
+ const code=String(req.body?.code||'').trim().toUpperCase();if(!/^[A-Z0-9_-]{12}$/.test(code)||req.body?.conferido!==true)return fail(res,400,'Conferência presencial obrigatória');
+ const hash=sign(code),claim=proof.read(req.body.challenge,{org:req.organization,actor:req.user.id,hash});
+ if(!claim||!uuid.test(String(claim.id||'')))return fail(res,409,'Validação presencial expirada ou inválida. Consulte novamente.');
+ const c=req.db;
+ const l=(await c.query("SELECT id,aluno_id,autorizacao_id FROM reception.liberacoes WHERE id=$1 AND codigo_hash=$2",[claim.id,hash])).rows[0];
+ if(!l)return fail(res,409,unavailable);
+ const ar=(await c.query("SELECT ar.policy_revision,("+validPolicy+") valid FROM reception.autorizacoes_retirada ar WHERE ar.id=$1 FOR UPDATE",[l.autorizacao_id])).rows[0];
+ const aluno=(await c.query("SELECT ativo FROM reception.alunos WHERE id=$1 FOR UPDATE",[l.aluno_id])).rows[0];
+ const current=(await c.query("SELECT ("+validPolicy+") valid FROM reception.autorizacoes_retirada ar WHERE ar.id=$1",[l.autorizacao_id])).rows[0];
+ if(!ar?.valid||!current?.valid||!aluno?.ativo||String(ar.policy_revision)!==claim.revision||!proof.read(req.body.challenge,{org:req.organization,actor:req.user.id,hash}))return fail(res,409,unavailable);
+ const x=(await c.query("UPDATE reception.liberacoes SET status='confirmada',confirmada_em=clock_timestamp(),confirmada_por=$2 WHERE id=$1 AND status='pendente' AND expira_em>clock_timestamp() AND authorization_revision=$3 RETURNING id,confirmada_em",[l.id,req.user.id,claim.revision])).rows[0];
+ if(!x)return fail(res,409,unavailable);
+ await c.query("INSERT INTO reception.historico_operacoes(liberacao_id,usuario_id,acao) VALUES($1,$2,'saida_confirmada')",[x.id,req.user.id]);res.json(x);
+}));
 app.get('/api/resumo',secured(['admin','recepcao','apoio','portaria'],async(req,res)=>{
  const x=await req.db.query(`SELECT
- count(*) FILTER (WHERE status='pendente' AND expira_em>now() AND criada_em >= (CURRENT_DATE AT TIME ZONE 'America/Fortaleza'))::int AS pendentes,
+ count(*) FILTER (WHERE status='pendente' AND expira_em>now() AND EXISTS(SELECT 1 FROM reception.autorizacoes_retirada ar JOIN reception.alunos a ON a.id=ar.aluno_id WHERE ar.id=liberacoes.autorizacao_id AND ar.policy_revision=liberacoes.authorization_revision AND a.ativo AND ar.autorizada AND NOT ar.exige_conferencia AND (ar.valida_de IS NULL OR ar.valida_de<=CURRENT_DATE) AND (ar.valida_ate IS NULL OR ar.valida_ate>=CURRENT_DATE)) AND criada_em >= (CURRENT_DATE AT TIME ZONE 'America/Fortaleza'))::int AS pendentes,
  count(*) FILTER (WHERE status='confirmada' AND confirmada_em >= (CURRENT_DATE AT TIME ZONE 'America/Fortaleza'))::int AS confirmadas,
  count(*) FILTER (WHERE criada_em >= (CURRENT_DATE AT TIME ZONE 'America/Fortaleza'))::int AS emitidas,
  count(*) FILTER (WHERE status='pendente' AND expira_em<=now() AND criada_em >= (CURRENT_DATE AT TIME ZONE 'America/Fortaleza'))::int AS expiradas
  FROM reception.liberacoes WHERE $1::boolean OR emitida_por=$2 OR confirmada_por=$2`,[req.user.perfil!=='apoio',req.user.id]);
  res.set('Cache-Control','no-store');res.json(x.rows[0]);
 }));
-app.get('/api/historico',secured(['apoio','recepcao','admin'],async(req,res)=>{const x=await req.db.query('SELECT l.status,l.criada_em,l.confirmada_em,a.nome aluno,r.nome responsavel FROM reception.liberacoes l JOIN reception.alunos a ON a.id=l.aluno_id JOIN reception.responsaveis r ON r.id=l.responsavel_id WHERE $1::boolean OR l.emitida_por=$2 ORDER BY l.criada_em DESC LIMIT 100',[req.user.perfil!=='apoio',req.user.id]);res.json(x.rows)}));
+app.get('/api/historico',secured(['apoio','recepcao','admin'],async(req,res)=>{const x=await req.db.query(`SELECT l.status,CASE WHEN l.status='pendente' AND (l.authorization_revision IS NULL OR l.authorization_revision<>ar.policy_revision OR NOT a.ativo OR NOT (ar.autorizada AND NOT ar.exige_conferencia AND (ar.valida_de IS NULL OR ar.valida_de<=CURRENT_DATE) AND (ar.valida_ate IS NULL OR ar.valida_ate>=CURRENT_DATE))) THEN 'autorizacao_invalidada' WHEN l.status='pendente' AND l.expira_em<=clock_timestamp() THEN 'expirada' ELSE l.status END status_operacional,l.criada_em,l.confirmada_em,a.nome aluno,r.nome responsavel FROM reception.liberacoes l JOIN reception.alunos a ON a.id=l.aluno_id JOIN reception.responsaveis r ON r.id=l.responsavel_id JOIN reception.autorizacoes_retirada ar ON ar.id=l.autorizacao_id WHERE $1::boolean OR l.emitida_por=$2 ORDER BY l.criada_em DESC LIMIT 100`,[req.user.perfil!=='apoio',req.user.id]);res.json(x.rows)}));
 app.all('/api/{*path}',(_req,res)=>fail(res,404,'Rota não disponível'));
 app.get('/{*path}',(_req,res)=>res.redirect(302,'https://annaone.com.br/reception/'));
 app.use((err,req,res,next)=>error(res,err));

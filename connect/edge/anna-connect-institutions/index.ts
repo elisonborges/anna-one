@@ -30,21 +30,20 @@ const governanceModes=new Set(["governance_master","governance_context","governa
 const NATIVE_CODES=["agenda-display","classroom-display","reception-flow","reception-display"];
 function nativeSpec(code:string,org:string):{read:string,write:string,method:string,headers:Record<string,string>,kind:string}|null{
  if(code==="agenda-display"){const url=WORKER+"/v1/agenda/display?institution_id="+encodeURIComponent(org);return {read:url,write:url,method:"PUT",headers:{},kind:"agenda"}}
- if(code==="classroom-display")return {read:"https://anna-classroom-api.onrender.com/v1/display",write:"https://anna-classroom-api.onrender.com/v1/display/policy",method:"POST",headers:{"X-Institution-Id":org},kind:"classroom"};
- if(code==="reception-flow"||code==="reception-display")return {read:"https://recepcao.annaone.com.br/api/integracoes",write:"https://recepcao.annaone.com.br/api/integracoes/politica",method:"PATCH",headers:{"X-Organization-Id":org},kind:code==="reception-flow"?"flow":"display"};
+ if(["classroom-display","reception-flow","reception-display"].includes(code)){
+  const base=WORKER+"/v1/connect/native-policy";
+  return {read:base+"?institution_id="+encodeURIComponent(org)+"&contract="+encodeURIComponent(code),write:base,method:"POST",headers:{},kind:"central"}
+ }
  return null
 }
 const validRevision=(x:unknown)=>typeof x==="string"&&/^\d{1,16}$/.test(x);
 function nativeProjection(code:string,data:any){
- if(!data||typeof data.master!=="boolean")return null;
- if(code.startsWith("reception-")){
-  const kind=code==="reception-flow"?"flow":"display",p=Array.isArray(data.policies)?data.policies.find((x:any)=>x.kind===kind):null;
-  if(!p||typeof p.enabled!=="boolean"||typeof p.available!=="boolean"||!validRevision(String(p.revision)))return null;
-  return {contract_code:code,state:"observed",enabled:p.enabled,available:p.available,revision:String(p.revision),can_change:data.master,can_enable:data.master}
+ if(code!=="agenda-display"){
+  if(!data||data.contract_code!==code||data.state!=="observed"||typeof data.enabled!=="boolean"||typeof data.available!=="boolean"||typeof data.can_change!=="boolean"||typeof data.can_enable!=="boolean"||(code.startsWith("reception-")?!validRevision(data.revision):data.revision!==null))return null;
+  return {contract_code:code,state:"observed",enabled:data.enabled,available:data.available,revision:data.revision,can_change:data.can_change,can_enable:data.can_enable}
  }
- const readiness=code==="agenda-display"?data.agenda_enabled:data.module_enabled;
- if(typeof data.enabled!=="boolean"||typeof readiness!=="boolean")return null;
- return {contract_code:code,state:"observed",enabled:data.enabled,available:data.enabled&&readiness,revision:null,can_change:data.master,can_enable:data.master&&readiness}
+ if(!data||typeof data.master!=="boolean"||typeof data.enabled!=="boolean"||typeof data.agenda_enabled!=="boolean")return null;
+ return {contract_code:code,state:"observed",enabled:data.enabled,available:data.enabled&&data.agenda_enabled,revision:null,can_change:data.master,can_enable:data.master&&data.agenda_enabled}
 }
 async function nativeRead(code:string,org:string,auth:string,origin:string):Promise<any>{
  const spec=nativeSpec(code,org);
@@ -96,7 +95,7 @@ async function nativeGovernance(req:Request,origin:string,auth:string,actor:stri
   const spec=nativeSpec(body.contract,org)!;
   let nativeHttp:null|number=null,observed:boolean|null=null,status="uncertain";
   try{
-   const payload=body.contract.startsWith("reception-")?{kind:spec.kind,enabled:body.enabled,revision:body.expected_revision}:{enabled:body.enabled};
+   const payload=spec.kind==="central"?{institution_id:org,contract:body.contract,enabled:body.enabled,expected_enabled:body.expected_enabled,expected_revision:body.expected_revision}:{enabled:body.enabled};
    const result=await fetch(spec.write,{method:spec.method,headers:{Authorization:auth,Origin:origin,"Content-Type":"application/json",...spec.headers},body:JSON.stringify(payload),cache:"no-store",redirect:"error",signal:AbortSignal.timeout(14000)});
    nativeHttp=result.status;
    if(result.ok){const after=await nativeRead(body.contract,org,auth,origin);if(after.state==="observed"){observed=after.enabled??null;if(observed===body.enabled)status="confirmed"}}

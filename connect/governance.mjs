@@ -51,7 +51,7 @@ function nativeCard(row){
  const chips=node('div','','chips');chips.append(node('span',nativeLabels[row.state]||'Fonte indisponível','chip'));
  if(row.state==='observed'){
   chips.append(node('span',row.enabled?'Habilitada na origem':'Desativada na origem','chip '+(row.enabled?'on':'')));
-  if(row.enabled&&row.available===false)chips.append(node('span','Pré-requisitos pendentes','chip pending'));
+  if((row.enabled&&row.available===false)||(!row.enabled&&row.can_change===true&&row.can_enable===false))chips.append(node('span','Liberação de módulos pendente','chip pending'));
  }
  card.append(chips);
  if(row.state==='unit_control')card.append(node('p','A política depende da unidade e do perfil do Service Desk; não é inferida pela organização.','muted'));

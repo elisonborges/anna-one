@@ -1,0 +1,50 @@
+\set ON_ERROR_STOP on
+\ir ../db/migrations/011_asset_lifecycle.sql
+BEGIN;
+SET LOCAL ROLE inventory_app;
+SELECT set_config('inventory.organization_id','55555555-5555-4555-8555-555555555555',true),set_config('inventory.actor_id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',true),set_config('inventory.actor_role','institution_admin',true);
+DO $$
+DECLARE org uuid:='55555555-5555-4555-8555-555555555555';other uuid:='66666666-6666-4666-8666-666666666666';asset uuid;p1 uuid;p2 uuid;rid uuid:=gen_random_uuid();rid2 uuid:=gen_random_uuid();today date:=(now() AT TIME ZONE 'America/Fortaleza')::date;r jsonb;lc inventory.asset_lifecycle%ROWTYPE;p inventory.maintenance_plans%ROWTYPE;bh text;ah text;
+BEGIN
+ INSERT INTO inventory.assets(organization_id,name,category,patrimony) VALUES(org,'Lifecycle fixture','PC','LC-1') RETURNING id INTO asset;
+ SELECT md5(string_agg(to_jsonb(a)::text,'|' ORDER BY id)) INTO bh FROM inventory.assets a;
+ BEGIN PERFORM inventory.save_asset_lifecycle_v1(org,asset,0,today-90,today-80,today-90,today+7,today-1,'Fornecedor','NF-1','Cadastro');RAISE EXCEPTION 'default enabled';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'lifecycle_disabled' THEN RAISE;END IF;END;
+ PERFORM inventory.save_lifecycle_settings_v1(org,true,30,14);PERFORM inventory.save_lifecycle_settings_v1(org,true,30,14);
+ IF (SELECT count(*) FROM inventory.lifecycle_audit WHERE kind='settings')<>1 THEN RAISE EXCEPTION 'duplicate settings audit';END IF;
+ SELECT * INTO lc FROM inventory.save_asset_lifecycle_v1(org,asset,0,today-90,today-80,today-90,today+7,today-1,'Fornecedor','NF-1','Cadastro');
+ IF lc.revision<>1 THEN RAISE EXCEPTION 'wrong revision';END IF;
+ SELECT * INTO lc FROM inventory.save_asset_lifecycle_v1(org,asset,1,today-90,today-80,today-90,today+7,today-1,'Fornecedor','NF-1','Mesmo conteúdo');
+ IF lc.revision<>1 OR (SELECT count(*) FROM inventory.lifecycle_audit WHERE kind='lifecycle')<>1 THEN RAISE EXCEPTION 'no-op altered history';END IF;
+ BEGIN PERFORM inventory.save_asset_lifecycle_v1(org,asset,0,today-90,today-80,today-90,today+7,today-1,'Fornecedor','NF-1','Cadastro');RAISE EXCEPTION 'stale metadata';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'stale_revision' THEN RAISE;END IF;END;
+ BEGIN PERFORM inventory.save_asset_lifecycle_v1(org,asset,1,today+1,today,today-90,today+7,today-1,'Fornecedor','NF-1','Inválido');RAISE EXCEPTION 'future acquisition allowed';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'invalid_lifecycle' THEN RAISE;END IF;END;
+ SELECT * INTO p FROM inventory.save_maintenance_plan_v1(org,asset,NULL,0,'Limpeza',30,today-1,true,'Plano inicial');p1:=p.id;
+ SELECT * INTO p FROM inventory.save_maintenance_plan_v1(org,asset,NULL,0,'Revisão',90,today+5,true,'Plano inicial');p2:=p.id;
+ BEGIN PERFORM inventory.save_maintenance_plan_v1(org,asset,NULL,0,'Limpeza',30,today,true,'Plano duplicado');RAISE EXCEPTION 'duplicate plan accepted';EXCEPTION WHEN unique_violation THEN NULL;END;
+ r:=inventory.lifecycle_dashboard_v1(org,'all','',30,0);
+ IF (r->'summary'->>'warranty_expiring')::int<>1 OR (r->'summary'->>'review_overdue')::int<>1 OR (r->'summary'->>'maintenance_overdue')::int<>1 OR (r->'summary'->>'maintenance_due')::int<>1 THEN RAISE EXCEPTION 'dashboard wrong %',r->'summary';END IF;
+ PERFORM set_config('inventory.actor_role','operator',true);
+ BEGIN PERFORM inventory.save_maintenance_plan_v1(org,asset,p1,1,'Limpeza',30,today,true,'Alterou');RAISE EXCEPTION 'operator changed plan';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ r:=inventory.complete_maintenance_v1(org,asset,p1,1,rid,today,'needs_followup','Verificar ventilação');
+ IF r->>'status'<>'recorded' OR (r->'plan'->>'next_due')::date<>today+30 THEN RAISE EXCEPTION 'next due wrong %',r;END IF;
+ r:=inventory.complete_maintenance_v1(org,asset,p1,1,rid,today,'needs_followup','Verificar ventilação');
+ IF r->>'status'<>'already_recorded' OR (SELECT count(*) FROM inventory.maintenance_runs)<>1 THEN RAISE EXCEPTION 'duplicate completion';END IF;
+ BEGIN PERFORM inventory.complete_maintenance_v1(org,asset,p1,1,rid,today,'ok','Mudou');RAISE EXCEPTION 'conflict replay accepted';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'maintenance_conflict' THEN RAISE;END IF;END;
+ BEGIN PERFORM inventory.complete_maintenance_v1(org,asset,p1,1,rid2,today,'ok','Duplicado');RAISE EXCEPTION 'stale execution accepted';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'stale_revision' THEN RAISE;END IF;END;
+ r:=inventory.lifecycle_dashboard_v1(org,'followup','',30,0);IF (r->>'filtered_total')::int<>1 OR (r->'summary'->>'maintenance_overdue')::int<>0 THEN RAISE EXCEPTION 'follow-up wrong';END IF;
+ BEGIN UPDATE inventory.maintenance_runs SET note='Fraud';RAISE EXCEPTION 'direct edit allowed';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM set_config('inventory.actor_role','institution_admin',true);
+ SELECT * INTO p FROM inventory.save_maintenance_plan_v1(org,asset,p2,1,'Revisão',90,today+10,false,'Suspensão');
+ IF p.active OR p.revision<>2 THEN RAISE EXCEPTION 'deactivation failed';END IF;
+ PERFORM inventory.save_lifecycle_settings_v1(org,false,30,14);
+ BEGIN PERFORM inventory.complete_maintenance_v1(org,asset,p1,2,rid2,today,'ok','Bloqueado');RAISE EXCEPTION 'disabled write';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'lifecycle_disabled' THEN RAISE;END IF;END;
+ IF (SELECT count(*) FROM inventory.maintenance_runs)<>1 THEN RAISE EXCEPTION 'history lost';END IF;
+ SELECT md5(string_agg(to_jsonb(a)::text,'|' ORDER BY id)) INTO ah FROM inventory.assets a;IF bh<>ah THEN RAISE EXCEPTION 'asset modified';END IF;
+ PERFORM inventory.save_lifecycle_settings_v1(org,true,30,14);UPDATE inventory.assets SET status='retired' WHERE organization_id=org AND id=asset;
+ BEGIN PERFORM inventory.save_maintenance_plan_v1(org,asset,NULL,0,'Novo plano',30,today,true,'Baixado');RAISE EXCEPTION 'retired new plan';EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'retired_asset' THEN RAISE;END IF;END;
+ r:=inventory.lifecycle_dashboard_v1(org,'all','',30,0);IF (r->'summary'->>'total')::int<>0 OR (SELECT count(*) FROM inventory.maintenance_runs)<>1 THEN RAISE EXCEPTION 'retired history incorrect';END IF;
+ PERFORM set_config('inventory.organization_id',other::text,true);PERFORM set_config('inventory.actor_role','viewer',true);
+ IF EXISTS(SELECT 1 FROM inventory.lifecycle_audit) OR EXISTS(SELECT 1 FROM inventory.maintenance_runs) THEN RAISE EXCEPTION 'tenant leak';END IF;
+ BEGIN PERFORM inventory.lifecycle_dashboard_v1(org,'all','',30,0);RAISE EXCEPTION 'outside scope';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+END $$;
+RESET ROLE;
+ROLLBACK;

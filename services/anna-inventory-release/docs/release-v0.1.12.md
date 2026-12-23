@@ -1,0 +1,8 @@
+# AnnA Inventory v0.1.12 — ciclo de vida e manutenção preventiva
+Controle opcional por organização, desativado por padrão. Master ou administrador autorizado habilita o recurso e define janelas de alerta: garantia/revisão e preventiva. Usuários com consulta veem prazos e histórico da organização; operador autorizado registra execução, não altera a programação. Master/admin editam dados de ciclo de vida e planos; auditoria registra autor, motivo, antes/depois.
+
+Ficha patrimonial: aquisição, entrada em uso, início/fim de garantia, revisão de vida útil, fornecedor e referência documental. Não registra valores financeiros nem substitui AnnA Business. Datas civis brasileiras, sem conversão de fuso incorreta. Dados do cadastro original mantidos; baixa continua pelo mecanismo patrimonial existente.
+
+Planos recorrentes independentes, título, periodicidade em dias, próxima execução e ativação/desativação. Cada execução registra data, resultado e nota; próxima data = execução + periodicidade. Revisões impedem sobrescrita concorrente; reenvio idêntico não cria segunda execução. Ativos baixados não recebem novos planos/execuções. Histórico permanece. Resultado que exige acompanhamento é destacado internamente, sem abrir chamado ou enviar e-mail automaticamente; chamados corretivos continuam no fluxo Service Desk.
+
+Painel: garantias próximas/vencidas, preventivas próximas/atrasadas, planos ativos, ativos com acompanhamento, revisão de vida útil e cadastros sem datas. Busca, filtro, paginação e acesso via código protegido. Bens baixados excluídos dos alertas, mas histórico visível. Migração 011 aditiva, RLS por organização, sem custo contratado. Homologação institucional e Windows físico seguem pendentes.

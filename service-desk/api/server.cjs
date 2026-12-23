@@ -61,7 +61,7 @@ async function databaseReadiness() {
   if (!db) return {database:'not-configured',inventory_history:'not-configured'};
   try {
     // Single query on the request's own pool, no customer data access.
-    const result = await db.query("SELECT 1 AS ok, coalesce(has_function_privilege('anna_sd_api_runtime',to_regprocedure('anna_sd.inventory_history_v17(uuid,uuid,integer)'),'EXECUTE'),false) AS inventory_ok");
+    const result = await db.query("SELECT 1 AS ok, EXISTS(SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='anna_sd' AND p.proname='inventory_history_v17' AND p.proargtypes='2950 2950 23'::oidvector AND has_function_privilege('anna_sd_api_runtime',p.oid,'EXECUTE')) AS inventory_ok");
     return {database:result.rows[0]?.ok===1?'reachable':'unavailable',inventory_history:result.rows[0]?.inventory_ok===true?'reachable':'unavailable'};
   } catch (_) {
     return {database:'unavailable',inventory_history:'unavailable'};
@@ -125,7 +125,7 @@ async function dispatch(req,res) {
     const {database:db,inventory_history:inventoryHistoryReady} = await databaseReadiness();
     let portal='not-configured';if(process.env.SD_PORTAL_DATABASE_URL){try{await centralContext('00000000-0000-4000-8000-000000000000',process.env);const jwks=await centralPublicKeys(process.env);if(!Array.isArray(jwks?.keys)||!jwks.keys.length)throw Error('public keys unavailable');portal='reachable';}catch(e){portal='unavailable';console.warn('[service-desk/context-health]',{code:e?.code||'internal',name:e?.name||'Error'});}}
     res.writeHead((db === 'unavailable'||portal==='unavailable'||inventoryHistoryReady==='unavailable') ? 503 : 200, {'Content-Type':'application/json; charset=utf-8'});
-    res.end(JSON.stringify({service:'anna-service-desk-api',status:'ok',version:'0.26.0',email:emailConfigured()?'configured':'not-configured',email_webhook:process.env.SD_RESEND_WEBHOOK_SECRET?'configured':'not-configured',database:db,portal_context:portal,inventory_history:inventoryHistoryReady,auth:authConfigured() && process.env.SD_PORTAL_DATABASE_URL ? 'portal-only' : 'not-configured'}));
+    res.end(JSON.stringify({service:'anna-service-desk-api',status:'ok',version:'0.26.1',email:emailConfigured()?'configured':'not-configured',email_webhook:process.env.SD_RESEND_WEBHOOK_SECRET?'configured':'not-configured',database:db,portal_context:portal,inventory_history:inventoryHistoryReady,auth:authConfigured() && process.env.SD_PORTAL_DATABASE_URL ? 'portal-only' : 'not-configured'}));
     return;
   }
   // Account creation and authentication belong to the central Portal. Keep

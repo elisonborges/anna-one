@@ -48,7 +48,7 @@ function secured(roles,handler){return async(req,res)=>{
   return res.status(status).json(payload);
  }catch(e){return error(res,e)}
 }}
-app.get('/api/health',(_req,res)=>res.json({status:'online',version:'0.2.3'}));
+app.get('/api/health',(_req,res)=>res.json({status:'online',version:'0.2.4'}));
 app.get('/api/context',async(req,res)=>{try{
  const id=await authority.identity(req),contexts=await authority.contexts(id);const organizations=[];
  for(const x of contexts){const role=await scoped(x.organization_id,c=>effective(c,x,id));organizations.push({id:x.organization_id,name:x.organization_name,role,master:x.is_master})}
@@ -319,3 +319,4 @@ const makeTargetPool=url=>url?new pg.Pool({connectionString:url,ssl:{rejectUnaut
 const bridge=createBridge({central:centralPool,flow:makeTargetPool(process.env.RECEPTION_FLOW_TARGETS_DATABASE_URL),display:makeTargetPool(process.env.RECEPTION_DISPLAY_TARGETS_DATABASE_URL)});
 createApp({pool,authority:createAuthority(centralPool),secret,bridge}).listen(Number(process.env.PORT||3000),'0.0.0.0');
 }
+

@@ -6,19 +6,19 @@ const requestNames={none:"Sem solicitação",activation:"Solicitação de ativa�
 const actionNames={grant:"Acompanhamento liberado",revoke:"Acompanhamento revogado",review:"Solicitação analisada",request_activation:"Ativação solicitada",request_pause:"Pausa solicitada",withdraw:"Solicitação retirada"};
 let jwt=null,auth=null,master=false,orgs=[],selected='',busy=false,sequence=0,locked=false,lastCheck=0;
 function node(tag,text,cls){const x=document.createElement(tag);x.textContent=text;if(cls)x.className=cls;return x}
-function clearRows(){$('cards').replaceChildren();$('history').replaceChildren();$('policy-panel').hidden=true;$('history-panel').hidden=true}
+function clearRows(){$('cards').replaceChildren();$('history').replaceChildren();$('native-cards').replaceChildren();$('native-history').replaceChildren();$('native-panel').hidden=true;$('policy-panel').hidden=true;$('history-panel').hidden=true}
 function block(message){locked=true;jwt=null;sequence++;clearRows();$('institution').replaceChildren();$('workspace').hidden=true;$('gate').hidden=false;$('gate-message').textContent=message;$('login').hidden=false;$('retry').hidden=false;$('role').textContent='';$('master-link').hidden=true;$('logout').hidden=true}
 async function request(mode,{method='GET',institution='',body}={}){
  if(!jwt||locked)throw Error('sessao_indisponivel');
  const url=new URL(API);url.searchParams.set('mode',mode);if(institution)url.searchParams.set('institution_id',institution);
  const token=jwt;
- const res=await fetch(url,{method,headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store',signal:AbortSignal.timeout(20000)});
+ const res=await fetch(url,{method,headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store',signal:AbortSignal.timeout(mode.startsWith('governance_native')?65000:20000)});
  const data=await res.json().catch(()=>null);if(token!==jwt||locked)throw Error('sessao_indisponivel');
  return {http:res.status,data};
 }
 const mode=()=>master?'governance_master':'governance_institution';
 function fillOrgs(items){orgs=items;const select=$('institution');select.replaceChildren(new Option('Selecione a instituição',''),...items.map(x=>new Option(x.name,x.id)));if(items.some(x=>x.id===selected))select.value=selected;else selected='';if(!selected&&items.length===1){selected=items[0].id;select.value=selected}}
-function setBusy(value){busy=value;$('institution').disabled=value;$('refresh').disabled=value;for(const b of $('cards').querySelectorAll('button'))b.disabled=value}
+function setBusy(value){busy=value;$('institution').disabled=value;$('refresh').disabled=value;$('native-refresh').disabled=value;for(const b of document.querySelectorAll('#cards button,#native-cards button'))b.disabled=value}
 function button(label,action,row,cls=''){const b=node('button',label,cls);b.type='button';b.addEventListener('click',()=>mutate(action,row));return b}
 function showRows(data){clearRows();if(!Array.isArray(data?.rows)||!Array.isArray(data?.history))throw Error('resposta_invalida');
  for(const row of data.rows){
@@ -36,16 +36,62 @@ function showRows(data){clearRows();if(!Array.isArray(data?.rows)||!Array.isArra
  if(!$('history').children.length)$('history').append(node('p','Nenhuma movimentação registrada.','muted'));
  $('policy-panel').hidden=false;$('history-panel').hidden=false;
 }
-async function load(){const scope=selected,seq=++sequence;clearRows();$('message').textContent=scope?'Consultando permissões autorizadas…':'Selecione uma instituição.';if(!scope)return;
- setBusy(true);try{const r=await request(mode(),{institution:scope});if(seq!==sequence||scope!==selected)return;if(r.http===401||r.http===403){if(master)block('Permissão Master não confirmada.');else await recheck(true);return}if(r.http!==200)throw Error('indisponivel');showRows(r.data);$('message').textContent='Instituição selecionada: '+(orgs.find(x=>x.id===scope)?.name||'')+'. Nenhum módulo foi ativado por esta consulta.'}catch{if(seq===sequence)$('message').textContent='Não foi possível consultar as permissões. Tente novamente.'}finally{if(seq===sequence)setBusy(false)}}
+async function load(refreshNative=true){const scope=selected,seq=++sequence;clearRows();$('message').textContent=scope?'Consultando permissões autorizadas…':'Selecione uma instituição.';if(!scope)return;
+ setBusy(true);try{const r=await request(mode(),{institution:scope});if(seq!==sequence||scope!==selected)return;if(r.http===401||r.http===403){if(master)block('Permissão Master não confirmada.');else await recheck(true);return}if(r.http!==200)throw Error('indisponivel');showRows(r.data);$('native-panel').hidden=false;if(refreshNative)await loadNative();else $('native-message').textContent='Estado real não consultado nesta revisão. Use Consultar estado real.';$('message').textContent='Instituição selecionada: '+(orgs.find(x=>x.id===scope)?.name||'')+'. Nenhum módulo foi ativado por esta consulta.'}catch{if(seq===sequence)$('message').textContent='Não foi possível consultar as permissões. Tente novamente.'}finally{if(seq===sequence)setBusy(false)}}
 async function mutate(action,row){if(busy||locked||!selected)return;const scope=selected;if(['grant','revoke','review'].includes(action)&&!confirm('Confirmar: '+actionNames[action]+' para '+contracts[row.contract_code]+' nesta instituição? Isso não altera a ativação no módulo de origem.'))return;setBusy(true);$('message').textContent='Registrando decisão…';
  try{const r=await request(mode(),{method:'POST',body:{institution_id:scope,contract:row.contract_code,action,expected_revision:row.revision}});
   if(scope!==selected||locked)return;if(r.http===403||r.http===401){if(master)block('Permissão Master não confirmada.');else await recheck(true);return}if(r.http===409){await load();$('message').textContent='Outra alteração ocorreu. Confira a revisão atual antes de tentar novamente.';return}if(r.http!==200||!r.data?.ok)throw Error('erro');await load();$('message').textContent='Decisão registrada. A ativação no módulo de origem não foi alterada.'
  }catch{if(!locked)$('message').textContent='Não foi possível concluir. Atualize as permissões antes de tentar novamente.'}finally{if(!locked)setBusy(false)}}
+
+const nativeModes=()=>master?'governance_native_master':'governance_native_institution';
+const nativeLabels={observed:'Política consultada',not_authorized:'Sem autorização no módulo de origem',unavailable:'Fonte indisponível',linked:'Correspondência registrada',unlinked:'Sem correspondência registrada',unit_control:'Controle por unidade no Service Desk'};
+const modulesLinks={"agenda-correspondence":"admin.html#institutions","agenda-display":"https://agenda.annaone.com.br/display/","classroom-display":"https://classroom.annaone.com.br/#telas","reception-flow":"/reception/","reception-display":"/reception/","inventory-service-desk":"/service-desk/"};
+function nativeCard(row){
+ const card=node('article','','card');card.append(node('h3',contracts[row.contract_code]||row.contract_code));
+ const chips=node('div','','chips');chips.append(node('span',nativeLabels[row.state]||'Fonte indisponível','chip'));
+ if(row.state==='observed'){
+  chips.append(node('span',row.enabled?'Habilitada na origem':'Desativada na origem','chip '+(row.enabled?'on':'')));
+  if(row.enabled&&row.available===false)chips.append(node('span','Pré-requisitos pendentes','chip pending'));
+ }
+ card.append(chips);
+ if(row.state==='unit_control')card.append(node('p','A política depende da unidade e do perfil do Service Desk; não é inferida pela organização.','muted'));
+ if(row.state==='unlinked')card.append(node('p','A correspondência continua no painel de instituições do Connect.','muted'));
+ const actions=node('div','','actions');const link=node('a','Abrir controle de origem','btn secondary');link.href=row.contract_code==='agenda-display'?modulesLinks[row.contract_code]+'?institution_id='+encodeURIComponent(selected):(modulesLinks[row.contract_code]||'admin.html');actions.append(link);
+ if(master&&row.state==='observed'&&row.can_change===true&&(row.enabled||row.can_enable===true)){
+  const b=node('button',row.enabled?'Desativar na origem':'Habilitar na origem',row.enabled?'danger':'');b.type='button';b.addEventListener('click',()=>nativeMutate(row));actions.append(b)
+ }
+ card.append(actions);return card;
+}
+async function loadNative(){
+ const scope=selected,seq=sequence;if(!scope||locked)return;
+ $('native-cards').replaceChildren();$('native-history').replaceChildren();$('native-panel').hidden=false;$('native-message').textContent='Consultando as políticas efetivas nas fontes…';
+ try{const r=await request(nativeModes(),{institution:scope});if(scope!==selected||seq!==sequence||locked)return;
+  if(r.http===403||r.http===401){$('native-message').textContent='Sem autorização para consultar as fontes. Atualize as permissões.';return}
+  if(r.http!==200||!Array.isArray(r.data?.rows))throw Error('source');
+  for(const row of r.data.rows){if(Object.hasOwn(contracts,row.contract_code))$('native-cards').append(nativeCard(row))}
+  if(master&&Array.isArray(r.data.recent)&&r.data.recent.length){$('native-history').append(node('h3','Comandos recentes nas fontes'));for(const x of r.data.recent){const label={confirmed:'Confirmado',pending:'Pendente (não reenviar)',uncertain:'Resultado incerto',rejected:'Recusado'}[x.status]||x.status;$('native-history').append(node('p',(contracts[x.contract_code]||x.contract_code)+' · '+(x.requested_enabled?'Habilitar':'Desativar')+' · '+label+' · '+new Date(x.created_at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}),'muted'))}}
+  $('native-message').textContent='Consulta em '+new Date(r.data.checked_at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+'. Nenhuma mudança executada pela consulta.'
+ }catch{if(scope===selected&&!locked)$('native-message').textContent='Não foi possível consultar o estado real. Não presuma ativação ou desativação.'}
+}
+async function nativeMutate(row){
+ if(!master||busy||locked||!selected||row.state!=='observed'||!row.can_change)return;
+ const scope=selected,desired=!row.enabled,label=contracts[row.contract_code];
+ if(!confirm((desired?'Habilitar':'Desativar')+' efetivamente '+label+' em '+orgs.find(x=>x.id===scope)?.name+'? '+(desired?'Nenhum aviso ou encaminhamento será enviado automaticamente.':'A desativação pode invalidar avisos e encaminhamentos vigentes na origem. O histórico será preservado.')))return;
+ const operation=crypto.randomUUID();setBusy(true);$('native-message').textContent='Enviando comando único à fonte e verificando o resultado…';
+ try{
+  const r=await request('governance_native_master',{method:'POST',body:{institution_id:scope,contract:row.contract_code,operation_id:operation,enabled:desired,expected_enabled:row.enabled,expected_revision:row.revision}});
+  if(scope!==selected||locked)return;
+  await loadNative();
+  if(r.http===200&&(r.data?.status==='confirmed'||r.data?.status==='unchanged'))$('native-message').textContent='Configuração confirmada na origem. '+(r.data?.audit_recorded===false?'Registro final do Connect indisponível; consulte a origem.':'');
+  else $('native-message').textContent='Comando não confirmado ('+(r.data?.error||r.data?.status||'indisponível')+'). Confira o estado real antes de uma nova ação. Não há reenvio automático.'
+ }catch{if(scope===selected&&!locked)$('native-message').textContent='Resultado incerto. Não reenviaremos automaticamente; consulte a origem antes de nova ação.'}
+ finally{if(!locked)setBusy(false)}
+}
+
 let checking=false;
-async function recheck(force=false){if(locked||!jwt||checking||(!force&&(busy||document.hidden||Date.now()-lastCheck<30000)))return;checking=true;try{const r=await request(master?'governance_master':'governance_context');if(r.http!==200||!Array.isArray(r.data?.institutions)||(!master&&!r.data.authorized)){block('Seu acesso à governança não está mais liberado.');return}const before=selected;fillOrgs(r.data.institutions);lastCheck=Date.now();if(force||before!==selected||selected)await load()}catch{block('Não foi possível revalidar sua autorização.')}finally{checking=false}}
+async function recheck(force=false){if(locked||!jwt||checking||(!force&&(busy||document.hidden||Date.now()-lastCheck<30000)))return;checking=true;try{const r=await request(master?'governance_master':'governance_context');if(r.http!==200||!Array.isArray(r.data?.institutions)||(!master&&!r.data.authorized)){block('Seu acesso à governança não está mais liberado.');return}const before=selected;fillOrgs(r.data.institutions);lastCheck=Date.now();if(force||before!==selected)await load();else if(!master&&selected)await load(false)}catch{block('Não foi possível revalidar sua autorização.')}finally{checking=false}}
 $('institution').addEventListener('change',()=>{selected=$('institution').value;void load()});
-$('refresh').addEventListener('click',()=>void recheck(true));$('retry').addEventListener('click',()=>location.reload());
+$('refresh').addEventListener('click',()=>void recheck(true));$('native-refresh').addEventListener('click',async()=>{if(busy||!selected)return;setBusy(true);try{await loadNative()}finally{if(!locked)setBusy(false)}});$('retry').addEventListener('click',()=>location.reload());
 $('logout').addEventListener('click',async()=>{block('Encerrando sessão…');try{const result=await auth.signOut();if(result?.error)throw Error('logout');location.replace('../app/login-neon.html?signed_out=1')}catch{$('gate-message').textContent='Não foi possível encerrar a sessão; utilize o Portal.'}});
 setInterval(()=>void recheck(),60000);document.addEventListener('visibilitychange',()=>void recheck());window.addEventListener('focus',()=>void recheck());window.addEventListener('pageshow',e=>{if(e.persisted)void recheck(true)});
 try{

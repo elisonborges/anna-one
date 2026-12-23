@@ -1,10 +1,10 @@
 'use strict';
-const {verifyToken}=require('./auth.cjs');
+const {verifyToken}=require('./auth.cjs');const {canManage}=require('./catalog.cjs');
 const send=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
 function createBrandingHandler(poolFactory,config=process.env){
- return async function branding(req,res){
+ return async function branding(req,res,principal){
   const identity=verifyToken(req.headers.authorization,config);
-  if(!identity)return send(res,401,{error:'unauthorized'});
+  if(!identity||principal?.status!==200||identity.id!==principal.localId)return send(res,401,{error:'unauthorized'});
   const pool=poolFactory();if(!pool)return send(res,503,{error:'service_unavailable'});
   let data=null;
   if(req.method==='PUT'){
@@ -24,6 +24,7 @@ function createBrandingHandler(poolFactory,config=process.env){
    await client.query('SET LOCAL ROLE anna_sd_api_runtime');
    await client.query("SELECT set_config('anna_sd.actor_id',$1,true)",[identity.id]);
    let result;
+   const selected=(await client.query('SELECT * FROM anna_sd.catalog_scope_v4($1)',[req.headers['x-unit-id']||''])).rows[0];if(!canManage(principal,selected)){await client.query('ROLLBACK');return send(res,403,{error:'scope_forbidden'});}
    const scopeTenant=(await client.query('SELECT anna_sd.scoped_branding_tenant_v3($1) AS id',[req.headers['x-unit-id']||''])).rows[0]?.id;
    if(!scopeTenant||(!listTenants&&scopeTenant!==tenantId)){await client.query('ROLLBACK');return send(res,403,{error:'scope_forbidden'}); }
    if(listTenants){result=await client.query('SELECT tenant_id AS id,tenant_name AS name FROM anna_sd.scope_options_v3() WHERE unit_id::text=$1',[req.headers['x-unit-id']||'']);}

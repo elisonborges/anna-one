@@ -23,10 +23,15 @@ test('mensagens do ciclo: assunto por etapa, protocolo, link oficial, mensagem p
 });
 test('envio usa exclusivamente identidade central atual com acesso vigente; falha não repete evento',async()=>{
  const {deliverLifecycle}=require('./lifecycle-email.cjs');let sends=0,claimed=false,results=[];
- const event={id,central_id:id,institution_id:id,protocol:'TEST-123',kind:'closed',message:'Solução'};
- const client={query:async(sql,params)=>{if(sql.includes('lifecycle_delivery_v13')){const next=claimed?null:event;claimed=true;return {rows:[{event:next}]};}if(sql.includes('lifecycle_delivery_result_v11'))results.push(params);return {rows:[]};}};
+ const event={id,central_id:id,institution_id:id,protocol:'TEST-123',kind:'closed',message:'Solução',attempt:1,branding:{clientName:'Organização fictícia'}};
+ const client={query:async(sql,params)=>{if(sql.includes('lifecycle_delivery_v16')){const next=claimed?null:event;claimed=true;return {rows:[{event:next}]};}if(sql.includes('email_attempt_prepare_v16'))return {rows:[{ok:true}]};if(sql.includes('email_attempt_finish_v16'))results.push(params);return {rows:[]};}};
  const send=async opts=>{sends++;assert.equal(opts.to,'fresh@example.invalid');return {status:'sent',message_id:id};};
- assert.equal(await deliverLifecycle(client,id,id,id,config,async()=>({master:false,scopes:[{id:'wrong'}],email:'revoked@example.invalid'}),send),'recipient_unavailable');assert.equal(sends,0);assert.equal(results[0][2],'recipient_unavailable');
+ assert.equal(await deliverLifecycle(client,id,id,id,config,async()=>({master:false,scopes:[{id:'wrong'}],email:'revoked@example.invalid'}),send),'recipient_unavailable');assert.equal(sends,0);assert.equal(results[0][3],'recipient_unavailable');
  claimed=false;assert.equal(await deliverLifecycle(client,id,id,id,config,async()=>({master:false,scopes:[{id}],email:'fresh@example.invalid'}),send),'sent');assert.equal(sends,1);
  assert.equal(await deliverLifecycle(client,id,id,id,config,async()=>({master:true,email:'fresh@example.invalid'}),send),'disabled_or_unavailable');assert.equal(sends,1);
+});
+
+test('institutional branding stays within template and sender remains official; test messages clearly labelled',async()=>{
+ const {sendLifecycleEmail}=require('./ticket-email.cjs');const fetcher=async(url,opts)=>{const b=JSON.parse(opts.body);assert.equal(b.from,'AnnA Service Desk <servicedesk@annaone.com.br>');assert.match(b.subject,/HOMOLOGAÇÃO/);assert.match(b.html,/Escola &amp; Exemplo/);assert.match(b.text,/Equipe da escola/);assert.match(b.html,/https:\/\/example.invalid\/logo.png/);assert.equal(opts.headers['Idempotency-Key'],'sd-lifecycle-'+id+'-2');assert.deepEqual(b.tags,[{name:'sd_event',value:id},{name:'sd_attempt',value:'2'}]);return Response.json({id});};
+ assert.equal((await sendLifecycleEmail({to:master.email,protocol:'AO-26-000001',kind:'pending',eventId:id,attempt:2,isTest:true,brandingOverride:{clientName:'Escola & Exemplo',signature:'Equipe da escola',logoUrl:'https://example.invalid/logo.png',sender:'forged@invalid.example'},config,fetcher})).status,'sent');
 });

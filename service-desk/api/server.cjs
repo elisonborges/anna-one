@@ -12,6 +12,8 @@ const {createBrandingHandler} = require('./branding.cjs');
 const {createLogoHandler} = require('./branding-logo.cjs');
 const {createMasterCompaniesHandler} = require('./master-companies.cjs');
 const {sendEmailDiagnostic,emailConfigured}=require('./ticket-email.cjs');
+const {createTicketModeHandler}=require('./ticket-mode.cjs');
+const {createResendWebhook}=require('./resend-webhook.cjs');
 const {createTicketViewHandler}=require('./ticket-view.cjs');
 const {createLifecycleHandler}=require('./lifecycle-email.cjs');
 const {createIntegrationHandlers}=require('./integrations.cjs');
@@ -81,6 +83,8 @@ const reports=createReportsHandler(getPool);
 const integrations=createIntegrationHandlers(getPool);
 const lifecycle=createLifecycleHandler(getPool);
 const ticketView=createTicketViewHandler(getPool);
+const ticketMode=createTicketModeHandler(getPool);
+const resendWebhook=createResendWebhook(getPool);
 const organizations=createOrganizationHandler(getPool);
 const authConfigured = () => Boolean((process.env.SD_JWT_SECRET && Buffer.byteLength(process.env.SD_JWT_SECRET) >= 32 && process.env.SD_JWT_ISSUER && process.env.SD_JWT_AUDIENCE));
 async function dispatch(req,res) {
@@ -99,7 +103,7 @@ async function dispatch(req,res) {
     res.setHeader('Access-Control-Allow-Headers','Content-Type, Authorization, X-Tenant-Id, X-Portal-Authorization, X-Unit-Id');
     res.setHeader('Access-Control-Max-Age','600');
   }
-  if(req.method==='OPTIONS' && (path==='/api/v1/auth/portal'||path==='/api/v1/auth/access'||path==='/api/v1/master/portal-organizations'||path==='/api/v1/auth/login'||path==='/api/v1/tickets'||path==='/api/v1/ticket-view'||path==='/api/v1/catalog'||path==='/api/v1/email/test'||path==='/api/v1/email/settings'||/^\/api\/v1\/tickets\/[^/]+\/lifecycle$/.test(path)||path==='/api/v1/connect/settings'||path==='/api/v1/reports'||path==='/api/v1/sla-alerts'||path==='/api/v1/routing'||path==='/api/v1/notifications'||path==='/api/v1/contracts'||/^\/api\/v1\/tickets\/[^/]+\/coverage$/.test(path)||path==='/api/v1/evidence/settings'||/^\/api\/v1\/tickets\/[^/]+\/(evidence|inventory)(?:\/|$)/.test(path)||path==='/api/v1/units'||path==='/api/v1/auth/profile'||path==='/api/v1/admin/branding'||path==='/api/v1/master/companies'||path==='/api/v1/master/invitations'||path==='/api/v1/auth/accept-invitation'||path.startsWith('/api/v1/branding-logo/')||path.startsWith('/api/v1/technical/'))){
+  if(req.method==='OPTIONS' && (path==='/api/v1/auth/portal'||path==='/api/v1/auth/access'||path==='/api/v1/master/portal-organizations'||path==='/api/v1/auth/login'||path==='/api/v1/tickets'||path==='/api/v1/ticket-view'||path==='/api/v1/catalog'||path==='/api/v1/email/test'||path==='/api/v1/email/settings'||path==='/api/v1/email/retry'||/^\/api\/v1\/tickets\/[^/]+\/mode$/.test(path)||/^\/api\/v1\/tickets\/[^/]+\/lifecycle$/.test(path)||path==='/api/v1/connect/settings'||path==='/api/v1/reports'||path==='/api/v1/sla-alerts'||path==='/api/v1/routing'||path==='/api/v1/notifications'||path==='/api/v1/contracts'||/^\/api\/v1\/tickets\/[^/]+\/coverage$/.test(path)||path==='/api/v1/evidence/settings'||/^\/api\/v1\/tickets\/[^/]+\/(evidence|inventory)(?:\/|$)/.test(path)||path==='/api/v1/units'||path==='/api/v1/auth/profile'||path==='/api/v1/admin/branding'||path==='/api/v1/master/companies'||path==='/api/v1/master/invitations'||path==='/api/v1/auth/accept-invitation'||path.startsWith('/api/v1/branding-logo/')||path.startsWith('/api/v1/technical/'))){
     if(!allowedOrigins.has(origin)){
       // Origin is a public website address, not a credential. Never log request bodies or headers.
       console.warn('[service-desk/cors] preflight rejected', {
@@ -118,7 +122,7 @@ async function dispatch(req,res) {
     const db = await databaseStatus();
     let portal='not-configured';if(process.env.SD_PORTAL_DATABASE_URL){try{await centralContext('00000000-0000-4000-8000-000000000000',process.env);const jwks=await centralPublicKeys(process.env);if(!Array.isArray(jwks?.keys)||!jwks.keys.length)throw Error('public keys unavailable');portal='reachable';}catch(e){portal='unavailable';console.warn('[service-desk/context-health]',{code:e?.code||'internal',name:e?.name||'Error'});}}
     res.writeHead((db === 'unavailable'||portal==='unavailable') ? 503 : 200, {'Content-Type':'application/json; charset=utf-8'});
-    res.end(JSON.stringify({service:'anna-service-desk-api',status:'ok',version:'0.24.0',email:emailConfigured()?'configured':'not-configured',database:db,portal_context:portal,auth:authConfigured() && process.env.SD_PORTAL_DATABASE_URL ? 'portal-only' : 'not-configured'}));
+    res.end(JSON.stringify({service:'anna-service-desk-api',status:'ok',version:'0.25.0',email:emailConfigured()?'configured':'not-configured',email_webhook:process.env.SD_RESEND_WEBHOOK_SECRET?'configured':'not-configured',database:db,portal_context:portal,auth:authConfigured() && process.env.SD_PORTAL_DATABASE_URL ? 'portal-only' : 'not-configured'}));
     return;
   }
   // Account creation and authentication belong to the central Portal. Keep
@@ -133,6 +137,8 @@ async function dispatch(req,res) {
    res.writeHead(principal.status===401?401:principal.status===503?503:200,{'Content-Type':'application/json; charset=utf-8'});
    res.end(JSON.stringify({authorized:allowed}));return;
   }
+  if(path==='/webhooks/resend')return resendWebhook(req,res);
+  if(req.method==='GET'&&/^\/api\/v1\/branding-logo\/[0-9a-f-]{36}$/i.test(path))return brandingLogo(req,res,path.slice('/api/v1/branding-logo/'.length));
   if(path==='/api/v1/connect/incidents')return integrations.incidents(req,res);
   if(path==='/v1/session'||path==='/v1/tickets'||path.startsWith('/v1/tickets/'))return integrations.business(req,res,path);
   const publicRoute=req.method==='POST'&&path==='/api/v1/auth/portal';
@@ -150,8 +156,8 @@ async function dispatch(req,res) {
     res.writeHead(410,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify({error:'portal_management_required'}));return;
   }
   if ((req.method === 'GET'||req.method === 'PATCH') && path === '/api/v1/master/companies') return masterCompanies(req,res);
-  if ((req.method === 'GET'||req.method === 'POST') && path.startsWith('/api/v1/branding-logo/')) return brandingLogo(req,res,path.slice('/api/v1/branding-logo/'.length));
-  if ((req.method === 'GET'||req.method === 'PUT') && path === '/api/v1/admin/branding') return branding(req,res);
+  if ((req.method === 'GET'||req.method === 'POST') && path.startsWith('/api/v1/branding-logo/')) return brandingLogo(req,res,path.slice('/api/v1/branding-logo/'.length),principal);
+  if ((req.method === 'GET'||req.method === 'PUT') && path === '/api/v1/admin/branding') return branding(req,res,principal);
   if (req.method === 'POST' && path === '/api/v1/auth/portal') return portalExchange(req,res);
   if (req.method === 'GET' && path === '/api/v1/auth/profile') return readProfile(req,res);
   if (req.method === 'GET' && path === '/api/v1/units') return readUnits(req,res);
@@ -159,7 +165,8 @@ async function dispatch(req,res) {
   if (path==='/api/v1/evidence/settings'||/^\/api\/v1\/tickets\/[^/]+\/(evidence|inventory)(?:\/|$)/.test(path)) return evidence(req,res,principal,path);
   if (['/api/v1/routing','/api/v1/notifications'].includes(path)) return routing(req,res,principal,path);
   if(path==='/api/v1/ticket-view')return ticketView(req,res,principal);
-  if(path==='/api/v1/email/settings'||/^\/api\/v1\/tickets\/[^/]+\/lifecycle$/.test(path))return lifecycle(req,res,principal,path);
+  if(/^\/api\/v1\/tickets\/[^/]+\/mode$/.test(path))return ticketMode(req,res,principal,path);
+  if(path==='/api/v1/email/settings'||path==='/api/v1/email/retry'||/^\/api\/v1\/tickets\/[^/]+\/lifecycle$/.test(path))return lifecycle(req,res,principal,path);
   if(path==='/api/v1/email/test'){
     if(req.method!=='POST'){res.writeHead(405);res.end();return;}
     if(!principal?.master){res.writeHead(403,{'Content-Type':'application/json'});res.end(JSON.stringify({error:'master_required'}));return;}

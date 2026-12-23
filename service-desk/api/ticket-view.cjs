@@ -11,7 +11,7 @@ function createTicketViewHandler(poolFactory,config=process.env){return async(re
  let client;
  try{client=await pool.connect();const guard=(await client.query('SELECT rolname,rolsuper,rolbypassrls,rolcreaterole FROM pg_roles WHERE rolname=current_user')).rows[0];if(!guard||guard.rolname!=='anna_sd_app_login'||guard.rolsuper||guard.rolbypassrls||guard.rolcreaterole)throw Error('unsafe role');
   await client.query('BEGIN READ ONLY');await client.query('SET LOCAL ROLE anna_sd_api_runtime');await client.query("SELECT set_config('anna_sd.actor_id',$1,true)",[actor.id]);
-  const result=(await client.query('SELECT anna_sd.scoped_ticket_view_v14($1) data',[protocol])).rows[0]?.data;await client.query('COMMIT');
+  const result=(await client.query('SELECT anna_sd.scoped_ticket_view_v15($1) data',[protocol])).rows[0]?.data;await client.query('COMMIT');
   // Deliberately identical missing/inaccessible response; never exposes data from another institution.
   return result?send(200,result):send(404,{error:'ticket_unavailable'});
  }catch(e){if(client)await client.query('ROLLBACK').catch(()=>{});return send(e?.code==='42501'?404:503,{error:e?.code==='42501'?'ticket_unavailable':'service_unavailable'});}

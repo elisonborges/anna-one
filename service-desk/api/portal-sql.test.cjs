@@ -450,5 +450,50 @@ test('Portal scope and legacy identity links in isolated PostgreSQL', {skip:!url
   assert.equal(await view14(foreignAlias),null);assert.equal(await view14('ZZ-26-999999'),null);assert.equal(await view14('https://outside.invalid'),null);
   await actor(tech);assert.equal((await view14(closedAlias)).protocol,closedAlias);assert.equal(await view14(rootAlias),null);
   await actor(localMaster);assert.equal((await view14(rootAlias)).protocol,rootAlias);await q('RESET ROLE');
+
+  // Stages 15/16: separate homologation, organization branding, safe retry and signed-receipt projection.
+  await db.query(fs.readFileSync(__dirname+'/operational-mode-v15.sql','utf8'));
+  await db.query(fs.readFileSync(__dirname+'/email-delivery-v16.sql','utf8'));
+  const report15=async(scope,mode)=>(await q("SELECT anna_sd.scoped_report_v15($1,NULL,NULL,'all','all','all',1,50,NULL,$2) data",scope,mode)).rows[0].data;
+  const mode15=(scope,t,admin,test,email,reason)=>q('SELECT anna_sd.ticket_mode_set_v15($1,$2,$3,$4,$5,$6)',scope,t,admin,test,email,reason);
+  const queue15=async(scope,mode)=>(await q("SELECT anna_sd.scoped_queue_v15($1,true,1,'all','all','all','all',NULL,$2) data",scope,mode)).rows[0].data;
+  const create15=async(scope,test,email,key=randomUUID())=>(await q("SELECT * FROM anna_sd.scoped_create_ticket_v15($1,$1::text::uuid,'OUTROS','Homologação sintética','Descrição','normal',$2,true,$3,$4)",scope,key,test,email)).rows[0];
+  const claim16=async(scope,e)=>(await q('SELECT anna_sd.lifecycle_delivery_v16($1,$2) data',scope,e)).rows[0].data;
+  const open16=async(scope,t)=>(await q('SELECT anna_sd.lifecycle_opening_v11($1,$2) id',scope,t)).rows[0].id;
+  const retry16=async(scope,e)=>(await q('SELECT anna_sd.email_retry_claim_v16($1,$2,true) data',scope,e)).rows[0].data;
+  const prepare16=async(scope,e,n,r='a'.repeat(64),p='b'.repeat(64))=>(await q('SELECT anna_sd.email_attempt_prepare_v16($1,$2,$3,$4,$5) ok',scope,e,n,r,p)).rows[0].ok;
+  const finish16=(scope,e,n,status,provider=null)=>q('SELECT anna_sd.email_attempt_finish_v16($1,$2,$3,$4,$5)',scope,e,n,status,provider);
+  const hook16=async(id,provider,status,event=null,attempt=null)=>(await q('SELECT anna_sd.email_webhook_v16($1,$2,$3,now(),$4,$5) ok',id,provider,status,event,attempt)).rows[0].ok;
+  const settings16=async(scope)=>(await q('SELECT anna_sd.email_manage_v16($1,true) data',scope)).rows[0].data;
+  await q('SET ROLE anna_sd_api_runtime');await actor(localMaster);
+  const baseline15=(await report15(unitLink.unit_id,'real')).total;
+  await mode15(unitLink.unit_id,new11.id,false,true,false,'Chamado de teste explicitamente marcado');
+  assert.equal((await report15(unitLink.unit_id,'real')).total,baseline15-1);assert.equal((await report15(unitLink.unit_id,'test')).total,1);assert.equal((await q('SELECT anna_sd.business_tickets_v15($1,$2) data',inst,new11.id)).rows[0].data.tickets.length,0);assert.equal((await q('SELECT anna_sd.scoped_ticket_view_v15($1) data',closedAlias)).rows[0].data.is_test,true);assert.equal((await report15(unitLink.unit_id,'all')).total,baseline15);
+  assert.equal((await queue15(unitLink.unit_id,'test')).tickets[0].is_test,true);
+  assert.equal((await settings16(unitLink.unit_id)).ratings.count,0);assert.ok((await settings16(unitLink.unit_id)).test_ratings.count>0);
+  await actor(multi);await assert.rejects(mode15(unitLink.unit_id,new11.id,true,false,false,'Tentativa indevida'),{code:'42501'});await assert.rejects(create15(unitLink.unit_id,true,false),{code:'42501'});
+  await actor(localMaster);await q('BEGIN');const quiet15=await create15(unitLink.unit_id,true,false);const quietEvent=open16(unitLink.unit_id,quiet15.id);const quiet=await quietEvent;await q('COMMIT');assert.equal(await claim16(unitLink.unit_id,quiet),null);
+  await q("SELECT anna_sd.scoped_set_branding_v3($1,$2,'Instituição Especial','https://example.invalid/logo.png','Equipe institucional','contact@example.invalid','123')",root.unit_id,root.tenant_id);
+  await q('BEGIN');const pilot15=await create15(unitLink.unit_id,true,true);const pilotEvent=await open16(unitLink.unit_id,pilot15.id);await q('COMMIT');
+  const payload16=await claim16(unitLink.unit_id,pilotEvent);assert.equal(payload16.is_test,true);assert.equal(payload16.branding.clientName,'Instituição Especial');assert.equal(payload16.branding.signature,'Equipe institucional');
+  assert.equal(await prepare16(unitLink.unit_id,pilotEvent,1),true);const provider16=randomUUID();
+  assert.equal(await hook16('hook-unrelated',randomUUID(),'delivered'),false);
+  assert.equal(await hook16('hook-delivered',provider16,'delivered',pilotEvent,1),true);
+  assert.equal(await hook16('hook-delivered',provider16,'delivered',pilotEvent,1),true);
+  await finish16(unitLink.unit_id,pilotEvent,1,'sent',provider16);
+  await hook16('hook-sent-late',provider16,'sent',pilotEvent,1);
+  const reportDelivery16=(await settings16(unitLink.unit_id)).recent.find(x=>x.id===pilotEvent);assert.equal(reportDelivery16.delivery_status,'delivered');assert.equal(reportDelivery16.can_retry,false);assert.equal(await retry16(unitLink.unit_id,pilotEvent),null);
+  // Ambiguous send: reuse attempt and payload hash within the safe idempotency window.
+  await actor(multi);await q('BEGIN');const real16=await create15(unitLink.unit_id,false,false);const realEvent=await open16(unitLink.unit_id,real16.id);await q('COMMIT');
+  assert.equal((await claim16(unitLink.unit_id,realEvent)).attempt,1);assert.equal(await prepare16(unitLink.unit_id,realEvent,1),true);await finish16(unitLink.unit_id,realEvent,1,'failed');
+  await actor(localMaster);assert.equal(await retry16(unitLink.unit_id,realEvent),null);await q('RESET ROLE');await q("UPDATE anna_sd.email_attempts_v16 SET last_attempt_at=now()-interval '1 minute' WHERE event_id=$1",realEvent);
+  await q('SET ROLE anna_sd_api_runtime');await actor(localMaster);assert.equal((await retry16(unitLink.unit_id,realEvent)).attempt,1);assert.equal(await retry16(unitLink.unit_id,realEvent),null);
+  assert.equal(await prepare16(unitLink.unit_id,realEvent,1,'a'.repeat(64),'b'.repeat(64)),true);
+  const failedProvider=randomUUID();await finish16(unitLink.unit_id,realEvent,1,'sent',failedProvider);await hook16('hook-failed',failedProvider,'failed',realEvent,1);
+  await q('RESET ROLE');await q("UPDATE anna_sd.email_attempts_v16 SET last_attempt_at=now()-interval '1 minute' WHERE event_id=$1",realEvent);
+  await q('SET ROLE anna_sd_api_runtime');await actor(localMaster);assert.equal((await retry16(unitLink.unit_id,realEvent)).attempt,2);
+  assert.equal(await prepare16(unitLink.unit_id,realEvent,2),true);await finish16(unitLink.unit_id,realEvent,2,'sent',randomUUID());assert.equal(await retry16(unitLink.unit_id,realEvent),null);
+  await assert.rejects(q('SELECT * FROM anna_sd.ticket_modes_v15'),{code:'42501'});await assert.rejects(q('SELECT * FROM anna_sd.email_attempts_v16'),{code:'42501'});await q('RESET ROLE');
+  assert.equal((await q("SELECT count(*)::int n FROM anna_sd.email_webhook_events_v16 WHERE webhook_id='hook-delivered'")).rows[0].n,1);
  }finally{await db.end();}
 });

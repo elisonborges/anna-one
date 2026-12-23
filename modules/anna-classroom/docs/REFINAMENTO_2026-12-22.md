@@ -1,0 +1,20 @@
+# AnnA Classroom v0.3.7 — pendências da simulação
+## Layout e controle de acesso
+- Recibos e materiais do estudante aproveitam a largura útil, com fichas de entregas lado a lado no desktop e uma coluna no telefone. Avisos: política em faixa compacta, formulário de duas colunas, histórico em painel adjacente, e versão móvel em uma coluna. Biblioteca distribuída em duas áreas. Mantidos fonte, marca e cores aprovadas.
+- Ao receber 403 em uma ação administrativa/docente, a interface verifica novamente a autorização central. Se o usuário perdeu a instituição, limpa dados, opções e sessão local; se mudou de perfil, renderiza somente as áreas do novo perfil. Uma negativa de operação específica não força saída quando o acesso institucional continua válido. Respostas de instituição anterior não são reutilizadas.
+- Testes locais: 11 smoke, 6 fluxos PostgreSQL (inclui ciclo integral de 10 fases), 8 scripts de navegador, largura desktop/móvel e cenário de revogação administrativa/docente. Sem migração de dados.
+
+## Domínio direto
+A consulta DNS pública retornou NXDOMAIN para classroom.annaone.com.br. A zona Cloudflare annaone.com.br está no plano gratuito, mas pendente de delegação; os servidores de nomes autoritativos continuam d.sec.dns.br e f.sec.dns.br (Registro.br). Não substituir os nameservers nem desativar DNSSEC: impactaria o ecossistema inteiro. O projeto estático anna-classroom-access foi preparado pelo workflow classroom-access-alias.yml: redireciona para https://annaone.com.br/app/classroom-acesso.html sem login duplicado, dados ou backend. O CNAME externo é configurado no Registro.br, somente após associar classroom.annaone.com.br em Custom domains do Pages e confirmar o destino real. O acesso oficial anterior permanece ativo independentemente do alias.
+
+## Segurança do Worker central — diagnóstico e estratégia
+O papel legado anna_master_worker em Neon tem associação ao neon_superuser, herda leitura/escrita globais, possui CREATEROLE e BYPASSRLS. RLS no esquema Classroom não resolveria esse risco. A API dedicada classroom_api_service não herda os papéis globais, não tem BYPASSRLS e as 35 funções do esquema Classroom não possuem EXECUTE público. As tabelas e o fluxo Display continuam com privilégios explícitos limitados. Não revogar a associação global sem migrar todas as dependências do Worker: ela atende identidade, convites, organização, Business, Agenda e outros fluxos.
+A leitura preliminar do código fixado encontrou referências relacionais a public, business, neon_auth, anna_audit, agenda_display e anna_nexus_service; não encontrou acesso direto a anna_classroom, mas buscas estáticas não cobrem SQL dinâmico ou funções chamadas.
+Plano:
+1. Inventariar fontes do Worker efetivamente publicado (workflow central fixa daa7f5c7b7ad4127eb3d0aa8d9aa8002be8941c2), seus jobs, funções definer, dependências e grants efetivos; incluir SQL dinâmico, schemas Neon Auth, Agenda e Business.
+2. Em banco isolado, criar um papel dedicado sem CREATEROLE/BYPASSRLS nem associação a neon_superuser; conceder apenas USAGE, execução das funções específicas e colunas/ações necessárias para cada domínio. Preferir papéis separados por serviço. Adotar conexão própria para operações administrativas extraordinárias somente quando justificadas.
+3. Executar regressão do Worker central, Agenda, Business, Nexus, Flow e Display, incluindo revogação, convites, e-mails, auditoria, interoperabilidade e backup/recuperação. Confirmar que a nova role não lê tabelas pedagógicas Classroom diretamente, mas conserva o RPC privado autorizado de avisos.
+4. Após evidências em ambiente isolado, trocar credencial de modo coordenado e verificar métricas/rotas em produção; somente então retirar poderes do papel legado. Reverter configuração de credencial se houver regressão. Não realizar alteração global durante uma entrega do Classroom.
+
+## Pendências institucionais
+Pilotar com professor/estudante real e tela física vinculada: exige instituição escolhida, autorização e contas individuais já habilitadas. Não criar dados fictícios em produção. Chat, upload binário e aula ao vivo são extensões futuras, não falhas da entrega atual.

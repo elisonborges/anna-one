@@ -51,6 +51,7 @@ jobs:
           node tests/material-scope-ui.mjs
           node tests/display-scope-ui.mjs
           node tests/deadline-ui.mjs
+          node tests/scope-revocation-ui.mjs
           (cd api && node --test --test-concurrency=1 full-flow-simulation.test.mjs)
   publish:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -76,12 +77,12 @@ jobs:
         run: |
           BASE='https://anna-classroom.elisonborg.workers.dev'
           for attempt in $(seq 1 15); do
-            if curl --fail --silent --show-error "$BASE/" | grep -Fq 'classroom-v036-20261222' &&
-               curl --fail --silent --show-error "$BASE/app.js?v=classroom-v036-20261222" -o /tmp/classroom-published.js &&
+            if curl --fail --silent --show-error "$BASE/" | grep -Fq 'classroom-v037-20261222' &&
+               curl --fail --silent --show-error "$BASE/app.js?v=classroom-v037-20261222" -o /tmp/classroom-published.js &&
                cmp -s /tmp/classroom-published.js modules/anna-classroom/public/app.js &&
-               curl --fail --silent --show-error "$BASE/styles.css?v=classroom-v036-20261222" -o /tmp/classroom-published.css &&
+               curl --fail --silent --show-error "$BASE/styles.css?v=classroom-v037-20261222" -o /tmp/classroom-published.css &&
                cmp -s /tmp/classroom-published.css modules/anna-classroom/public/styles.css; then
-              echo "Classroom v0.3.6: versão e assets confirmados."
+              echo "Classroom v0.3.7: versão e assets confirmados."
               exit 0
             fi
             sleep 4

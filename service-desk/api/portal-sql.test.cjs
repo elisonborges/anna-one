@@ -311,5 +311,26 @@ test('Portal scope and legacy identity links in isolated PostgreSQL', {skip:!url
   await actor(multi);assert.equal(await generate(unitLink.unit_id),0);await actor(localMaster);assert.ok(await generate(unitLink.unit_id)>=2);assert.equal(await generate(unitLink.unit_id),0);await saveAlerts(unitLink.unit_id,false,false,30);assert.equal(await generate(unitLink.unit_id),0);
   await assert.rejects(q('SELECT * FROM anna_sd.sla_alert_dedupe_v8'),{code:'42501'});await q('RESET ROLE');assert.equal((await q('SELECT count(*)::int n FROM anna_sd.sla_alert_events_v8')).rows[0].n,2);
 
+  // Stage 9: retry-safe ticket creation, paginated work queue and complete isolated lifecycle.
+  await db.query(fs.readFileSync(__dirname+'/consolidation-v9.sql','utf8'));
+  const key9=randomUUID(),request9=async(scope,key,title='Chamado integral sintético')=>(await q('SELECT * FROM anna_sd.scoped_create_ticket_v9($1::text,$1::text::uuid,$2,$3,$4,$5,$6)',scope,'OUTROS',title,'Descrição integral','normal',key)).rows[0];
+  const queue9=async(scope,technical,page=1,assignment='all',status='all',priority='all',sla='all')=>(await q('SELECT anna_sd.scoped_queue_v9($1,$2,$3,$4,$5,$6,$7) data',scope,technical,page,assignment,status,priority,sla)).rows[0].data;
+  await q('SET ROLE anna_sd_api_runtime');await actor(multi);
+  const created9=await request9(unitLink.unit_id,key9);assert.equal(created9.replayed,false);
+  const replay9=await request9(unitLink.unit_id,key9);assert.equal(replay9.replayed,true);assert.equal(replay9.id,created9.id);assert.equal(replay9.public_protocol,created9.public_protocol);
+  await assert.rejects(request9(unitLink.unit_id,key9,'Alterado'),{code:'23505'});
+  const qp1=await queue9(unitLink.unit_id,false),qp2=await queue9(unitLink.unit_id,false,2),qp3=await queue9(unitLink.unit_id,false,3);
+  assert.ok(qp1.total>=131);assert.equal(qp1.tickets.length,50);assert.equal(qp2.tickets.length,50);assert.equal(new Set([...qp1.tickets,...qp2.tickets,...qp3.tickets].map(x=>x.id)).size,150>qp1.total?qp1.total:150);
+  await assert.rejects(queue9(unitLink.unit_id,true),{code:'42501'});await assert.rejects(queue9('all',false),{code:'42501'});assert.equal((await notices(unitLink.unit_id)).items.filter(x=>x.ticket_id===created9.id&&x.kind==='created').length,1);
+  await actor(tech3);const fullQueue=await queue9(unitLink.unit_id,true,1,'available','open','high');assert.ok(fullQueue.total>=65);assert.equal(fullQueue.tickets.length,50);assert.ok(fullQueue.tickets.every(t=>!t.assigned&&t.priority==='high'&&t.status==='open'));
+  await update5(unitLink.unit_id,created9.id,'claim',null,'');assert.ok((await queue9(unitLink.unit_id,true,1,'mine')).tickets.some(t=>t.id===created9.id));
+  await update5(unitLink.unit_id,created9.id,'status','pending','Aguardando material sintético');await update5(unitLink.unit_id,created9.id,'status','in_progress','');await update5(unitLink.unit_id,created9.id,'status','resolved','Solução sintética concluída');
+  await actor(localMaster);await update5(unitLink.unit_id,created9.id,'status','closed','Aceite técnico sintético');await update5(unitLink.unit_id,created9.id,'status','open','Reabertura justificada sintética');
+  assert.equal((await history(unitLink.unit_id,created9.id)).length,6);
+  await actor(multi);assert.equal((await request9(unitLink.unit_id,key9)).id,created9.id);await assert.rejects(q('SELECT * FROM anna_sd.ticket_request_keys_v9'),{code:'42501'});await q('RESET ROLE');
+  // Two simultaneous submissions with one key produce exactly one protocol.
+  const raceKey=randomUUID();const race=async()=>{const c=new Client({connectionString:url});await c.connect();try{await c.query('BEGIN');await c.query('SET LOCAL ROLE anna_sd_api_runtime');await c.query("SELECT set_config('anna_sd.actor_id',$1,true)",[multi]);const x=await c.query('SELECT * FROM anna_sd.scoped_create_ticket_v9($1::text,$1::text::uuid,$2,$3,$4,$5,$6)',[unitLink.unit_id,'OUTROS','Chave concorrente sintética','Reenvio','normal',raceKey]);await c.query('COMMIT');return x.rows[0];}finally{await c.end();}};
+  const pair=await Promise.all([race(),race()]);assert.equal(pair[0].id,pair[1].id);assert.equal(pair.filter(x=>x.replayed).length,1);assert.equal((await q("SELECT count(*)::int n FROM anna_sd.notifications_v5 WHERE ticket_id=$1 AND kind='created'",pair[0].id)).rows[0].n,1);
+
  }finally{await db.end();}
 });

@@ -24,7 +24,7 @@ async function sdFetch(url,options={}){
  if(r.status===401||r.status===403){
   const d=await r.clone().json().catch(()=>null);
   if(r.status===401||['central_authorization_required','identity_mismatch'].includes(d?.error))logout(true);
-  else if(d?.error==='scope_forbidden'&&url===API){sessionStorage.removeItem(SCOPE_KEY);location.reload();}
+  else if(d?.error==='scope_forbidden'&&(url===API||url.startsWith(API+'?'))){sessionStorage.removeItem(SCOPE_KEY);location.reload();}
  }
  return r;
 }
@@ -383,6 +383,15 @@ if(!current){logout();}else{
    unitsLoaded=true;
   }catch(_){unitSelect.replaceChildren(new Option('Não foi possível carregar unidades',''));unitsLoaded=false;}
  }
+ // A retry with the same form content keeps its key, even across a page reload.
+ const requestStorage='anna_sd_ticket_request_v9';
+ async function getRequestKey(data,auth){
+  const value=JSON.stringify([auth.email||'',data.unit_id,data.category_code,data.title,data.description,data.priority]);
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
+  let previous=null;try{previous=JSON.parse(sessionStorage.getItem(requestStorage)||'null');}catch(_){}
+  if(previous?.hash===hash&&typeof previous.key==='string')return previous.key;
+  const key=crypto.randomUUID();sessionStorage.setItem(requestStorage,JSON.stringify({hash,key}));return key;
+ }
  createForm?.addEventListener('submit',async event=>{
   event.preventDefault();
   if(!unitsLoaded||!unitSelect.value||document.getElementById('real-category').dataset.ready!=='true'){createStatus.textContent='Selecione uma unidade autorizada.';return;}
@@ -391,18 +400,20 @@ if(!current){logout();}else{
   const category=document.getElementById('real-category');
   const data={unit_id:unitSelect.value,category_code:category.value,category_label:category.selectedOptions[0].textContent,title:document.getElementById('real-title').value.trim(),description:document.getElementById('real-description').value.trim(),priority:document.getElementById('real-priority').value};
   try{
+   data.request_key=await getRequestKey(data,auth);
    const response=await sdFetch(API,{method:'POST',headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{}),'Content-Type':'application/json'},body:JSON.stringify(data),cache:'no-store'});
    if(response.status===401){logout();return;}
-   if(!response.ok){createStatus.textContent=response.status===403?'Sem permissão para registrar nesta unidade.':'Falha no cadastro (HTTP '+response.status+').';return;}
+   if(!response.ok){createStatus.textContent=response.status===403?'Sem permissão para registrar nesta unidade.':response.status===409?'Chave de tentativa conflitante; confira o chamado antes de registrar novamente.':'Falha no cadastro (HTTP '+response.status+').';return;}
    const result=await response.json();
    const protocol=result.ticket?.public_protocol;
+   if(protocol)sessionStorage.removeItem(requestStorage);
    if(protocol){successProtocol.textContent=protocol;success.hidden=false;copyFeedback.textContent='';success.scrollIntoView({behavior:'smooth',block:'start'});}
    const routingInfo=result.routing_status==='assigned'?' Encaminhado automaticamente à equipe técnica.':' Disponível na fila manual.';
    const emailInfo=result.email_status==='sent'?' Confirmação enviada por e-mail.':result.email_status==='failed'?' Chamado salvo, mas não foi possível confirmar o envio do e-mail.':result.email_status==='not_configured'?' Envio por e-mail aguardando configuração do servidor.':' E-mail do solicitante indisponível.';
-   createStatus.textContent=(protocol?'Cadastro concluído. Protocolo destacado acima.':'Cadastro concluído. Consulte o protocolo na lista.')+emailInfo+routingInfo+(result.coverage_status==='verified'?' Cobertura contratual registrada.':result.coverage_status==='unavailable'?' Cobertura não confirmada; chamado registrado.':'');window.annaSdRefreshNotifications?.();
-   createForm.reset();unitSelect.value=selectedScope;document.getElementById('real-category').dispatchEvent(new Event('change'));
+   createStatus.textContent=result.replayed?'Chamado já registrado. Protocolo recuperado sem gerar duplicidade.':(protocol?'Cadastro concluído. Protocolo destacado acima.':'Cadastro concluído. Consulte o protocolo na lista.')+emailInfo+routingInfo+(result.coverage_status==='verified'?' Cobertura contratual registrada.':result.coverage_status==='unavailable'?' Cobertura não confirmada; chamado registrado.':'');window.annaSdRefreshNotifications?.();
+   createForm.reset();unitSelect.value=selectedScope;realPage=1;document.getElementById('real-category').dispatchEvent(new Event('change'));
    await loadTickets();
-  }catch(_){createStatus.textContent='Falha de conexão ao registrar. Confira a lista antes de tentar novamente para evitar duplicação.';}
+  }catch(_){createStatus.textContent='Falha de conexão ao registrar. Tente novamente com os mesmos dados para recuperar o protocolo sem duplicar.';}
   finally{createButton.disabled=document.getElementById('real-category').dataset.ready!=='true';}
  });
  const reportStatus=document.getElementById('institutional-report-status');
@@ -555,30 +566,30 @@ if(!current){logout();}else{
  function showTicketDetail(ticket){
   detailContent.replaceChildren();
   const date=ticket.created_at?new Date(ticket.created_at):null;
-  const fields=[['Protocolo',ticket.public_protocol],['Organização / unidade',[ticket.tenant_name,ticket.unit_name].filter(Boolean).join(' · ')],['Assunto',ticket.title],['Descrição',ticket.description],['Categoria',ticket.category_label],['Situação',statusNames[ticket.status]||ticket.status],['Prioridade',priorityNames[ticket.priority]||ticket.priority],['SLA de resposta',(slaLabels[ticket.response_sla]||'Sem meta')+(ticket.response_due_at?' · '+formatDate(ticket.response_due_at):'')],['SLA de solução',(slaLabels[ticket.resolution_sla]||'Sem meta')+(ticket.resolution_due_at?' · '+formatDate(ticket.resolution_due_at):'')],['Criado em',date&&!Number.isNaN(date.valueOf())?date.toLocaleString('pt-BR'):'']];
+  const fields=[['Protocolo',ticket.public_protocol],['Organização / unidade',[ticket.tenant_name,ticket.unit_name].filter(Boolean).join(' · ')],['Assunto',ticket.title],['Descrição',ticket.description],['Categoria',ticket.category_label],['Situação',statusNames[ticket.status]||ticket.status],['Prioridade',priorityNames[ticket.priority]||ticket.priority],['SLA de resposta',(slaLabels[ticket.response_sla]||'Sem meta')+(ticket.response_due_at?' · '+formatDate(ticket.response_due_at):'')],['SLA de solução',(slaLabels[ticket.resolution_sla]||'Sem meta')+(ticket.resolution_due_at?' · '+formatDate(ticket.resolution_due_at):'')],['Criado em',date&&!Number.isNaN(date.valueOf())?date.toLocaleString('pt-BR',{timeZone:'America/Fortaleza'}):'']];
   for(const [label,value] of fields){const dt=document.createElement('dt');dt.textContent=label;const dd=document.createElement('dd');dd.textContent=value||'—';detailContent.append(dt,dd);}
   document.getElementById('real-coverage').replaceChildren(window.annaSdCoveragePanel(ticket));document.getElementById('real-evidence').replaceChildren(window.annaSdEvidencePanel(ticket));detail.hidden=false;detail.scrollIntoView({behavior:'smooth',block:'nearest'});
  }
- let pending=false;
+ let pending=false,realPage=1,realTotal=0;
  async function loadTickets(){
   if(pending)return;
   const auth=session();
   if(!auth){logout();return;}
-  pending=true;status.textContent='Consultando chamados autorizados...';
+  pending=true;status.textContent='Consultando chamados autorizados...';document.getElementById('real-prev').disabled=true;document.getElementById('real-next').disabled=true;
   tbody.replaceChildren();
   detail.hidden=true;detailContent.replaceChildren();document.getElementById('real-evidence').replaceChildren();document.getElementById('real-coverage').replaceChildren();
   try{
-   const response=await sdFetch(API,{headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{})},cache:'no-store',mode:'cors'});
+   const response=await sdFetch(API+'?page='+realPage,{headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{})},cache:'no-store',mode:'cors'});
    if(response.status===401){logout();return;}
    if(!response.ok){status.textContent='Não foi possível consultar os chamados (HTTP '+response.status+').';return;}
    const data=await response.json();
    if(!Array.isArray(data.tickets))throw Error('invalid response');
-   status.textContent=data.tickets.length?data.tickets.length+' chamado(s) autorizado(s).':'Nenhum chamado real disponível para esta conta.';
+   realTotal=Number.isInteger(data.total)?data.total:data.tickets.length;status.textContent=realTotal?realTotal+' chamado(s) autorizado(s) · Página '+realPage+' de '+Math.max(1,Math.ceil(realTotal/50))+'.':'Nenhum chamado real disponível para esta conta.';document.getElementById('real-prev').disabled=realPage<=1;document.getElementById('real-next').disabled=realPage*50>=realTotal;
    for(const ticket of data.tickets){
     const tr=document.createElement('tr');
     const date=ticket.created_at?new Date(ticket.created_at):null;
     const first=document.createElement('td');const open=document.createElement('button');open.type='button';open.className='real-protocol-button';open.textContent=ticket.public_protocol||ticket.id||'Consultar';open.title='Consultar detalhes do chamado';open.addEventListener('click',()=>showTicketDetail(ticket));first.append(open);tr.append(first);
-    for(const value of [[ticket.tenant_name,ticket.unit_name].filter(Boolean).join(' · '),ticket.title||'',statusNames[ticket.status]||ticket.status||'',priorityNames[ticket.priority]||ticket.priority||'',slaLabels[ticket.resolution_sla]||'Sem meta',date&&!Number.isNaN(date.valueOf())?date.toLocaleString('pt-BR'):'']){
+    for(const value of [[ticket.tenant_name,ticket.unit_name].filter(Boolean).join(' · '),ticket.title||'',statusNames[ticket.status]||ticket.status||'',priorityNames[ticket.priority]||ticket.priority||'',slaLabels[ticket.resolution_sla]||'Sem meta',date&&!Number.isNaN(date.valueOf())?date.toLocaleString('pt-BR',{timeZone:'America/Fortaleza'}):'']){
      const td=document.createElement('td');td.textContent=String(value);tr.append(td);
     }
     tbody.append(tr);
@@ -586,6 +597,8 @@ if(!current){logout();}else{
   }catch(_){status.textContent='Falha ao consultar a API. Tente novamente.';}
   finally{pending=false;}
  }
+ document.getElementById('real-prev').addEventListener('click',()=>{if(!pending&&realPage>1){realPage--;loadTickets();}});
+ document.getElementById('real-next').addEventListener('click',()=>{if(!pending&&realPage*50<realTotal){realPage++;loadTickets();}});
  document.getElementById('reload-real-tickets')?.addEventListener('click',loadTickets);
  document.querySelector('[data-view="reais"]')?.addEventListener('click',()=>{loadTickets();loadUnits();});
  document.getElementById('new-top').addEventListener('click',()=>{document.querySelector('[data-view="reais"]').click();document.querySelector('.real-create').open=true;document.getElementById('real-title').focus();});

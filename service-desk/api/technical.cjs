@@ -1,4 +1,5 @@
 'use strict';
+const {queueFilters}=require('./queue.cjs');
 const {verifyToken}=require('./auth.cjs');
 const {centralContext}=require('./portal-exchange.cjs');
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -22,6 +23,7 @@ function createTechnicalHandler(poolFactory,config=process.env){
     else if(!body||!['claim','status','priority','note','assign'].includes(body.action)|| (body.value!=null&&typeof body.value!=='string')||(body.note!=null&&typeof body.note!=='string')||(body.note||'').length>5000||(body.action==='assign'&&!UUID.test(body.value||''))||(body.value||'').length>80)return send(400,{error:'invalid_input'});
    }catch(_){return send(400,{error:'invalid_input'});}
   }
+  let filters;try{filters=queue?queueFilters(req.url,true):null;}catch(_){return send(400,{error:'invalid_filters'});}
   const pool=poolFactory();if(!pool)return send(503,{error:'service_unavailable'});
   let client;let destroy=false;
   try{
@@ -40,9 +42,9 @@ function createTechnicalHandler(poolFactory,config=process.env){
     const valid=candidates.some(c=>context?.scopes?.some(s=>s.id===c.central_institution_id&&(c.role==='technician'&&s.role==='technician'||c.role==='supervisor'&&(s.role==='manager'||s.role==='institution_admin'&&s.parent_id))));
     if(!valid)throw Object.assign(Error('central assignee revoked'),{code:'42501'});
    }
-   const result=members?(write?await client.query('SELECT anna_sd.technical_member_update_v1($1::uuid,$2)',[body.membership_id,body.action]):await client.query('SELECT * FROM anna_sd.scoped_members_v3($1)',[scope])):queue?await client.query('SELECT * FROM anna_sd.scoped_tickets_v4($1,true)',[scope]):write?await client.query('SELECT anna_sd.scoped_technical_update_v5($1,$2::uuid,$3,$4,$5)',[scope,match[1],body.action,body.value??null,body.note??null]):await client.query('SELECT * FROM anna_sd.scoped_history_v3($1,$2::uuid)',[scope,match[1]]);
+   const result=members?(write?await client.query('SELECT anna_sd.technical_member_update_v1($1::uuid,$2)',[body.membership_id,body.action]):await client.query('SELECT * FROM anna_sd.scoped_members_v3($1)',[scope])):queue?(filters?await client.query('SELECT anna_sd.scoped_queue_v9($1,true,$2,$3,$4,$5,$6) data',[scope,...filters]):await client.query('SELECT * FROM anna_sd.scoped_tickets_v4($1,true)',[scope])):write?await client.query('SELECT anna_sd.scoped_technical_update_v5($1,$2::uuid,$3,$4,$5)',[scope,match[1],body.action,body.value??null,body.note??null]):await client.query('SELECT * FROM anna_sd.scoped_history_v3($1,$2::uuid)',[scope,match[1]]);
    await client.query('COMMIT');
-   return send(200,write?{ok:true}:members?{members:result.rows}:queue?{tickets:result.rows}:{history:result.rows});
+   return send(200,write?{ok:true}:members?{members:result.rows}:queue?(filters?result.rows[0].data:{tickets:result.rows}):{history:result.rows});
   }catch(error){
    if(client)try{await client.query('ROLLBACK');}catch(_){destroy=true;}
    return send(error.code==='42501'?403:error.code==='22023'?409:503,{error:error.code==='42501'?'forbidden':error.code==='22023'?'invalid_transition':'service_unavailable'});

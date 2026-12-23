@@ -1,6 +1,6 @@
 {
   "name": "anna-inventory",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,4 +15,5 @@
     "wrangler": "^4.0.0"
   }
 }
+
 

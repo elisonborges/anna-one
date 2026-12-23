@@ -13,7 +13,7 @@ function createMasterCompaniesHandler(poolFactory,config=process.env){
    if(req.method==='POST'&&(!body||typeof body.name!=='string'||!body.details||typeof body.details!=='object'||Array.isArray(body.details)))return send(res,400,{error:'invalid_fields'});
    if(req.method==='PUT'&&body?.user_id&&(!body.tenant_id||typeof body.name!=='string'||typeof body.position!=='string'||typeof body.phone!=='string'||typeof body.whatsapp!=='string'))return send(res,400,{error:'invalid_fields'});
    if(req.method==='PUT'&&!body?.user_id&&(!body||!body.tenant_id||typeof body.name!=='string'||!body.details||typeof body.details!=='object'||Array.isArray(body.details)))return send(res,400,{error:'invalid_fields'});
-   if(req.method==='PATCH'&&(!body||!body.tenant_id||!['active','suspended','closed'].includes(body.status)||typeof body.reason!=='string'||body.reason.trim().length<5))return send(res,400,{error:'invalid_fields'});
+   if(req.method==='PATCH'&&(!body||body.user_id||!body.tenant_id||!['active','suspended','closed'].includes(body.status)||typeof body.reason!=='string'||body.reason.trim().length<5))return send(res,400,{error:'invalid_fields'});
   }
   const pool=poolFactory();if(!pool)return send(res,503,{error:'service_unavailable'});
   let client;

@@ -8,7 +8,7 @@ async function centralContext(userId,config){
  if(!config.SD_PORTAL_DATABASE_URL)throw Error('context unavailable');
  const {neon}=require('@neondatabase/serverless');
  const sql=neon(config.SD_PORTAL_DATABASE_URL);
- const result=await sql`SELECT anna_sd_bridge.context_v1(${userId}::uuid) AS context`;
+ const result=await sql`SELECT anna_sd_bridge.context_v2(${userId}::uuid) AS context`;
  return result[0]?.context??null;
 }
 async function centralPublicKeys(config){
@@ -25,8 +25,9 @@ async function verifyPortalPrincipal(authorization,config=process.env,deps={}){
   if(identity.status!==200)return identity;
   let context;try{context=await (deps.context||centralContext)(identity.userId,config);}catch(e){console.warn('[service-desk/portal-context]',{code:e?.code||'internal',name:e?.name||'Error'});return {status:503,stage:'portal_context'};}
   if(!context||typeof context.master!=='boolean'||!Array.isArray(context.institutions)||context.institutions.some(id=>!UUID.test(id)))return {status:403};
-  if(!context.master&&!context.institutions.length)return {status:403};
-  return {status:200,centralId:identity.userId,master:context.master,institutions:context.institutions};
+  if(!Array.isArray(context.scopes)||context.scopes.some(s=>!UUID.test(s.id||'')||!['institution_admin','manager','teacher','technician'].includes(s.role))||typeof context.email!=='string'||context.email.length>254)return {status:403};
+  if(!context.master&&!context.scopes.length)return {status:403};
+  return {status:200,centralId:identity.userId,master:context.master,institutions:context.institutions,scopes:context.scopes,email:context.email};
  }catch(e){console.warn('[service-desk/portal-verify]',{code:e?.code||'internal',name:e?.name||'Error'});return {status:503,stage:'portal_verify'};}
 }
 async function resolveLocal(poolFactory,principal){
@@ -37,9 +38,9 @@ async function resolveLocal(poolFactory,principal){
   client=await pool.connect();
   const role=(await client.query('SELECT rolname,rolsuper,rolbypassrls,rolcreaterole FROM pg_roles WHERE rolname=current_user')).rows[0];
   if(!role||role.rolname!=='anna_sd_app_login'||role.rolsuper||role.rolbypassrls||role.rolcreaterole)throw Error('unsafe role');
-  await client.query('BEGIN READ ONLY');
+  await client.query('BEGIN');
   await client.query('SET LOCAL ROLE anna_sd_identity_runtime');
-  const result=await client.query('SELECT anna_sd.portal_principal_v1($1::uuid,$2::boolean,$3::jsonb) AS local_id',[principal.centralId,principal.master,JSON.stringify(principal.institutions)]);
+  const result=await client.query('SELECT anna_sd.portal_sync_v2($1::uuid,$2::boolean,$3::text,$4::jsonb) AS local_id',[principal.centralId,principal.master,principal.email,JSON.stringify(principal.scopes)]);
   await client.query('COMMIT');
   const localId=result.rows[0]?.local_id;
   return UUID.test(localId||'')?{...principal,localId}:{status:403};

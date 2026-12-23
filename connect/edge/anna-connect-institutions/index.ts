@@ -3,6 +3,26 @@ const ORIGINS=new Set(["https://annaone.com.br","https://elisonborges.github.io"
 const WORKER="https://anna-one-auditoria.elisonborg.workers.dev";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function headers(origin:string|null){const h:Record<string,string>={"content-type":"application/json; charset=utf-8","cache-control":"no-store","vary":"Origin","x-content-type-options":"nosniff"};if(origin!==null&&ORIGINS.has(origin)){h["access-control-allow-origin"]=origin;h["access-control-allow-methods"]="GET,POST,OPTIONS";h["access-control-allow-headers"]="Authorization,Content-Type"}return h}
+
+// O sub só é usado depois da validação criptográfica e autorização Master pelo Worker central.
+function actorFromVerifiedToken(auth:string):string|null{
+ try{const part=auth.slice(7).split(".")[1];const padded=part.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-part.length%4)%4);
+ const data=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(atob(padded),c=>c.charCodeAt(0))));
+ return typeof data.sub==="string"&&UUID.test(data.sub)?data.sub.toLowerCase():null;
+ }catch{return null}
+}
+async function boundedJson(req:Request,max:number):Promise<{data?:any,error?:string,status?:number}>{
+ if(!/^application\/json(?:\s*;|\s*$)/i.test(req.headers.get("content-type")||""))return {error:"json_required",status:415};
+ const length=req.headers.get("content-length");if(length!==null&&(!/^\d+$/.test(length)||Number(length)>max))return {error:"request_too_large",status:413};
+ if(!req.body)return {error:"invalid_json",status:400};
+ const reader=req.body.getReader();let size=0;const parts:Uint8Array[]=[];
+ try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>max){await reader.cancel().catch(()=>{});return {error:"request_too_large",status:413}}parts.push(value)}
+ const raw=new Uint8Array(size);let offset=0;for(const part of parts){raw.set(part,offset);offset+=part.byteLength}
+ const data=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw));if(!data||typeof data!=="object"||Array.isArray(data))return {error:"invalid_json",status:400};return {data};
+ }catch{return {error:"invalid_json",status:400}}finally{reader.releaseLock()}
+}
+const exactKeys=(data:any,keys:string[])=>Object.keys(data).length===keys.length&&keys.every(k=>Object.hasOwn(data,k));
+
 Deno.serve(async(req:Request)=>{
  const origin=req.headers.get("origin"),head=headers(origin);
  const reply=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:head});
@@ -10,12 +30,21 @@ Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers:head});
  if(!["GET","POST"].includes(req.method))return reply({error:"method_denied"},405);
  const auth=req.headers.get("authorization")||"";
- if(!/^Bearer [A-Za-z0-9._~-]+$/.test(auth)||auth.length>8192)return reply({error:"unauthorized"},401);
+ if(!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(auth)||auth.length>8192)return reply({error:"unauthorized"},401);
  try{
   const check=await fetch(WORKER+"/v1/admin/authorize",{headers:{Authorization:auth,Origin:origin},signal:AbortSignal.timeout(9000),cache:"no-store"});
   if(!check.ok)return reply({error:"authorization_unavailable_or_denied"},check.status===401||check.status===403?403:503);
   if((await check.json())?.admin_authorized!==true)return reply({error:"forbidden"},403);
  }catch{return reply({error:"authorization_unavailable"},503)}
+ const actor=actorFromVerifiedToken(auth);
+ const mode=new URL(req.url).searchParams.get("mode");
+ if(mode!==null&&!["occurrences","operations","record_detail","events","health_history","health","diagnostic","occurrence_summary"].includes(mode))return reply({error:"invalid_mode"},400);
+ if(req.method==="POST"&&mode!==null&&mode!=="occurrences")return reply({error:"method_denied"},405);
+ if(req.method==="POST"&&!actor)return reply({error:"actor_required"},403);
+ let data:any=null;
+ if(req.method==="POST"){const parsed=await boundedJson(req,mode==="occurrences"?1024:2048);if(parsed.error)return reply({error:parsed.error},parsed.status??400);data=parsed.data;
+  if(mode===null&&(!exactKeys(data,["action","core_institution_id","agenda_institution_id"])||data.action!=="link"||typeof data.core_institution_id!=="string"||typeof data.agenda_institution_id!=="string"||!UUID.test(data.core_institution_id)||!UUID.test(data.agenda_institution_id)))return reply({error:"invalid_mapping"},400)
+ }
  const connection=Deno.env.get("AGENDA_NEON_DATABASE_URL");
  const sb=Deno.env.get("SUPABASE_URL"),serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
  const api=(table:string)=>sb+"/rest/v1/"+table;
@@ -24,11 +53,10 @@ Deno.serve(async(req:Request)=>{
  const appendEvent=async(event_type:"diagnostic_completed"|"diagnostic_degraded"|"mapping_created"|"integration_error",severity:"info"|"warning"|"error",summary:string,context:Record<string,number|string|boolean>={})=>{
   if(!sb||!serviceKey)return false;
   try{
-   const resp=await fetch(api("connect_events"),{method:"POST",headers:{...svcHeaders,Prefer:"return=minimal"},body:JSON.stringify({source:"connect",event_type,severity,summary,context}),signal:AbortSignal.timeout(5000)});
+   const resp=await fetch(api("connect_events"),{method:"POST",headers:{...svcHeaders,Prefer:"return=minimal"},body:JSON.stringify({source:"connect",event_type,severity,summary,context,actor_id:actor}),signal:AbortSignal.timeout(5000)});
    return resp.ok;
   }catch{return false}
  };
- const mode=new URL(req.url).searchParams.get("mode");
  if(mode==="occurrence_summary"){
   if(req.method!=="GET")return reply({error:"method_denied"},405);
   if(!sb||!serviceKey)return reply({error:"occurrences_source_not_configured"},503);
@@ -76,22 +104,20 @@ Deno.serve(async(req:Request)=>{
     const items=await read("connect_occurrences",query);
     const ids=items.map((x:any)=>x.id).filter((x:any)=>Number.isInteger(x)&&x>0);
     let actions:any[]=[];
-    if(ids.length)actions=await read("connect_occurrence_actions","?select=occurrence_id,old_status,new_status,acted_at,note&occurrence_id=in.("+ids.join(",")+")&order=acted_at.desc&limit=500");
+    if(ids.length)actions=await read("connect_occurrence_actions","?select=occurrence_id,old_status,new_status,acted_at,note,actor_id&occurrence_id=in.("+ids.join(",")+")&order=acted_at.desc&limit=500");
     const byId=new Map<number,any[]>();
     for(const a of actions){if(!byId.has(a.occurrence_id))byId.set(a.occurrence_id,[]);byId.get(a.occurrence_id)!.push(a)}
     return reply({schema_version:"1.0",generated_at:new Date().toISOString(),items:items.map((x:any)=>({...x,actions:byId.get(x.id)||[]})),limit:100,events_scope:"connect_only",history_limited:actions.length===500});
    }catch{return reply({error:"occurrences_source_unavailable"},503)}
   }
   if(req.method!=="POST")return reply({error:"method_denied"},405);
-  if(Number(req.headers.get("content-length")||0)>1024)return reply({error:"request_too_large"},413);
-  let data:any;
-  try{const raw=await req.text();if(raw.length>1024)return reply({error:"request_too_large"},413);data=JSON.parse(raw)}catch{return reply({error:"invalid_json"},400)}
+
   const positive=(x:unknown)=>Number.isSafeInteger(x)&&Number(x)>0;
   let rpc="",payload:Record<string,unknown>={};
-  if(data?.action==="open"&&positive(data.event_id)){
-   rpc="connect_start_occurrence";payload={p_event_id:data.event_id};
-  }else if(data?.action==="transition"&&positive(data.occurrence_id)&&["open","in_progress","resolved","reopened"].includes(data.expected_status)&&["in_progress","resolved","reopened"].includes(data.next_status)&&typeof data.note==="string"&&data.note.length<=240){
-   rpc="connect_change_occurrence";payload={p_id:data.occurrence_id,p_expected:data.expected_status,p_status:data.next_status,p_note:data.note};
+  if(data?.action==="open"&&exactKeys(data,["action","event_id"])&&positive(data.event_id)){
+   rpc="connect_start_occurrence_v2";payload={p_event_id:data.event_id,p_actor:actor};
+  }else if(data?.action==="transition"&&exactKeys(data,["action","occurrence_id","expected_status","next_status","note"])&&positive(data.occurrence_id)&&["open","in_progress","resolved","reopened"].includes(data.expected_status)&&["in_progress","resolved","reopened"].includes(data.next_status)&&typeof data.note==="string"&&data.note.length<=240){
+   rpc="connect_change_occurrence_v2";payload={p_id:data.occurrence_id,p_expected:data.expected_status,p_status:data.next_status,p_note:data.note,p_actor:actor};
   }else return reply({error:"invalid_action"},400);
   try{
    const result=await fetch(sb+"/rest/v1/rpc/"+rpc,{method:"POST",headers:svcHeaders,body:JSON.stringify(payload),signal:AbortSignal.timeout(8500)});
@@ -102,7 +128,7 @@ Deno.serve(async(req:Request)=>{
     if(["invalid_transition","status_conflict"].includes(message))return reply({error:message},409);
     return reply({error:"occurrence_write_unavailable"},503);
    }
-   return reply({ok:true,result:body},rpc==="connect_start_occurrence"?201:200);
+   return reply({ok:true,result:body},rpc==="connect_start_occurrence_v2"?201:200);
   }catch{return reply({error:"occurrence_write_unavailable"},503)}
  }
  if(mode==="operations"){
@@ -159,17 +185,17 @@ Deno.serve(async(req:Request)=>{
   try{
    let event:any=null,occurrence:any=null,actions:any[]=[];
    if(kind==="event"){
-    event=await getOne("connect_events",{id:idText},"id,occurred_at,source,event_type,severity,summary,context");
+    event=await getOne("connect_events",{id:idText},"id,occurred_at,source,event_type,severity,summary,context,actor_id");
     if(!event)return reply({error:"event_not_found"},404);
     occurrence=await getOne("connect_occurrences",{event_id:idText},"id,event_id,status,created_at,updated_at");
    }else{
     occurrence=await getOne("connect_occurrences",{id:idText},"id,event_id,status,created_at,updated_at");
     if(!occurrence)return reply({error:"occurrence_not_found"},404);
-    event=await getOne("connect_events",{id:String(occurrence.event_id)},"id,occurred_at,source,event_type,severity,summary,context");
+    event=await getOne("connect_events",{id:String(occurrence.event_id)},"id,occurred_at,source,event_type,severity,summary,context,actor_id");
    }
    if(occurrence){
     const url=new URL(api("connect_occurrence_actions"));
-    url.searchParams.set("select","old_status,new_status,acted_at,note");
+    url.searchParams.set("select","old_status,new_status,acted_at,note,actor_id");
     url.searchParams.set("occurrence_id","eq."+occurrence.id);
     url.searchParams.set("order","acted_at.desc");
     url.searchParams.set("limit","100");
@@ -192,7 +218,7 @@ Deno.serve(async(req:Request)=>{
   if(!/^\d{1,3}$/.test(offsetRaw)||!Number.isInteger(offset)||offset>500)return reply({error:"invalid_offset"},400);
   try{
    const url=new URL(api("connect_events"));
-   url.searchParams.set("select","id,occurred_at,source,event_type,severity,summary,context");
+   url.searchParams.set("select","id,occurred_at,source,event_type,severity,summary,context,actor_id");
    url.searchParams.set("order","occurred_at.desc,id.desc");
    url.searchParams.set("limit","51");
    url.searchParams.set("offset",String(offset));
@@ -288,8 +314,8 @@ Deno.serve(async(req:Request)=>{
   const healthy=Object.values(checks).every(v=>v.status==="ok");
   const unavailable=Object.values(checks).filter(v=>v.status!=="ok").length;
   const record=new URL(req.url).searchParams.get("record")!=="0";
-  const event_recorded=record&&await appendEvent(healthy?"diagnostic_completed":"diagnostic_degraded",healthy?"info":"warning",healthy?"Diagnóstico das integrações concluído":"Diagnóstico das integrações com fontes indisponíveis",{checks_count:Object.keys(checks).length,unavailable_count:unavailable,unavailable_sources:Object.entries(checks).filter(([,v])=>v.status!=="ok").map(([key])=>key).join(",")});
-  return reply({schema_version:"1.2",generated_at:new Date().toISOString(),overall:healthy?"ready":"degraded",checks,read_only:!record,session_required:true,event_recorded},healthy?200:503);
+  const event_recorded=record&&!!actor&&await appendEvent(healthy?"diagnostic_completed":"diagnostic_degraded",healthy?"info":"warning",healthy?"Diagnóstico das integrações concluído":"Diagnóstico das integrações com fontes indisponíveis",{checks_count:Object.keys(checks).length,unavailable_count:unavailable,unavailable_sources:Object.entries(checks).filter(([,v])=>v.status!=="ok").map(([key])=>key).join(",")});
+  return reply({schema_version:"1.2",generated_at:new Date().toISOString(),overall:healthy?"ready":"degraded",checks,read_only:!event_recorded,session_required:true,event_recorded},healthy?200:503);
  }
  if(mode!==null)return reply({error:"invalid_mode"},400);
  if(!connection)return reply({error:"agenda_connection_not_configured"},503);
@@ -309,19 +335,15 @@ Deno.serve(async(req:Request)=>{
     if(!existing.ok)return reply({error:"links_unavailable"},503);
     let audit_status="unavailable";
     try{
-      const log=await fetch(api("connect_integration_runs"),{method:"POST",headers:{...svcHeaders,Prefer:"return=minimal"},body:JSON.stringify(health),signal:AbortSignal.timeout(8000)});
-      if(log.ok)audit_status="recorded";
+      if(actor){const log=await fetch(api("connect_integration_runs"),{method:"POST",headers:{...svcHeaders,Prefer:"return=minimal"},body:JSON.stringify({...health,checked_by:actor}),signal:AbortSignal.timeout(8000)});
+      if(log.ok)audit_status="recorded";}
     }catch{ /* A falha de auditoria não deve invalidar a consulta autorizada. */ }
     return reply({schema_version:"1.2",source:"live",generated_at:new Date().toISOString(),core_institutions:core,agenda_institutions:agenda.map((x:any)=>({id:x.id,name:x.name,active:x.active})),agenda_units_count:health.unit_count,links:await existing.json(),audit_status,note:"Consulta Master em tempo real; nenhuma sincronização automática"});
   }
-  if(Number(req.headers.get("content-length")||0)>2048)return reply({error:"invalid_request"},400);
-  const body=await req.text();if(body.length>2048)return reply({error:"invalid_request"},400);
-  let data:any;try{data=JSON.parse(body)}catch{return reply({error:"invalid_json"},400)}
-  if(data?.action!=="link"||!UUID.test(data?.core_institution_id||"")||!UUID.test(data?.agenda_institution_id||""))return reply({error:"invalid_mapping"},400);
+
   if(!core.some((x:any)=>x.id===data.core_institution_id)||!agenda.some((x:any)=>x.id===data.agenda_institution_id))return reply({error:"institution_not_found"},404);
-  const write=await fetch(api("connect_institution_links"),{method:"POST",headers:{...svcHeaders,Prefer:"return=minimal"},body:JSON.stringify({core_institution_id:data.core_institution_id,agenda_institution_id:data.agenda_institution_id}),signal:AbortSignal.timeout(8000)});
+  const write=await fetch(sb+"/rest/v1/rpc/connect_link_institution_v2",{method:"POST",headers:svcHeaders,body:JSON.stringify({p_core:data.core_institution_id,p_agenda:data.agenda_institution_id,p_actor:actor}),signal:AbortSignal.timeout(8000)});
   if(!write.ok)return reply({error:write.status===409?"mapping_conflict":"mapping_write_failed"},write.status===409?409:503);
-  const event_recorded=await appendEvent("mapping_created","info","Correspondência institucional registrada pelo Master",{mapping_type:"core_agenda"});
-  return reply({ok:true,action:"linked",event_recorded},201);
+  return reply({ok:true,action:"linked",event_recorded:true},201);
  }catch{return reply({error:"source_or_service_unavailable"},503)}finally{await sql.end({timeout:2}).catch(()=>{})}
 });

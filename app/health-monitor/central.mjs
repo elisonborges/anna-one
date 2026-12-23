@@ -22,8 +22,13 @@ async function request(mode,params={},body=null,{lock403=false}={}){
   if(!r.ok)throw Error(j?.error||'Consulta indisponível');return j;
  }catch(e){if(mode==='context'||String(e.message).includes('Sessão central necessária'))lock();return {error:{message:String(e.message||'Consulta indisponível')}}}
 }
+export function summarySamples(items){
+ const result=[];for(const v of items||[]){const latest={service_code:v.service_code,checked_at:v.checked_at,healthy:v.healthy,latency_ms:v.latency_ms,details:v.details};const recent=Array.isArray(v.recent_samples)?v.recent_samples:[];result.push(...(recent.length?recent:[latest]))}return result.sort((a,b)=>(Date.parse(b.checked_at)||0)-(Date.parse(a.checked_at)||0));
+}
 export const HM={
+ summarySamples,
  async context(){locked=false;return request('context',{},null,{lock403:true})},
+ summary(days){return request('summary',{days:String(days)},null,{lock403:true})},
  read(mode,limit,source){return request(mode,{limit:String(limit),...(source?{source}:{})},null,{lock403:true})},
  monitors(org){return request('monitors',{institution_id:org})},
  mutate(org,body){return request('monitors',{institution_id:org},body)},

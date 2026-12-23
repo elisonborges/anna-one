@@ -28,6 +28,9 @@ export function summarySamples(items){
 export const HM={
  summarySamples,
  async context(){locked=false;return request('context',{},null,{lock403:true})},
+ institutionWatch(org){return request('institution_watch',{institution_id:org})},
+ institutionWatchAudit(org){return request('institution_watch_audit',{institution_id:org})},
+ saveInstitutionWatch(org,body){return request('institution_watch',{institution_id:org},body)},
  alerts(){return request('alerts',{},null,{lock403:true})},
  alertAudit(){return request('alert_audit',{},null,{lock403:true})},
  saveAlert(body){return request('alerts',{},body,{lock403:true})},

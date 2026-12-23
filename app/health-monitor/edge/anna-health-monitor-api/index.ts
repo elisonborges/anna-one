@@ -40,6 +40,35 @@ Deno.serve(async(req:Request)=>{
  const h={apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json"};
  async function rest(table:string,query:Record<string,string>,method="GET",body?:any){const u=new URL(sb+"/rest/v1/"+table);for(const [k,v] of Object.entries(query))u.searchParams.set(k,v);const r=await fetch(u,{method,headers:{...h,...(method==="GET"?{}:{Prefer:"return=representation"})},...(body?{body:JSON.stringify(body)}:{}),cache:"no-store",signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error("storage_unavailable");const d=await r.json();if(!Array.isArray(d))throw Error("storage_invalid");return d}
  try{
+  if(mode==="institution_watch"||mode==="institution_watch_audit"){
+   if([...p.keys()].some(k=>!["mode","institution_id"].includes(k)))return reply({error:"invalid_query"},400);
+   const org=(p.get("institution_id")||"").toLowerCase(),scope=orgs.find((x:any)=>x.id===org);
+   if(!UUID.test(org)||!scope)return reply({error:"institution_denied"},403);
+   const admin=master||["institution_admin","manager"].includes(scope.role);
+   if(mode==="institution_watch_audit"){
+    if(req.method!=="GET")return reply({error:"method_denied"},405);
+    if(!admin)return reply({error:"role_denied"},403);
+    const data=await rest("health_institution_watch_audit",{select:"service_code,revision,action,actor_id,actor_role,changed_at",institution_id:"eq."+org,order:"changed_at.desc,id.desc",limit:"100"});
+    return reply({data});
+   }
+   if(req.method==="GET"){
+    const r=await fetch(sb+"/rest/v1/rpc/health_institution_watch_state_v1",{method:"POST",headers:h,body:JSON.stringify({p_org:org,p_include_unreleased:master}),cache:"no-store",signal:AbortSignal.timeout(12000)});
+    if(!r.ok)throw Error("watch_unavailable");const data=await r.json();if(!Array.isArray(data)||data.length>100)throw Error("watch_invalid");
+    return reply({data,can_manage:admin,can_release:master,scope:"public_probe_projection"});
+   }
+   if(!admin)return reply({error:"role_denied"},403);
+   let b:any;try{b=await smallJSON(req)}catch{return reply({error:"invalid_body"},400)}
+   const fields=["service_code","revision","action"];
+   if(Object.keys(b).length!==fields.length||!fields.every(k=>Object.hasOwn(b,k))||typeof b.service_code!=="string"||!/^[a-z0-9_]{1,80}$/.test(b.service_code)||!Number.isInteger(b.revision)||b.revision<0||b.revision>2147483646||!["release","revoke","pause","resume"].includes(b.action))return reply({error:"invalid_watch"},400);
+   if(["release","revoke"].includes(b.action)&&!master)return reply({error:"master_required"},403);
+   const r=await fetch(sb+"/rest/v1/rpc/health_institution_watch_update_v1",{method:"POST",headers:h,body:JSON.stringify({p_org:org,p_code:b.service_code,p_revision:b.revision,p_action:b.action,p_actor:actor,p_role:scope.role}),cache:"no-store",signal:AbortSignal.timeout(12000)});
+   if(!r.ok)throw Error("watch_unavailable");const result=await r.json();
+   if(result?.status==="conflict")return reply({error:"watch_conflict"},409);
+   if(result?.status==="not_found")return reply({error:"watch_not_found"},404);
+   if(result?.status==="denied")return reply({error:"watch_denied"},403);
+   if(!["updated","unchanged"].includes(result?.status))return reply({error:"invalid_watch"},400);
+   return reply(result);
+  }
   if(mode==="alerts"){
    if(!master)return reply({error:"master_required"},403);
    if([...p.keys()].some(k=>k!=="mode"))return reply({error:"invalid_query"},400);

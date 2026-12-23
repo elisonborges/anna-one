@@ -3,6 +3,7 @@
 'use strict';
 const http = require('node:http');
 const { URL } = require('node:url');
+const { AsyncLocalStorage } = require('node:async_hooks');
 const {createTicketReader} = require('./tickets.cjs');
 const {createTicketWriter} = require('./ticket-create.cjs');
 const {createUnitsReader} = require('./units.cjs');
@@ -17,20 +18,26 @@ const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8787);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid PORT');
 
-let pool;
+// Cloudflare sockets belong to the request that opened them. Never reuse a
+// node-postgres Pool across Worker requests (including health checks).
+const requestDb = new AsyncLocalStorage();
 function getPool() {
+  const scope=requestDb.getStore();
+  if(!scope)return null;
+  let pool=scope.pool;
   if (!process.env.DATABASE_URL) return null;
   if (!pool) {
     const { Pool } = require('pg');
     pool = new Pool({
       connectionString: process.env.DATABASE_URL,
       ssl: { rejectUnauthorized: true },
-      max: 3,
-      connectionTimeoutMillis: 4000,
-      idleTimeoutMillis: 10000,
+      max: 1,
+      connectionTimeoutMillis: 9000,
+      idleTimeoutMillis: 1000,
       statement_timeout: 4000,
       application_name: 'anna-service-desk-api'
     });
+    scope.pool=pool;
     pool.on('error', () => {}); // never leak credentials in unhandled errors
   }
   return pool;
@@ -56,7 +63,7 @@ const brandingLogo = createLogoHandler(getPool);
 const masterCompanies = createMasterCompaniesHandler(getPool);
 const technical = createTechnicalHandler(getPool);
 const authConfigured = () => Boolean((process.env.SD_JWT_SECRET && Buffer.byteLength(process.env.SD_JWT_SECRET) >= 32 && process.env.SD_JWT_ISSUER && process.env.SD_JWT_AUDIENCE));
-const server = http.createServer(async (req,res) => {
+async function dispatch(req,res) {
   let path;
   try { path = new URL(req.url, 'http://localhost').pathname; }
   catch (_) { res.writeHead(400); res.end(); return; }
@@ -90,7 +97,7 @@ const server = http.createServer(async (req,res) => {
   if (req.method === 'GET' && path === '/health') {
     const db = await databaseStatus();
     res.writeHead(db === 'unavailable' ? 503 : 200, {'Content-Type':'application/json; charset=utf-8'});
-    res.end(JSON.stringify({service:'anna-service-desk-api',status:'ok',version:'0.12.0',database:db,auth:authConfigured() && process.env.SD_PORTAL_DATABASE_URL ? 'portal-only' : 'not-configured'}));
+    res.end(JSON.stringify({service:'anna-service-desk-api',status:'ok',version:'0.12.1',database:db,auth:authConfigured() && process.env.SD_PORTAL_DATABASE_URL ? 'portal-only' : 'not-configured'}));
     return;
   }
   // Account creation and authentication belong to the central Portal. Keep
@@ -119,6 +126,14 @@ const server = http.createServer(async (req,res) => {
   if (path.startsWith('/api/v1/technical/')) return technical(req,res,path);
   res.writeHead(404, {'Content-Type':'application/json; charset=utf-8'});
   res.end(JSON.stringify({error:'not_found'}));
+}
+const server=http.createServer((req,res)=>{
+ const scope={pool:null};
+ requestDb.run(scope,async()=>{
+  try{await dispatch(req,res);}
+  catch(_){if(!res.headersSent)res.writeHead(503,{'Content-Type':'application/json; charset=utf-8'});if(!res.writableEnded)res.end(JSON.stringify({error:'service_unavailable'}));}
+  finally{if(scope.pool){try{await scope.pool.end();}catch(_){}}}
+ });
 });
 if (require.main === module) server.listen(port,host,()=>console.log('AnnA Service Desk API foundation listening'));
 module.exports = {server,databaseStatus};

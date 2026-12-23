@@ -1,0 +1,52 @@
+name: Publicar API AnnA Service Desk
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy-service-desk.yml']
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: service-desk/api
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: sd_test
+          POSTGRES_PASSWORD: sd_test
+          POSTGRES_DB: sd_test
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U sd_test -d sd_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: npm test
+        env:
+          SD_TEST_DATABASE_URL: postgresql://sd_test:sd_test@127.0.0.1:5432/sd_test
+      - name: Publicar somente a API Service Desk
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '[:space:]')"
+          export CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]')"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-fA-F0-9]{32}$ ]]
+          npx --yes wrangler@4 deploy --config wrangler.jsonc
+      - name: Validar API publicada
+        run: |
+          base='https://anna-service-desk-api.elisonborg.workers.dev'
+          for i in $(seq 1 12); do
+            if curl --fail --silent --max-time 20 "$base/health" | grep -q '"version":"0.12.1"'; then break; fi
+            test "$i" -lt 12 || exit 1
+            sleep 5
+          done
+          test "$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' "$base/api/v1/tickets")" = 401
+          test "$(curl -s --max-time 20 -X POST -d '{}' -o /dev/null -w '%{http_code}' "$base/api/v1/auth/login")" = 410

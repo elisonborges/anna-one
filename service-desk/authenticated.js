@@ -355,6 +355,9 @@ if(!current){logout();}else{
   }catch(_){/* Non-managers never see the editor. */}
  }
  window.annaSdScopeReady.then(d=>{if(d&&['manager','master'].includes(d.profile)&&selectedScope!=='all')initBranding();});
+ window.annaSdScopeReady.then(d=>{document.getElementById('email-diagnostic-panel').hidden=d?.profile!=='master'||selectedScope==='all';});
+ document.getElementById('email-diagnostic-send').addEventListener('click',async()=>{const button=document.getElementById('email-diagnostic-send'),status=document.getElementById('email-diagnostic-status'),a=session();if(!a)return;if(!confirm('Enviar um e-mail de teste para sua própria conta verificada do Portal? Nenhum chamado será criado.'))return;button.disabled=true;status.textContent='Enviando diagnóstico...';try{const r=await sdFetch(BASE+'email/test',{method:'POST',headers:{Authorization:'Bearer '+a.token,'X-Portal-Authorization':'Bearer '+a.portalToken},cache:'no-store'});const d=await r.json();status.textContent=d.status==='sent'?'E-mail aceito pelo Resend. Confira sua caixa de entrada.':d.status==='not_configured'?'Credencial de envio não configurada.':'Não foi possível confirmar o envio.';}catch(_){status.textContent='Falha de conexão.';}finally{button.disabled=false;}});
+
 
  const unitSelect=document.getElementById('real-unit');
  const createForm=document.getElementById('real-create-form');

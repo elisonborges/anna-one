@@ -191,6 +191,36 @@ export default {
         return json(data,200,cors);
       }catch(e){console.error("nexus context",e?.code||"db_error");return json({error:"Consulta indisponível"},503,cors)}
     }
+    // Health Monitor: central identity and per-institution entitlement.
+    if(url.pathname==="/v1/health-monitor/context"&&request.method==="GET"){
+      let identity;
+      try{identity=await verifyBearer(request,env)}catch{return json({authenticated:false,error:"Autenticação necessária"},401,cors)}
+      if(!env.DATABASE_URL)return json({error:"Banco indisponível"},503,cors);
+      try{
+        const sql=neon(env.DATABASE_URL);
+        const m=await sql`SELECT EXISTS(SELECT 1 FROM public.platform_admins WHERE user_id=${identity.userId}::uuid) AS ok`;
+        if(m[0]?.ok===true){
+          const institutions=await sql`SELECT id,name,'master'::text AS role FROM public.institutions WHERE status='active' ORDER BY name LIMIT 1000`;
+          return json({authenticated:true,master:true,institutions,scope:"health-monitor-context-v1"},200,cors);
+        }
+        const institutions=await sql`SELECT i.id,i.name,mb.role
+          FROM public.memberships mb JOIN public.institutions i ON i.id=mb.institution_id
+          WHERE mb.user_id=${identity.userId}::uuid AND mb.active=true AND i.status='active'
+          AND EXISTS(SELECT 1 FROM business.master_effective_institution_modules im
+            JOIN public.modules mo ON mo.id=im.module_id
+            LEFT JOIN public.user_module_permissions up ON up.module_id=mo.id AND up.institution_id=i.id AND up.user_id=mb.user_id
+            WHERE im.institution_id=i.id AND im.enabled=true AND mo.code='health-monitor' AND mo.status='available'
+              AND (i.parent_institution_id IS NULL OR EXISTS(
+                SELECT 1 FROM public.institutions parent JOIN business.master_effective_institution_modules pim ON pim.institution_id=parent.id AND pim.module_id=mo.id
+                WHERE parent.id=i.parent_institution_id AND parent.status='active' AND pim.enabled=true
+              ))
+              AND (up.enabled=true OR (mb.role='institution_admin' AND im.manual_enabled=true AND NOT EXISTS(
+                SELECT 1 FROM public.user_module_permissions any_up WHERE any_up.institution_id=i.id AND any_up.user_id=mb.user_id
+              )))
+          ) ORDER BY i.name LIMIT 100`;
+        return json({authenticated:true,master:false,institutions,scope:"health-monitor-context-v1"},200,cors);
+      }catch(e){console.error("health monitor context",e?.code||"db_error");return json({error:"Consulta indisponível"},503,cors)}
+    }
     // AnnA Display: entitlement scoped to each institution, never inferred from aggregated modules or Master status.
     if(url.pathname==="/v1/display/context"&&request.method==="GET"){
       let identity;

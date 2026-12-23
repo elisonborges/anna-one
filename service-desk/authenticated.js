@@ -385,7 +385,7 @@ if(!current){logout();}else{
  }
  createForm?.addEventListener('submit',async event=>{
   event.preventDefault();
-  if(!unitsLoaded||!unitSelect.value){createStatus.textContent='Selecione uma unidade autorizada.';return;}
+  if(!unitsLoaded||!unitSelect.value||document.getElementById('real-category').dataset.ready!=='true'){createStatus.textContent='Selecione uma unidade autorizada.';return;}
   const auth=session();if(!auth){logout();return;}
   createButton.disabled=true;createStatus.textContent='Registrando chamado...';
   const category=document.getElementById('real-category');
@@ -399,14 +399,15 @@ if(!current){logout();}else{
    if(protocol){successProtocol.textContent=protocol;success.hidden=false;copyFeedback.textContent='';success.scrollIntoView({behavior:'smooth',block:'start'});}
    const emailInfo=result.email_status==='sent'?' Confirmação enviada por e-mail.':result.email_status==='failed'?' Chamado salvo, mas não foi possível confirmar o envio do e-mail.':result.email_status==='not_configured'?' Envio por e-mail aguardando configuração do servidor.':' E-mail do solicitante indisponível.';
    createStatus.textContent=(protocol?'Cadastro concluído. Protocolo destacado acima.':'Cadastro concluído. Consulte o protocolo na lista.')+emailInfo;
-   createForm.reset();unitSelect.value=selectedScope;
+   createForm.reset();unitSelect.value=selectedScope;document.getElementById('real-category').dispatchEvent(new Event('change'));
    await loadTickets();
   }catch(_){createStatus.textContent='Falha de conexão ao registrar. Confira a lista antes de tentar novamente para evitar duplicação.';}
-  finally{createButton.disabled=false;}
+  finally{createButton.disabled=document.getElementById('real-category').dataset.ready!=='true';}
  });
  const reportStatus=document.getElementById('institutional-report-status');
  const dashboardStatus=document.getElementById('institutional-dashboard-status');
  let institutionalTickets=[];
+ const slaLabels={not_configured:'Sem meta',pending:'No prazo',overdue:'Vencido',met:'Cumprido',late:'Fora do prazo'};
  const formatDate=value=>{const date=value?new Date(value):null;return date&&!Number.isNaN(date.valueOf())?date.toLocaleString('pt-BR'):'—';};
  async function loadInstitutionalReports(){
   const auth=session();if(!auth){logout();return;}
@@ -432,6 +433,8 @@ if(!current){logout();}else{
    });
    const count=status=>dashboardTickets.filter(t=>t.status===status).length;
    for(const [id,value] of [['institutional-total',dashboardTickets.length],['institutional-open',count('open')],['institutional-progress',count('in_progress')],['institutional-resolved',count('resolved')],['institutional-pending',count('pending')],['institutional-closed',count('closed')]])document.getElementById(id).textContent=String(value);
+   document.getElementById('sla-response-overdue').textContent=String(dashboardTickets.filter(t=>t.response_sla==='overdue').length);
+   document.getElementById('sla-resolution-overdue').textContent=String(dashboardTickets.filter(t=>t.resolution_sla==='overdue').length);
    const critical=dashboardTickets.filter(t=>t.priority==='high'&&!['resolved','closed'].includes(t.status)).length;
    document.getElementById('institutional-critical').textContent=String(critical);
    document.querySelector('.institutional-priority-alert').dataset.alert=String(critical>0);
@@ -492,7 +495,7 @@ if(!current){logout();}else{
    const body=document.getElementById('institutional-report-body');body.replaceChildren();
    for(const ticket of institutionalTickets){
     const tr=document.createElement('tr');
-    for(const value of [ticket.public_protocol||'—',[ticket.tenant_name,ticket.unit_name].filter(Boolean).join(' · '),ticket.title||'—',({open:'Aberto',in_progress:'Em atendimento',pending:'Pendente',resolved:'Resolvido',closed:'Fechado'})[ticket.status]||ticket.status||'—',({low:'Baixa',normal:'Normal',high:'Alta'})[ticket.priority]||ticket.priority||'—',formatDate(ticket.created_at)]){
+    for(const value of [ticket.public_protocol||'—',[ticket.tenant_name,ticket.unit_name].filter(Boolean).join(' · '),ticket.title||'—',({open:'Aberto',in_progress:'Em atendimento',pending:'Pendente',resolved:'Resolvido',closed:'Fechado'})[ticket.status]||ticket.status||'—',({low:'Baixa',normal:'Normal',high:'Alta'})[ticket.priority]||ticket.priority||'—',slaLabels[ticket.resolution_sla]||'Sem meta',formatDate(ticket.created_at)]){
      const td=document.createElement('td');td.textContent=value;tr.append(td);
     }body.append(tr);
    }
@@ -500,7 +503,7 @@ if(!current){logout();}else{
    document.getElementById('institutional-monitor-updated').textContent='Última atualização: '+new Date().toLocaleString('pt-BR');
    reportStatus.textContent='Consulta limitada aos 50 chamados mais recentes visíveis para sua conta.';
    document.getElementById('institutional-report-export').disabled=!institutionalTickets.length;
-  }catch(_){institutionalTickets=[];for(const id of ['institutional-report-body','institutional-status-breakdown','institutional-priority-breakdown','institutional-category-breakdown','institutional-weekly-breakdown'])document.getElementById(id).replaceChildren();for(const id of ['institutional-total','institutional-open','institutional-progress','institutional-resolved','institutional-pending','institutional-closed','institutional-critical','institutional-completion'])document.getElementById(id).textContent='—';dashboardStatus.textContent='Não foi possível carregar os indicadores.';reportStatus.textContent='Não foi possível carregar o relatório.';}
+  }catch(_){institutionalTickets=[];for(const id of ['institutional-report-body','institutional-status-breakdown','institutional-priority-breakdown','institutional-category-breakdown','institutional-weekly-breakdown'])document.getElementById(id).replaceChildren();for(const id of ['institutional-total','institutional-open','institutional-progress','institutional-resolved','institutional-pending','institutional-closed','institutional-critical','institutional-completion','sla-response-overdue','sla-resolution-overdue'])document.getElementById(id).textContent='—';dashboardStatus.textContent='Não foi possível carregar os indicadores.';reportStatus.textContent='Não foi possível carregar o relatório.';}
  }
  const monitorFocus=document.getElementById('institutional-monitor-focus');
  const params=new URLSearchParams(location.search);
@@ -563,8 +566,8 @@ if(!current){logout();}else{
  }));
  document.getElementById('institutional-report-export')?.addEventListener('click',()=>{
   if(!institutionalTickets.length)return;
-  const quote=value=>'"'+String(value??'').replace(/"/g,'""')+'"';
-  const rows=[['Protocolo','Organização / unidade','Assunto','Situação','Prioridade','Criado em'],...institutionalTickets.map(t=>[t.public_protocol,[t.tenant_name,t.unit_name].filter(Boolean).join(' · '),t.title,t.status,t.priority,formatDate(t.created_at)])];
+  const quote=value=>{let v=String(value??'');if(/^[\s]*[=+@-]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"';};
+  const rows=[['Protocolo','Organização / unidade','Assunto','Situação','Prioridade','SLA resposta','Prazo resposta','SLA solução','Prazo solução','Criado em'],...institutionalTickets.map(t=>[t.public_protocol,[t.tenant_name,t.unit_name].filter(Boolean).join(' · '),t.title,t.status,t.priority,slaLabels[t.response_sla]||'Sem meta',formatDate(t.response_due_at),slaLabels[t.resolution_sla]||'Sem meta',formatDate(t.resolution_due_at),formatDate(t.created_at)])];
   const csv='\uFEFF'+rows.map(row=>row.map(quote).join(';')).join('\r\n');
   const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
   const link=document.createElement('a');link.href=url;link.download='anna-service-desk-relatorio.csv';link.click();
@@ -580,7 +583,7 @@ if(!current){logout();}else{
  function showTicketDetail(ticket){
   detailContent.replaceChildren();
   const date=ticket.created_at?new Date(ticket.created_at):null;
-  const fields=[['Protocolo',ticket.public_protocol],['Organização / unidade',[ticket.tenant_name,ticket.unit_name].filter(Boolean).join(' · ')],['Assunto',ticket.title],['Descrição',ticket.description],['Categoria',ticket.category_label],['Situação',statusNames[ticket.status]||ticket.status],['Prioridade',priorityNames[ticket.priority]||ticket.priority],['Criado em',date&&!Number.isNaN(date.valueOf())?date.toLocaleString('pt-BR'):'']];
+  const fields=[['Protocolo',ticket.public_protocol],['Organização / unidade',[ticket.tenant_name,ticket.unit_name].filter(Boolean).join(' · ')],['Assunto',ticket.title],['Descrição',ticket.description],['Categoria',ticket.category_label],['Situação',statusNames[ticket.status]||ticket.status],['Prioridade',priorityNames[ticket.priority]||ticket.priority],['SLA de resposta',(slaLabels[ticket.response_sla]||'Sem meta')+(ticket.response_due_at?' · '+formatDate(ticket.response_due_at):'')],['SLA de solução',(slaLabels[ticket.resolution_sla]||'Sem meta')+(ticket.resolution_due_at?' · '+formatDate(ticket.resolution_due_at):'')],['Criado em',date&&!Number.isNaN(date.valueOf())?date.toLocaleString('pt-BR'):'']];
   for(const [label,value] of fields){const dt=document.createElement('dt');dt.textContent=label;const dd=document.createElement('dd');dd.textContent=value||'—';detailContent.append(dt,dd);}
   detail.hidden=false;detail.scrollIntoView({behavior:'smooth',block:'nearest'});
  }
@@ -603,7 +606,7 @@ if(!current){logout();}else{
     const tr=document.createElement('tr');
     const date=ticket.created_at?new Date(ticket.created_at):null;
     const first=document.createElement('td');const open=document.createElement('button');open.type='button';open.className='real-protocol-button';open.textContent=ticket.public_protocol||ticket.id||'Consultar';open.title='Consultar detalhes do chamado';open.addEventListener('click',()=>showTicketDetail(ticket));first.append(open);tr.append(first);
-    for(const value of [[ticket.tenant_name,ticket.unit_name].filter(Boolean).join(' · '),ticket.title||'',statusNames[ticket.status]||ticket.status||'',priorityNames[ticket.priority]||ticket.priority||'',date&&!Number.isNaN(date.valueOf())?date.toLocaleString('pt-BR'):'']){
+    for(const value of [[ticket.tenant_name,ticket.unit_name].filter(Boolean).join(' · '),ticket.title||'',statusNames[ticket.status]||ticket.status||'',priorityNames[ticket.priority]||ticket.priority||'',slaLabels[ticket.resolution_sla]||'Sem meta',date&&!Number.isNaN(date.valueOf())?date.toLocaleString('pt-BR'):'']){
      const td=document.createElement('td');td.textContent=String(value);tr.append(td);
     }
     tbody.append(tr);

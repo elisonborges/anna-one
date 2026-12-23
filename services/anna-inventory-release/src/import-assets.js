@@ -1,8 +1,8 @@
 import {authorize} from './auth.js';
 import {validateAsset} from './assets.js';
-export async function importAssets(request,env,json){
+export async function importAssets(request,env,json,authorizeFn=authorize){
  if(request.method!=='POST')return json({error:'method_not_allowed'},405);
- const a=await authorize(request,env,'inventory.write');
+ const a=await authorizeFn(request,env,'inventory.admin');
  if(a.status!==200)return json({error:a.error},a.status);
  if(a.context.scope!=='organization')return json({error:'scope_not_supported'},403);
  if(!env?.DATABASE_URL)return json({error:'database_not_configured'},503);
@@ -15,9 +15,9 @@ export async function importAssets(request,env,json){
  if(keys.some(x=>!x)||new Set(keys).size!==keys.length)return json({error:'missing_or_duplicate_patrimony'},422);
  try{
  const {neon}=await import('@neondatabase/serverless');const sql=neon(env.DATABASE_URL);
- const org=a.context.organizationId,actor=a.context.userId;
+ const org=a.context.organizationId,actor=a.context.userId,role=a.context.role;
  const [,inserted]=await sql.transaction([
- sql`SELECT set_config('inventory.organization_id',${org},true),set_config('inventory.actor_id',${actor},true)`,
+ sql`SELECT set_config('inventory.organization_id',${org},true),set_config('inventory.actor_id',${actor},true),set_config('inventory.actor_role',${role},true)`,
  sql`INSERT INTO inventory.assets(organization_id,name,category,status,location,serial,patrimony)
  SELECT ${org}::uuid,x.name,x.category,x.status,coalesce(x.location,''),coalesce(x.serial,''),x.patrimony
  FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS x(name text,category text,status text,location text,serial text,patrimony text)

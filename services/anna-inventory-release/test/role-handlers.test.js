@@ -1,0 +1,12 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {assets} from '../src/assets.js';import {importAssets} from '../src/import-assets.js';
+const org='11111111-1111-4111-8111-111111111111',id='22222222-2222-4222-8222-222222222222',user='33333333-3333-4333-8333-333333333333';
+const json=(d,status=200)=>Response.json(d,{status});
+const author=(role)=>(req,env,p)=>{const canWrite=role!=='viewer',canAdmin=role==='master'||role==='institution_admin';return (p==='inventory.write'&&!canWrite)||(p==='inventory.admin'&&!canAdmin)?{status:403,error:'forbidden'}:{status:200,context:{organizationId:org,userId:user,role,scope:'organization',canWrite,canAdmin}};};
+const request=(method,status,path='/api/v1/assets')=>new Request('https://inventory.example'+path,{method,...(method==='GET'?{}:{body:JSON.stringify({name:'Fixture',category:'PC',status,revision:1})})});
+const fail=()=>assert.fail('database should not be accessed');
+test('viewer write rejected before store',async()=>assert.equal((await assets(request('POST','available'),{},json,author('viewer'),fail)).status,403));
+test('operator retired creation rejected before store',async()=>assert.equal((await assets(request('POST','retired'),{},json,author('operator'),fail)).status,403));
+test('operator retirement update rejected before store',async()=>assert.equal((await assets(request('PUT','retired','/api/v1/assets/'+id),{},json,author('operator'),fail)).status,403));
+test('operator ordinary create allowed with trusted role',async()=>{const r=await assets(request('POST','available'),{},json,author('operator'),async(e,a,o,v)=>{assert.equal(a.role,'operator');assert.equal(a.canAdmin,false);assert.equal(o,'create');return {status:201,data:{id}};});assert.equal(r.status,201);});
+test('institution admin retirement allowed',async()=>{const r=await assets(request('PUT','retired','/api/v1/assets/'+id),{},json,author('institution_admin'),async(e,a,o,v)=>{assert.equal(a.canAdmin,true);assert.equal(v.asset.status,'retired');return {status:200,data:{id,status:'retired'}};});assert.equal(r.status,200);});
+test('operator and viewer import denied before database',async()=>{for(const role of ['operator','viewer'])assert.equal((await importAssets(request('POST','available','/api/v1/import'),{},json,author(role))).status,403);});

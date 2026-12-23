@@ -11,6 +11,7 @@ const {createProfileReader} = require('./profile.cjs');
 const {createBrandingHandler} = require('./branding.cjs');
 const {createLogoHandler} = require('./branding-logo.cjs');
 const {createMasterCompaniesHandler} = require('./master-companies.cjs');
+const {createEvidenceHandler}=require('./evidence.cjs');
 const {createRoutingHandler}=require('./routing.cjs');
 const {createCatalogHandler}=require('./catalog.cjs');
 const {createTechnicalHandler} = require('./technical.cjs');
@@ -68,6 +69,7 @@ const masterCompanies = createMasterCompaniesHandler(getPool);
 const technical = createTechnicalHandler(getPool);
 const catalog=createCatalogHandler(getPool);
 const routing=createRoutingHandler(getPool);
+const evidence=createEvidenceHandler(getPool);
 const organizations=createOrganizationHandler(getPool);
 const authConfigured = () => Boolean((process.env.SD_JWT_SECRET && Buffer.byteLength(process.env.SD_JWT_SECRET) >= 32 && process.env.SD_JWT_ISSUER && process.env.SD_JWT_AUDIENCE));
 async function dispatch(req,res) {
@@ -86,7 +88,7 @@ async function dispatch(req,res) {
     res.setHeader('Access-Control-Allow-Headers','Content-Type, Authorization, X-Tenant-Id, X-Portal-Authorization, X-Unit-Id');
     res.setHeader('Access-Control-Max-Age','600');
   }
-  if(req.method==='OPTIONS' && (path==='/api/v1/auth/portal'||path==='/api/v1/auth/access'||path==='/api/v1/master/portal-organizations'||path==='/api/v1/auth/login'||path==='/api/v1/tickets'||path==='/api/v1/catalog'||path==='/api/v1/routing'||path==='/api/v1/notifications'||path==='/api/v1/units'||path==='/api/v1/auth/profile'||path==='/api/v1/admin/branding'||path==='/api/v1/master/companies'||path==='/api/v1/master/invitations'||path==='/api/v1/auth/accept-invitation'||path.startsWith('/api/v1/branding-logo/')||path.startsWith('/api/v1/technical/'))){
+  if(req.method==='OPTIONS' && (path==='/api/v1/auth/portal'||path==='/api/v1/auth/access'||path==='/api/v1/master/portal-organizations'||path==='/api/v1/auth/login'||path==='/api/v1/tickets'||path==='/api/v1/catalog'||path==='/api/v1/routing'||path==='/api/v1/notifications'||path==='/api/v1/evidence/settings'||/^\/api\/v1\/tickets\/[^/]+\/(evidence|inventory)(?:\/|$)/.test(path)||path==='/api/v1/units'||path==='/api/v1/auth/profile'||path==='/api/v1/admin/branding'||path==='/api/v1/master/companies'||path==='/api/v1/master/invitations'||path==='/api/v1/auth/accept-invitation'||path.startsWith('/api/v1/branding-logo/')||path.startsWith('/api/v1/technical/'))){
     if(!allowedOrigins.has(origin)){
       // Origin is a public website address, not a credential. Never log request bodies or headers.
       console.warn('[service-desk/cors] preflight rejected', {
@@ -105,7 +107,7 @@ async function dispatch(req,res) {
     const db = await databaseStatus();
     let portal='not-configured';if(process.env.SD_PORTAL_DATABASE_URL){try{await centralContext('00000000-0000-4000-8000-000000000000',process.env);const jwks=await centralPublicKeys(process.env);if(!Array.isArray(jwks?.keys)||!jwks.keys.length)throw Error('public keys unavailable');portal='reachable';}catch(e){portal='unavailable';console.warn('[service-desk/context-health]',{code:e?.code||'internal',name:e?.name||'Error'});}}
     res.writeHead((db === 'unavailable'||portal==='unavailable') ? 503 : 200, {'Content-Type':'application/json; charset=utf-8'});
-    res.end(JSON.stringify({service:'anna-service-desk-api',status:'ok',version:'0.16.0',database:db,portal_context:portal,auth:authConfigured() && process.env.SD_PORTAL_DATABASE_URL ? 'portal-only' : 'not-configured'}));
+    res.end(JSON.stringify({service:'anna-service-desk-api',status:'ok',version:'0.17.0',database:db,portal_context:portal,auth:authConfigured() && process.env.SD_PORTAL_DATABASE_URL ? 'portal-only' : 'not-configured'}));
     return;
   }
   // Account creation and authentication belong to the central Portal. Keep
@@ -140,6 +142,7 @@ async function dispatch(req,res) {
   if (req.method === 'POST' && path === '/api/v1/auth/portal') return portalExchange(req,res);
   if (req.method === 'GET' && path === '/api/v1/auth/profile') return readProfile(req,res);
   if (req.method === 'GET' && path === '/api/v1/units') return readUnits(req,res);
+  if (path==='/api/v1/evidence/settings'||/^\/api\/v1\/tickets\/[^/]+\/(evidence|inventory)(?:\/|$)/.test(path)) return evidence(req,res,principal,path);
   if (['/api/v1/routing','/api/v1/notifications'].includes(path)) return routing(req,res,principal,path);
   if (path==='/api/v1/catalog') return catalog(req,res,principal);
   if (req.method === 'GET' && path === '/api/v1/tickets') return readTickets(req,res);

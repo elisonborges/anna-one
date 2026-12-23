@@ -87,7 +87,7 @@ body.tv-mode .insight{padding:12px 15px}
 .insights.single{grid-template-columns:1fr}
 .screen-dialog[hidden]{display:none!important}
 </style>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script type="module" src="./central.mjs?v=5.6"></script>
 <link rel="icon" href="https://annaone.com.br/assets/anna-symbol.svg" type="image/svg+xml">
 </head>
 <body>
@@ -109,13 +109,13 @@ body.tv-mode .insight{padding:12px 15px}
 <div id="warning" hidden role="alert"></div>
 <div id="services" class="services" aria-label="Estado dos serviços"></div>
 <div class="insights" aria-label="Análise das verificações"><section class="insight" id="incidentPanel"><div class="insight-head"><h2>Ocorrências observadas</h2><span>Últimas 24 horas</span></div><div id="incidents" class="insight-list"></div></section><section class="insight" id="trendPanel"><div class="insight-head"><h2>Tendência de latência</h2><span>Comparação entre amostras</span></div><div id="trends" class="insight-list"></div></section></div>
-<p class="foot">Atualização automática a cada 60 segundos com esta guia visível. Verde indica uma sondagem positiva, não disponibilidade contínua. Testes de páginas públicas não comprovam funcionamento de login, banco ou operações internas. Dados com mais de 30 minutos são considerados desatualizados. Ocorrências e tendências são inferidas de amostras, não de acompanhamento contínuo.</p>
+<p class="foot">Atualização automática a cada 60 segundos com esta guia visível. Verde indica uma sondagem positiva, não disponibilidade contínua. Testes de páginas públicas não comprovam funcionamento de login, banco ou operações internas. Dados com mais de 60 minutos são considerados desatualizados. Ocorrências e tendências são inferidas de amostras, não de acompanhamento contínuo.</p>
 </div>
 </main>
 <section id="screensModal" class="screen-dialog" hidden aria-label="Gerenciar telas da Gestão à Vista"><div class="screen-dialog-card" role="dialog" aria-modal="true" aria-labelledby="screensHeading"><div class="screen-dialog-header"><div><h2 id="screensHeading">Gerenciar telas</h2><p>Configure o conteúdo de cada TV e abra um endereço exclusivo.</p></div><button id="closeScreens" type="button">Fechar</button></div><div class="screen-dialog-columns"><div><h3>Telas salvas neste navegador</h3><div id="savedScreens" class="saved-screens"></div><button id="newScreen" type="button">+ Nova tela</button></div><form id="screenForm"><h3 id="editScreenHeading">Configurar tela</h3><label class="screen-field">Nome da tela<input id="screenName" maxlength="60" required placeholder="Ex.: TV Infraestrutura"></label><div class="screen-field"><strong>Configuração rápida</strong><div class="screen-presets"><button type="button" data-preset="all">Geral</button><button type="button" data-preset="infra">Infraestrutura</button><button type="button" data-preset="apps">Aplicações</button><button type="button" data-preset="alerts">Ocorrências</button></div></div><fieldset><legend>Informações exibidas</legend><div id="screenWidgets" class="screen-checks"></div></fieldset><fieldset><legend>Serviços monitorados</legend><div id="screenServices" class="screen-checks"></div></fieldset><p id="screenMessage" class="screen-message" role="status"></p><div class="screen-form-actions"><button type="submit" id="saveScreen">Salvar configuração</button><button type="button" id="openScreen">Abrir em outra guia</button><button type="button" id="copyScreen">Copiar link da tela</button><button type="button" id="deleteScreen">Excluir tela</button></div></form></div><p class="screen-dialog-foot">Cada tela tem endereço e filtros independentes. Os perfis salvos ficam neste navegador; para outras TVs, abra o link e autentique a conta Master. Alterações não são sincronizadas remotamente nesta versão.</p></div></section>
 <script>
 'use strict';
-const client=window.supabase?.createClient('https://tnvghprwltbziivlxeod.supabase.co','sb_publishable_yI9_7tD4RwGrjolPjiq9vg_oSGpxxFR');
+
 const names={
  anna_one:'AnnA One',projetos_escolares:'Projetos Escolares',agenda_educacional:'Agenda Educacional',neon_agenda:'Neon Agenda',central_labpc:'Central LabPC',supabase_auth_labpc:'Supabase Auth LabPC',
  anna_one_master_page:'Portal Master',anna_virtual_widget:'AnnA Virtual',labpc_portal:'LabPC',anna_flow_public:'AnnA Flow',health_monitor_page:'Health Monitor v5.3',service_desk_portal:'Service Desk',agenda_portal:'Agenda',eduplay_portal:'AnnA EduPlay (portal)',eduplay_quiz_arena:'EduPlay Quiz Arena',eduplay_gamelab:'AnnA GameLab (página)',anna_home_page:'Portal principal oficial',anna_login_page:'Login AnnA One (página)',anna_health_widget:'Indicador de status (JS)'
@@ -259,20 +259,18 @@ $('copyScreen').addEventListener('click',async()=>{
 });
 renderEditorOptions();renderScreenConfig();
 
-const date=value=>value&&!Number.isNaN(new Date(value).getTime())?new Date(value).toLocaleString('pt-BR'):'—';
+const date=value=>value&&!Number.isNaN(new Date(value).getTime())?new Date(value).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):'—';
 function state(row){
  const diff=Date.now()-new Date(row.checked_at).getTime();
- if(!Number.isFinite(diff)||diff>1800000||diff< -60000)return 'stale';
+ if(!Number.isFinite(diff)||diff>3600000||diff< -60000)return 'stale';
  return row.healthy===true?'good':row.healthy===false?'bad':'stale';
 }
 function showStatus(text){$('status').textContent=text;}
 async function authorize(){
  master=false;$('manageScreens').hidden=true;$('dashboard').hidden=true;
- if(!client){showStatus('Biblioteca de autenticação indisponível.');$('access').hidden=false;return false;}
- const auth=await client.auth.getUser();if(auth.error||!auth.data?.user){showStatus('Sessão não identificada. Entre no painel principal.');$('access').hidden=false;return false;}
- const access=await client.from('platform_admins').select('user_id').eq('user_id',auth.data.user.id).limit(1);
- if(access.error||!access.data?.length){showStatus('Acesso restrito ao Master.');$('access').hidden=false;return false;}
- master=true;const uid=auth.data.user.id;if(screenUserId!==uid){screenUserId=uid;loadSavedScreens();}$('manageScreens').hidden=false;$('access').hidden=true;$('dashboard').hidden=false;return true;
+ const ctx=await HM.recheck();
+ if(ctx.error||ctx.master!==true||typeof ctx.actor_id!=='string'){for(const id of ['services','incidents','trends'])$(id).replaceChildren();for(const id of ['total','healthy','failed','stale','collected'])$(id).textContent='—';showStatus('Acesso restrito ao Master autenticado pelo Portal.');$('access').hidden=false;return false;}
+ master=true;const uid=ctx.actor_id;if(screenUserId!==uid){screenUserId=uid;loadSavedScreens();}$('manageScreens').hidden=false;$('access').hidden=true;$('dashboard').hidden=false;return true;
 }
 function renderInsights(rows){
  const incidentRoot=$('incidents'),trendRoot=$('trends');incidentRoot.replaceChildren();trendRoot.replaceChildren();
@@ -327,26 +325,26 @@ function render(rows){
  renderInsights(rows);
 }
 async function refresh(){
- if(busy)return;busy=true;$('refresh').disabled=true;
+ if(busy||!window.HM)return;busy=true;$('refresh').disabled=true;
  try{
   if(!await authorize())return;
   showStatus('Consultando as últimas verificações...');
-  const response=await client.from('health_monitor_checks').select('service_code,checked_at,healthy,latency_ms').order('checked_at',{ascending:false}).limit(1000);
+  const response=await HM.read('checks',1000);
   if(response.error)throw new Error(response.error.message);
   if(!master)return;
   render(response.data||[]);
-  showStatus('Consulta concluída às '+new Date().toLocaleTimeString('pt-BR')+' · Dados de sondagens periódicas.');
+  showStatus('Consulta concluída às '+new Date().toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo'})+' · Dados de sondagens periódicas.');
  }catch(e){showStatus('Não foi possível atualizar: '+(e.message||'Erro de conexão'));}
  finally{busy=false;$('refresh').disabled=false;}
 }
-function tick(){$('clock').textContent=new Date().toLocaleTimeString('pt-BR');}
+function tick(){$('clock').textContent=new Date().toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo'});}
 function updateTvMode(){document.body.classList.toggle('tv-mode',Boolean(document.fullscreenElement)||window.innerWidth>=1600);}
 window.addEventListener('resize',updateTvMode);
 document.addEventListener('fullscreenchange',updateTvMode);
 $('refresh').addEventListener('click',refresh);
 $('fullscreen').addEventListener('click',()=>{if(document.fullscreenElement){document.exitFullscreen?.();}else document.documentElement.requestFullscreen?.().catch(()=>{});});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
-if(client)client.auth.onAuthStateChange((_event,session)=>{if(!session){master=false;$('manageScreens').hidden=true;closeScreenDialog();$('dashboard').hidden=true;$('access').hidden=false;showStatus('Sessão encerrada. Entre no painel principal.');}});
-updateTvMode();tick();setInterval(tick,1000);setInterval(()=>{if(!document.hidden)refresh();},60000);refresh();
+window.addEventListener('hm-session-locked',()=>{master=false;$('manageScreens').hidden=true;closeScreenDialog();$('dashboard').hidden=true;$('services').replaceChildren();$('incidents').replaceChildren();$('trends').replaceChildren();$('access').hidden=false;showStatus('Sessão encerrada. Entre no Portal.');});
+updateTvMode();tick();setInterval(tick,1000);setInterval(()=>{if(!document.hidden)refresh();},60000);window.addEventListener('hm-ready',refresh);if(window.HM)refresh();
 </script>
 </body></html>

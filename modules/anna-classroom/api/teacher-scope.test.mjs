@@ -24,6 +24,7 @@ test('fluxo HTTP autenticado: atribuições, aulas, atividades e revogação por
  await owner.query(await load('database/003_central_access.sql'));
  const migration=await load('database/004_teacher_assignments.sql');await owner.query(migration);await owner.query(migration);
  await owner.query(await load("database/005_student_access.sql"));
+ const leastPrivilege=await load("database/009_least_privilege.sql");await owner.query(leastPrivilege);await owner.query(leastPrivilege);
  const uuid=(prefix,end)=>prefix+'0000000-0000-4000-8000-00000000000'+end;
  const a=uuid('1','1'),b=uuid('1','2'),master=uuid('0','1'),manager=uuid('0','2'),teacher=uuid('0','3'),other=uuid('0','6'),agenda=uuid('2','1'),labpc=uuid('2','2');
  await owner.query('INSERT INTO neon_auth."user" VALUES($1,true,false)',[other]);
@@ -44,6 +45,13 @@ test('fluxo HTTP autenticado: atribuições, aulas, atividades e revogação por
   if(!tokens.has(actor))tokens.set(actor,await new SignJWT({}).setProtectedHeader({alg:'EdDSA',kid:key.kid}).setIssuer(issuer).setSubject(actor).setIssuedAt().setExpirationTime('5m').sign(privateKey));
   const r=await fetch(base+'/v1/'+route,{method,headers:{Authorization:'Bearer '+tokens.get(actor),'X-Institution-Id':inst,...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});const result=await r.json();
   assert.equal(r.status,status,route+' '+method+' '+JSON.stringify(result));return result;
+ }
+ const sign=(base)=>base.setProtectedHeader({alg:'EdDSA',kid:key.kid}).setSubject(master).setIssuedAt().sign(privateKey);
+ const noExp=await sign(new SignJWT({}).setIssuer(issuer));
+ const expired=await sign(new SignJWT({}).setIssuer(issuer).setExpirationTime('1s ago'));
+ const badIssuer=await sign(new SignJWT({}).setIssuer('https://wrong.invalid').setExpirationTime('5m'));
+ for(const token of [noExp,expired,badIssuer,'bad.token.value']){
+  const r=await fetch(base+'/v1/access',{headers:{Authorization:'Bearer '+token}});assert.equal(r.status,401);
  }
  const cls1=(await call(master,'classes','POST',{name:'Turma A',school_year:2027},201)).item.id;
  const cls2=(await call(master,'classes','POST',{name:'Turma B',school_year:2027},201)).item.id;
@@ -68,12 +76,18 @@ test('fluxo HTTP autenticado: atribuições, aulas, atividades e revogação por
  assert.equal((await call(master,'lessons')).items.length,3);
  await call(teacher,'assignments','POST',{lesson_id:l2,title:'Atividade alheia'},403);
  await call(teacher,'assignments','POST',{lesson_id:global,title:'Institucional'},403);
- await call(teacher,'assignments','POST',{lesson_id:l1,title:'Tarefa própria'},201);
+ for(const due_at of ['2027-02-30T08:00:00Z','2027-01-20T08:00','2027-01-20T25:00:00Z',42]){
+  await call(teacher,'assignments','POST',{lesson_id:l1,title:'Prazo inválido',due_at},400);
+ }
+ const task=await call(teacher,'assignments','POST',{lesson_id:l1,title:'Tarefa própria',due_at:'2027-01-20T08:00:00-03:00'},201);
+ assert.equal(task.item.due_at,'2027-01-20T11:00:00.000Z');
  const quiz={title:'Quiz sintético',subject:'Ciências',questions:[{type:'boolean',prompt:'1+1=2?',options:['Sim','Não'],correct:0}]};
  await call(teacher,'eduplay/share','POST',{lesson_id:l2,quiz},403);
- await call(teacher,'eduplay/share','POST',{lesson_id:l1,quiz},201);
+ await call(teacher,'eduplay/share','POST',{lesson_id:l1,quiz,due_at:'2027-01-20T08:00'},400);
+ await call(teacher,'eduplay/share','POST',{lesson_id:l1,quiz,due_at:'2027-01-20T11:00:00.000Z'},201);
  const data={title:'Recurso sintético',source:'labpc',url:'https://labpc.annaone.com.br/aprender/',lesson_id:l2};
  await call(teacher,'resources/share','POST',data,403);
+ await call(teacher,'resources/share','POST',{...data,lesson_id:l1,due_at:'2027-02-30T08:00:00Z'},400);
  await call(teacher,'resources/share','POST',{...data,lesson_id:l1},201);
  const items=(await call(teacher,'assignments')).items;assert.equal(items.length,3);assert.ok(items.every(x=>x.lesson_id===l1&&!('eduplay_quiz' in x)));
  await call(teacher,'students','GET',null,403);
@@ -96,5 +110,8 @@ test('fluxo HTTP autenticado: atribuições, aulas, atividades e revogação por
  assert.equal((await call(master,'assignments')).items.length,3);
  const grants=await owner.query("SELECT has_table_privilege('classroom_api_service','anna_classroom.teacher_assignment_history','INSERT') AS can_insert,has_table_privilege('classroom_api_service','anna_classroom.teacher_assignments','DELETE') AS can_delete");
  assert.deepEqual(grants.rows[0],{can_insert:false,can_delete:false});
+ const permissionRows=await owner.query(`SELECT c.relname,has_table_privilege('classroom_api_service',c.oid,'UPDATE') AS upd,has_table_privilege('classroom_api_service',c.oid,'DELETE') AS del,has_table_privilege('classroom_api_service',c.oid,'TRUNCATE') AS trunc,has_column_privilege('classroom_api_service',c.oid,'id','INSERT') AS insert_id FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='anna_classroom' AND c.relname IN ('classes','students','enrollments','lessons')`);
+ assert.equal(permissionRows.rows.length,4);assert.ok(permissionRows.rows.every(r=>!r.upd&&!r.del&&!r.trunc&&!r.insert_id));
+ console.log('JWT expirado/sem expiração/issuer incorreto, datas estritas, fuso Brasília e privilégio mínimo aprovados.');
  console.log('Atribuição por turma e disciplina, importações, negativas cruzadas, revogação, reativação e histórico validados.');
 });

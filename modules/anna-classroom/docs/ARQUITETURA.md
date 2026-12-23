@@ -1,3 +1,5 @@
+> Documento histórico da arquitetura inicial. Para o estado vigente, veja [CONTINUIDADE](../CONTINUIDADE.md) e [ETAPA 07](ETAPA_07_2026-12-22.md).
+
 # AnnA Classroom — arquitetura inicial (v0.1)
 Atualizado em 2026-11-07.
 

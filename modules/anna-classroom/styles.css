@@ -327,3 +327,11 @@
 .classroom-record-list details{width:100%;min-width:0}
 .classroom-record-list summary{cursor:pointer;font-weight:600}
 .classroom-list-tools{flex-wrap:wrap}
+
+/* v0.3.6: retain brand, reduce repeated space and align actions with content. */
+#classroom-app .hero{padding:19px 24px}
+#classroom-app .hero h1{margin:4px 0;font-size:clamp(23px,2.7vw,32px)}
+#classroom-app .hero .icon{display:flex;align-items:center;justify-content:center;width:58px;flex:none}
+#classroom-app .section-title{margin:19px 0 10px}
+#classroom-app .notice{padding:12px 16px;margin-top:14px}
+@media(max-width:690px){#classroom-app .hero{padding:15px 17px}#classroom-app .hero .icon{display:none}}

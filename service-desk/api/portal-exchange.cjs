@@ -1,6 +1,6 @@
 'use strict';
 const {issueToken}=require('./local-identity.cjs');
-const upstream='https://anna-one-auditoria.elisonborg.workers.dev';
+const {verifyCentralJwt}=require('./portal-jwt.cjs');
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const bearer=/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 function isBearer(value){return typeof value==='string'&&value.length<=8192&&bearer.test(value)}
@@ -14,22 +14,17 @@ async function centralContext(userId,config){
 async function verifyPortalPrincipal(authorization,config=process.env,deps={}){
  if(!isBearer(authorization))return {status:401};
  try{
-  const request=deps.fetch||fetch;
-  const identity=await request(upstream+'/v1/auth/verify',{headers:{Authorization:authorization},redirect:'error',signal:AbortSignal.timeout(5000)});
-  if(identity.status===401)return {status:401};
-  if(identity.status===403)return {status:403};
-  if(!identity.ok)return {status:503};
-  const user=await identity.json();
-  if(user.authenticated!==true||!UUID.test(user.user_id||''))return {status:401};
-  const context=await (deps.context||centralContext)(user.user_id,config);
+  const identity=await verifyCentralJwt(authorization,deps.fetch||fetch);
+  if(identity.status!==200)return identity;
+  let context;try{context=await (deps.context||centralContext)(identity.userId,config);}catch(e){console.warn('[service-desk/portal-context]',{code:e?.code||'internal',name:e?.name||'Error'});return {status:503,stage:'portal_context'};}
   if(!context||typeof context.master!=='boolean'||!Array.isArray(context.institutions)||context.institutions.some(id=>!UUID.test(id)))return {status:403};
   if(!context.master&&!context.institutions.length)return {status:403};
-  return {status:200,centralId:user.user_id,master:context.master,institutions:context.institutions};
- }catch(_){return {status:503};}
+  return {status:200,centralId:identity.userId,master:context.master,institutions:context.institutions};
+ }catch(e){console.warn('[service-desk/portal-verify]',{code:e?.code||'internal',name:e?.name||'Error'});return {status:503,stage:'portal_verify'};}
 }
 async function resolveLocal(poolFactory,principal){
  if(principal.status!==200)return principal;
- const pool=poolFactory();if(!pool)return {status:503};
+ const pool=poolFactory();if(!pool)return {status:503,stage:'local_pool'};
  let client,broken=false;
  try{
   client=await pool.connect();
@@ -41,18 +36,19 @@ async function resolveLocal(poolFactory,principal){
   await client.query('COMMIT');
   const localId=result.rows[0]?.local_id;
   return UUID.test(localId||'')?{...principal,localId}:{status:403};
- }catch(_){if(client)try{await client.query('ROLLBACK');}catch(_){broken=true;}return {status:503};}
+ }catch(e){console.warn('[service-desk/portal-link]',{code:e?.code||'internal',name:e?.name||'Error'});if(client)try{await client.query('ROLLBACK');}catch(_){broken=true;}return {status:503,stage:'local_link'};}
  finally{if(client)client.release(broken);}
 }
 async function authorizePortal(poolFactory,authorization,config=process.env,deps={}){
  return resolveLocal(poolFactory,await verifyPortalPrincipal(authorization,config,deps));
 }
-function createPortalExchange(poolFactory,config=process.env,deps={}){
+function createPortalExchange(poolFactory,config,deps={}){
  return async(req,res)=>{
   const send=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));};
-  const principal=await authorizePortal(poolFactory,req.headers.authorization,config,deps);
-  if(principal.status!==200)return send(principal.status,{error:principal.status===503?'identity_unavailable':principal.status===403?'portal_access_required':'unauthorized'});
-  try{return send(200,{access_token:issueToken(principal.localId,config),expires_in:900,token_type:'Bearer'});}catch(_){return send(503,{error:'service_unavailable'});}
+  const runtimeConfig=config||process.env;
+  const principal=await authorizePortal(poolFactory,req.headers.authorization,runtimeConfig,deps);
+  if(principal.status!==200)return send(principal.status,{error:principal.status===503?'identity_unavailable':principal.status===403?'portal_access_required':'unauthorized',...(principal.status===503?{diagnostic_stage:principal.stage||'authorization'}:{})});
+  try{return send(200,{access_token:issueToken(principal.localId,runtimeConfig),expires_in:900,token_type:'Bearer'});}catch(e){console.warn('[service-desk/token-issue]',{code:e?.code||'internal',name:e?.name||'Error'});return send(503,{error:'service_unavailable',diagnostic_stage:'token_issue'});}
  };
 }
-module.exports={createPortalExchange,verifyPortalPrincipal,resolveLocal,authorizePortal};
+module.exports={createPortalExchange,verifyPortalPrincipal,resolveLocal,authorizePortal,centralContext};

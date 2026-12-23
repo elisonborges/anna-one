@@ -9,6 +9,7 @@ on:
       - 'service-desk/catalog-real.js'
       - 'service-desk/routing-real.js'
       - 'service-desk/evidence-real.js'
+      - 'service-desk/coverage-real.js'
       - 'service-desk/index.html'
       - '.github/workflows/service-desk-api.yml'
   pull_request:
@@ -20,6 +21,7 @@ on:
       - 'service-desk/catalog-real.js'
       - 'service-desk/routing-real.js'
       - 'service-desk/evidence-real.js'
+      - 'service-desk/coverage-real.js'
       - 'service-desk/index.html'
       - '.github/workflows/service-desk-api.yml'
   workflow_dispatch:

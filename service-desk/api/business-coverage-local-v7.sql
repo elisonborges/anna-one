@@ -1,0 +1,58 @@
+-- Operational reference only; source of contracts and providers remains AnnA Business.
+CREATE TABLE anna_sd.service_coverage_v7(unit_id uuid NOT NULL REFERENCES anna_sd.units(id),code text NOT NULL CHECK(code ~ '^[A-Z0-9_-]{2,20}$'),contract_id uuid NOT NULL,contract_code text NOT NULL,provider_id uuid NOT NULL,provider_name text NOT NULL,enabled boolean NOT NULL DEFAULT true,updated_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(unit_id,code));
+CREATE TABLE anna_sd.coverage_rule_events_v7(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),unit_id uuid NOT NULL REFERENCES anna_sd.units(id),code text NOT NULL,actor_id uuid NOT NULL REFERENCES anna_sd.platform_users(id),before_value jsonb,after_value jsonb NOT NULL,occurred_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE anna_sd.ticket_coverage_v7(ticket_id uuid PRIMARY KEY REFERENCES anna_sd.tickets(id),unit_id uuid NOT NULL REFERENCES anna_sd.units(id),contract_id uuid NOT NULL,contract_code text NOT NULL,provider_id uuid NOT NULL,provider_name text NOT NULL,contract_revision integer NOT NULL,valid_until date,state text NOT NULL CHECK(state IN ('verified','inactive')),checked_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE anna_sd.ticket_coverage_events_v7(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),ticket_id uuid NOT NULL REFERENCES anna_sd.tickets(id),unit_id uuid NOT NULL REFERENCES anna_sd.units(id),actor_id uuid NOT NULL REFERENCES anna_sd.platform_users(id),before_value jsonb,after_value jsonb NOT NULL,occurred_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE anna_sd.service_coverage_v7 ENABLE ROW LEVEL SECURITY;
+ALTER TABLE anna_sd.service_coverage_v7 FORCE ROW LEVEL SECURITY;
+ALTER TABLE anna_sd.coverage_rule_events_v7 ENABLE ROW LEVEL SECURITY;
+ALTER TABLE anna_sd.coverage_rule_events_v7 FORCE ROW LEVEL SECURITY;
+ALTER TABLE anna_sd.ticket_coverage_v7 ENABLE ROW LEVEL SECURITY;
+ALTER TABLE anna_sd.ticket_coverage_v7 FORCE ROW LEVEL SECURITY;
+ALTER TABLE anna_sd.ticket_coverage_events_v7 ENABLE ROW LEVEL SECURITY;
+ALTER TABLE anna_sd.ticket_coverage_events_v7 FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON anna_sd.service_coverage_v7,anna_sd.coverage_rule_events_v7,anna_sd.ticket_coverage_v7,anna_sd.ticket_coverage_events_v7 FROM PUBLIC,anna_sd_api_runtime,anna_sd_identity_runtime;
+CREATE FUNCTION anna_sd.coverage_admin_v7(p_scope text,p_admin boolean)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO pg_catalog,anna_sd,pg_temp SET row_security TO 'on'
+AS $$ DECLARE s record;BEGIN SELECT * INTO s FROM anna_sd.catalog_scope_v4(p_scope);IF s.unit_id IS NULL OR s.role NOT IN ('master','manager','supervisor') OR (s.role<>'master' AND p_admin IS DISTINCT FROM true) THEN RAISE EXCEPTION 'forbidden' USING ERRCODE='42501';END IF;
+ RETURN jsonb_build_object('services',COALESCE((SELECT jsonb_agg(jsonb_build_object('code',c.code,'label',c.label,'active',c.active,'enabled',COALESCE(r.enabled,false),'contract_id',r.contract_id,'contract_code',r.contract_code,'provider_name',r.provider_name) ORDER BY c.label) FROM anna_sd.catalog_rows_v4(s.unit_id)c LEFT JOIN anna_sd.service_coverage_v7 r ON r.unit_id=s.unit_id AND r.code=c.code),'[]'::jsonb));END $$;
+REVOKE ALL ON FUNCTION anna_sd.coverage_admin_v7(text,boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION anna_sd.coverage_admin_v7(text,boolean) TO anna_sd_api_runtime;
+CREATE FUNCTION anna_sd.scoped_save_coverage_v7(p_scope text,p_admin boolean,p_code text,p_enabled boolean,p_contract uuid,p_contract_code text,p_provider uuid,p_provider_name text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog,anna_sd,pg_temp SET row_security TO 'on'
+AS $$ DECLARE s record;before_value jsonb;after_value jsonb;existing anna_sd.service_coverage_v7%ROWTYPE;BEGIN SELECT * INTO s FROM anna_sd.catalog_scope_v4(p_scope);IF s.unit_id IS NULL OR s.role NOT IN ('master','manager','supervisor') OR (s.role<>'master' AND p_admin IS DISTINCT FROM true) THEN RAISE EXCEPTION 'forbidden' USING ERRCODE='42501';END IF;
+ IF p_enabled IS NULL OR NOT EXISTS(SELECT 1 FROM anna_sd.catalog_rows_v4(s.unit_id)c WHERE c.code=p_code AND (c.active OR NOT p_enabled)) THEN RAISE EXCEPTION 'invalid service' USING ERRCODE='22023';END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended('sd-coverage:'||s.unit_id::text,0));SELECT * INTO existing FROM anna_sd.service_coverage_v7 WHERE unit_id=s.unit_id AND code=p_code;
+ IF existing.unit_id IS NOT NULL THEN before_value:=jsonb_build_object('contract_id',existing.contract_id,'contract_code',existing.contract_code,'provider_id',existing.provider_id,'provider_name',existing.provider_name,'enabled',existing.enabled);END IF;
+ IF NOT p_enabled THEN IF existing.unit_id IS NULL OR NOT existing.enabled THEN RETURN;END IF;UPDATE anna_sd.service_coverage_v7 SET enabled=false,updated_at=now() WHERE unit_id=s.unit_id AND code=p_code;after_value:=before_value||jsonb_build_object('enabled',false);
+ ELSE IF p_contract IS NULL OR p_provider IS NULL OR length(btrim(coalesce(p_contract_code,''))) NOT BETWEEN 1 AND 60 OR length(btrim(coalesce(p_provider_name,''))) NOT BETWEEN 1 AND 250 THEN RAISE EXCEPTION 'invalid contract' USING ERRCODE='22023';END IF;
+ after_value:=jsonb_build_object('contract_id',p_contract,'contract_code',p_contract_code,'provider_id',p_provider,'provider_name',p_provider_name,'enabled',true);IF before_value IS NOT DISTINCT FROM after_value THEN RETURN;END IF;
+ INSERT INTO anna_sd.service_coverage_v7(unit_id,code,contract_id,contract_code,provider_id,provider_name,enabled) VALUES(s.unit_id,p_code,p_contract,p_contract_code,p_provider,p_provider_name,true) ON CONFLICT(unit_id,code) DO UPDATE SET contract_id=excluded.contract_id,contract_code=excluded.contract_code,provider_id=excluded.provider_id,provider_name=excluded.provider_name,enabled=true,updated_at=now();END IF;
+ INSERT INTO anna_sd.coverage_rule_events_v7(unit_id,code,actor_id,before_value,after_value) VALUES(s.unit_id,p_code,NULLIF(current_setting('anna_sd.actor_id',true),'')::uuid,before_value,after_value);END $$;
+REVOKE ALL ON FUNCTION anna_sd.scoped_save_coverage_v7(text,boolean,text,boolean,uuid,text,uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION anna_sd.scoped_save_coverage_v7(text,boolean,text,boolean,uuid,text,uuid,text) TO anna_sd_api_runtime;
+CREATE FUNCTION anna_sd.coverage_target_v7(p_scope text,p_ticket uuid,p_manual boolean,p_admin boolean)
+RETURNS TABLE(central_id uuid,contract_id uuid)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO pg_catalog,anna_sd,pg_temp SET row_security TO 'on'
+AS $$ DECLARE t anna_sd.tickets%ROWTYPE;s record;actor uuid:=NULLIF(current_setting('anna_sd.actor_id',true),'')::uuid;BEGIN t:=anna_sd.evidence_ticket_guard_v6(p_scope,p_ticket,true);SELECT * INTO s FROM anna_sd.catalog_scope_v4(p_scope);
+ IF s.unit_id IS NULL OR (p_manual AND (s.role NOT IN ('master','manager','supervisor') OR (s.role<>'master' AND p_admin IS DISTINCT FROM true))) OR (NOT p_manual AND (t.requester_id<>actor OR t.status<>'open' OR EXISTS(SELECT 1 FROM anna_sd.ticket_coverage_v7 c WHERE c.ticket_id=t.id))) THEN RAISE EXCEPTION 'forbidden' USING ERRCODE='42501';END IF;
+ RETURN QUERY SELECT s.central_id,r.contract_id FROM anna_sd.service_coverage_v7 r WHERE r.unit_id=t.unit_id AND r.code=t.category_code AND r.enabled AND EXISTS(SELECT 1 FROM anna_sd.catalog_rows_v4(t.unit_id)c WHERE c.code=t.category_code AND c.active);END $$;
+REVOKE ALL ON FUNCTION anna_sd.coverage_target_v7(text,uuid,boolean,boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION anna_sd.coverage_target_v7(text,uuid,boolean,boolean) TO anna_sd_api_runtime;
+CREATE FUNCTION anna_sd.scoped_apply_coverage_v7(p_scope text,p_ticket uuid,p_manual boolean,p_admin boolean,p_contract uuid,p_verified boolean,p_code text,p_provider uuid,p_provider_name text,p_revision integer,p_until date)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog,anna_sd,pg_temp SET row_security TO 'on'
+AS $$ DECLARE t anna_sd.tickets%ROWTYPE;s record;existing anna_sd.ticket_coverage_v7%ROWTYPE;prev jsonb;next_value jsonb;BEGIN
+ SELECT * INTO t FROM anna_sd.tickets WHERE id=p_ticket FOR UPDATE;IF t.id IS NULL THEN RAISE EXCEPTION 'forbidden' USING ERRCODE='42501';END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended('sd-coverage:'||t.unit_id::text,0));SELECT * INTO s FROM anna_sd.coverage_target_v7(p_scope,p_ticket,p_manual,p_admin);
+ SELECT * INTO existing FROM anna_sd.ticket_coverage_v7 WHERE ticket_id=t.id;IF existing.ticket_id IS NOT NULL THEN prev:=to_jsonb(existing);END IF;
+ IF p_verified IS DISTINCT FROM true THEN IF p_manual AND existing.ticket_id IS NOT NULL AND existing.state='verified' AND (s.contract_id IS NULL OR s.contract_id=p_contract) THEN UPDATE anna_sd.ticket_coverage_v7 SET state='inactive',checked_at=now() WHERE ticket_id=t.id;ELSE RETURN false;END IF;
+ ELSE IF s.contract_id IS NULL OR s.contract_id IS DISTINCT FROM p_contract OR p_provider IS NULL OR p_revision IS NULL OR p_revision<1 OR length(btrim(coalesce(p_code,''))) NOT BETWEEN 1 AND 60 OR length(btrim(coalesce(p_provider_name,''))) NOT BETWEEN 1 AND 250 OR (p_until IS NOT NULL AND p_until<(now() AT TIME ZONE 'America/Fortaleza')::date) THEN RETURN false;END IF;
+ INSERT INTO anna_sd.ticket_coverage_v7(ticket_id,unit_id,contract_id,contract_code,provider_id,provider_name,contract_revision,valid_until,state) VALUES(t.id,t.unit_id,p_contract,p_code,p_provider,p_provider_name,p_revision,p_until,'verified') ON CONFLICT(ticket_id) DO UPDATE SET contract_id=excluded.contract_id,contract_code=excluded.contract_code,provider_id=excluded.provider_id,provider_name=excluded.provider_name,contract_revision=excluded.contract_revision,valid_until=excluded.valid_until,state='verified',checked_at=now();END IF;
+ SELECT to_jsonb(c) INTO next_value FROM anna_sd.ticket_coverage_v7 c WHERE c.ticket_id=t.id;IF prev IS DISTINCT FROM next_value THEN INSERT INTO anna_sd.ticket_coverage_events_v7(ticket_id,unit_id,actor_id,before_value,after_value) VALUES(t.id,t.unit_id,NULLIF(current_setting('anna_sd.actor_id',true),'')::uuid,prev,next_value);END IF;RETURN p_verified;END $$;
+REVOKE ALL ON FUNCTION anna_sd.scoped_apply_coverage_v7(text,uuid,boolean,boolean,uuid,boolean,text,uuid,text,integer,date) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION anna_sd.scoped_apply_coverage_v7(text,uuid,boolean,boolean,uuid,boolean,text,uuid,text,integer,date) TO anna_sd_api_runtime;
+CREATE FUNCTION anna_sd.scoped_ticket_coverage_v7(p_scope text,p_ticket uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO pg_catalog,anna_sd,pg_temp SET row_security TO 'on'
+AS $$ DECLARE t anna_sd.tickets%ROWTYPE;BEGIN t:=anna_sd.evidence_ticket_guard_v6(p_scope,p_ticket,false);RETURN jsonb_build_object('can_recheck',p_scope<>'all' AND t.status NOT IN ('resolved','closed'),'coverage',(SELECT jsonb_build_object('contract_id',c.contract_id,'contract_code',c.contract_code,'provider_name',c.provider_name,'valid_until',c.valid_until,'checked_at',c.checked_at,'state',CASE WHEN c.state='verified' AND c.valid_until<(now() AT TIME ZONE 'America/Fortaleza')::date THEN 'expired' ELSE c.state END) FROM anna_sd.ticket_coverage_v7 c WHERE c.ticket_id=t.id),'history',COALESCE((SELECT jsonb_agg(to_jsonb(h) ORDER BY h.occurred_at DESC) FROM (SELECT e.after_value->>'contract_code' contract_code,e.after_value->>'provider_name' provider_name,e.after_value->>'state' state,e.occurred_at FROM anna_sd.ticket_coverage_events_v7 e WHERE e.ticket_id=t.id ORDER BY e.occurred_at DESC LIMIT 20)h),'[]'::jsonb));END $$;
+REVOKE ALL ON FUNCTION anna_sd.scoped_ticket_coverage_v7(text,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION anna_sd.scoped_ticket_coverage_v7(text,uuid) TO anna_sd_api_runtime;

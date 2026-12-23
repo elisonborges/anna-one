@@ -12,7 +12,7 @@ test('health endpoint exposes no real-service claim', async () => {
   const data=await res.json();
   assert.equal(data.database,'not-configured');
   assert.equal(data.auth,'not-configured');
-  assert.equal(data.version,'0.20.0');
+  assert.equal(data.version,'0.21.0');
   for(const path of ['/api/v1/auth/login','/api/v1/auth/accept-invitation','/api/v1/master/invitations']) {
     const denied=await fetch('http://127.0.0.1:'+port+path,{method:'POST',body:'{}'}); assert.equal(denied.status,410);
   }

@@ -10,3 +10,8 @@ keep_vars = true
 [[services]]
 binding = "MASTER_AUTH"
 service = "anna-one-auditoria"
+
+# Leitura de chamados sob autorização central e unidade, sem duplicar dados.
+[[services]]
+binding = "SERVICE_DESK"
+service = "anna-service-desk-api"

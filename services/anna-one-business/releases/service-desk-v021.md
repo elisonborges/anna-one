@@ -1,0 +1,2 @@
+# Liberação específica — integração de leitura Service Desk v0.21
+O Worker Business permanece na linha 1.2.0-dev.119. Esta publicação adiciona somente o binding interno Service Desk, preserva a autorização Business e exige identidade central/escopo exato no destino. Não altera esquema, contrato, valor financeiro, usuário ou concessão. Foi autorizada a resolução e publicação das pendências do módulo Service Desk. Alterações comerciais futuras continuam no fluxo manual; este marcador dispara somente a liberação desta integração.

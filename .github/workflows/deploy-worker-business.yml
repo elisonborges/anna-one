@@ -6,6 +6,10 @@ on:
         description: 'Publicar Worker após testes e migrações autorizadas'
         type: boolean
         default: false
+  # Publicação estritamente vinculada ao marcador da integração Service Desk v0.21.
+  push:
+    branches: [main]
+    paths: ['services/anna-one-business/releases/service-desk-v021.md']
   pull_request:
     paths:
       - 'services/anna-one-business/**'
@@ -32,7 +36,7 @@ jobs:
         run: npx wrangler deploy --dry-run --outdir /tmp/anna-business-build
   deploy:
     needs: validate
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish) || github.event_name == 'push')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

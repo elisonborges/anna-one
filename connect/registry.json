@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
-  "catalog_version": "0.4.3",
-  "updated_on": "2026-12-22",
+  "catalog_version": "0.4.4",
+  "updated_on": "2026-12-23",
   "scope": "Metadados de arquitetura sem segredos; nao equivale a disponibilidade",
   "evidence_legend": {
     "verified": "Estrutura ou codigo verificado por conector",
@@ -366,8 +366,8 @@
       "from": "lab",
       "to": "desk",
       "type": "incidents",
-      "state": "planned",
-      "evidence": "Integração de inventario e incidentes prevista",
+      "state": "verified",
+      "evidence": "Contrato Connect → Service Desk v0.21: credencial por unidade/origem, liberação central, correlação e cotas; emissor Infra/Display e autorização real pendentes.",
       "verified_operation": false
     },
     {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {serviceDeskOrigin,serviceDeskTickets,verifyServiceDeskTicket} from '../src/service-desk.js';
+import {serviceDeskAdapter,serviceDeskOrigin,serviceDeskTickets,verifyServiceDeskTicket} from '../src/service-desk.js';
 import worker from '../src/index.js';
 const origin='https://fixture-service-desk.annaone.com.br',token='Bearer e30.e30.fixture',inst='00000000-0000-4000-8000-000000000001',id='00000000-0000-4000-8000-000000000002',member='00000000-0000-4000-8000-000000000003',other='00000000-0000-4000-8000-000000000004';
 const row={id,ticket_number:42,status:'open',priority:'normal',title:'private',description:'private'};
@@ -29,4 +29,9 @@ test('110: falha segura em indisponibilidade, HTML, duplicidade e formato invál
 });
 test('110: rotas exigem sessão Business',async()=>{
  for(const path of ['/v1/service-desk/status','/v1/service-desk/tickets','/v1/service-desk/ticket']){const r=await worker.fetch(new Request('https://business.example'+path),{DATABASE_URL:'postgresql://fixture:fixture@example.invalid/fixture',INTERNAL_TENANT_ID:inst});assert.equal(r.status,401);}
+});
+
+test('Service Desk service binding preferred, fixed virtual origin and no public redirect',async()=>{
+ let n=0;const adapter=serviceDeskAdapter({SERVICE_DESK:{fetch:async(url,options)=>{n++;assert.equal(new URL(url).origin,'https://service-desk.annaone.com.br');assert.equal(options.redirect,'error');assert.equal(options.headers['X-Institution-Id'],inst);return json(url.endsWith('/session')?session:{tickets:[row]});}},SERVICE_DESK_ORIGIN:'https://untrusted.invalid'});
+ assert.deepEqual(await serviceDeskTickets(adapter.origin,token,inst,adapter.fetcher),[{id,number:'42',status:'open',priority:'normal'}]);assert.equal(n,2);
 });

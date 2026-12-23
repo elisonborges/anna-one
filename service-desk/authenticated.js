@@ -4,6 +4,8 @@ const displayProtocol=t=>t?.client_protocol||t?.public_protocol||'';
 window.annaSdDisplayProtocol=displayProtocol;
 function techProtocolDetail(t){const box=document.createElement('details');box.className='technical-code';const summary=document.createElement('summary');summary.textContent='Código interno (técnico)';const code=document.createElement('code');code.textContent=t.public_protocol||'—';const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent='Copiar código interno';const status=document.createElement('span');status.setAttribute('role','status');button.onclick=async()=>{try{await navigator.clipboard.writeText(t.public_protocol);status.textContent='Copiado.';}catch(_){status.textContent='Selecione e copie o código.';}};box.append(summary,code,button,status);return box;}
 window.annaSdTechnicalCode=techProtocolDetail;
+const initialProtocol=(new URLSearchParams(location.search).get('protocolo')||'').trim().toUpperCase();
+const deepProtocol=/^[A-Z0-9_-]{1,80}$/.test(initialProtocol)?initialProtocol:'';
 const SESSION_KEY='anna_sd_session';
 const API='https://anna-service-desk-api.elisonborg.workers.dev/api/v1/tickets';
 function session(){
@@ -14,7 +16,7 @@ function session(){
 }
 function logout(revoked=false){
  sessionStorage.removeItem(SESSION_KEY);sessionStorage.removeItem('anna_sd_scope');
- window.location.replace(revoked?'login.html?revoked=1':'login.html');
+ const login=new URLSearchParams();if(revoked)login.set('revoked','1');if(deepProtocol)login.set('protocolo',deepProtocol);window.location.replace('login.html'+(login.size?'?'+login:''));
 }
 const SCOPE_KEY='anna_sd_scope';
 let selectedScope=sessionStorage.getItem(SCOPE_KEY)||'';
@@ -599,9 +601,10 @@ if(!current){logout();}else{
   for(const [label,value] of fields){const dt=document.createElement('dt');dt.textContent=label;const dd=document.createElement('dd');dd.textContent=value||'—';detailContent.append(dt,dd);}
   if(activeProfile!=='requester'&&ticket.public_protocol){const dt=document.createElement('dt');dt.textContent='Identificação técnica';const dd=document.createElement('dd');dd.append(techProtocolDetail(ticket));detailContent.append(dt,dd);}showLifecycle(ticket);document.getElementById('real-coverage').replaceChildren(window.annaSdCoveragePanel(ticket));document.getElementById('real-evidence').replaceChildren(window.annaSdEvidencePanel(ticket));detail.hidden=false;detail.scrollIntoView({behavior:'smooth',block:'nearest'});
  }
- let pending=false,realPage=1,realTotal=0,realProtocol='';
- document.getElementById('real-search-form').addEventListener('submit',e=>{e.preventDefault();if(pending)return;realProtocol=document.getElementById('real-protocol').value.trim();realPage=1;loadTickets();});
- document.getElementById('real-search-clear').addEventListener('click',()=>{if(pending)return;document.getElementById('real-protocol').value='';realProtocol='';realPage=1;loadTickets();});
+ let pending=false,realPage=1,realTotal=0,realProtocol=deepProtocol,autoOpen=!!deepProtocol;
+ if(deepProtocol)document.getElementById('real-protocol').value=deepProtocol;
+ document.getElementById('real-search-form').addEventListener('submit',e=>{e.preventDefault();if(pending)return;autoOpen=false;realProtocol=document.getElementById('real-protocol').value.trim();realPage=1;loadTickets();});
+ document.getElementById('real-search-clear').addEventListener('click',()=>{if(pending)return;autoOpen=false;document.getElementById('real-protocol').value='';realProtocol='';realPage=1;loadTickets();});
  async function loadTickets(){
   if(pending)return;
   const auth=session();
@@ -625,6 +628,7 @@ if(!current){logout();}else{
     }
     tbody.append(tr);
    }
+   if(autoOpen){autoOpen=false;if(data.tickets.length===1)showTicketDetail(data.tickets[0]);}
   }catch(_){status.textContent='Falha ao consultar a API. Tente novamente.';}
   finally{pending=false;}
  }

@@ -1,32 +1,39 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#0c2646"><title>AnnA Service Desk · Acesso pelo Portal</title><link rel="icon" href="../assets/anna-symbol.svg"><link rel="stylesheet" href="../shared/anna-institutional.css"><style>
 body{margin:0;background:#f4f7fb;color:#14335c;font:15px Inter,"Segoe UI",Arial,sans-serif;min-height:100dvh;display:flex;flex-direction:column}main{flex:1;width:min(100% - 24px,620px);margin:24px auto}.card{background:#fff;border:1px solid #e5edf6;border-radius:14px;padding:24px;box-shadow:0 6px 20px #14335c0b}.eyebrow{font-size:12px;font-weight:800;letter-spacing:.06em;color:#536b86}h1{font-size:25px;margin:8px 0}p{line-height:1.5}.actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:18px 0 10px}.btn,button{min-height:42px;padding:10px 15px;border-radius:9px;font:inherit;font-weight:700;cursor:pointer;box-sizing:border-box;display:inline-flex;align-items:center;text-decoration:none}button{border:0;background:#086bd3;color:#fff}button:disabled{opacity:.6;cursor:wait}.btn{border:1px solid #b9cadc;color:#14578e;background:#fff}.label{font-size:13px;color:#63758a}#feedback{min-height:1.5em;overflow-wrap:anywhere}a:focus-visible,button:focus-visible{outline:3px solid #198dff;outline-offset:3px}@media(max-width:500px){main{margin:12px auto}.card{padding:16px}.actions>*{width:100%;justify-content:center}}
-</style></head><body><header class="anna-institutional-header"><div class="anna-head-inner"><a class="anna-brand" href="/app/"><img src="../assets/anna-symbol.svg" alt=""><span><strong>AnnA <span>One</span></strong><small>TECNOLOGIA E EDUCAÇÃO JUNTAS</small></span></a><button class="anna-menu" type="button" aria-controls="anna-nav" aria-expanded="false">Menu</button><nav class="anna-nav" id="anna-nav"><a href="/app/">Portal AnnA One</a><a href="/app/service-desk-apresentacao.html">Apresentação</a></nav></div></header><main><section class="card"><div class="eyebrow">IDENTIDADE CENTRAL · ANNA SERVICE DESK</div><h1>Acessar AnnA Service Desk</h1><p>Use exclusivamente sua conta do Portal AnnA One. O módulo verifica sua identidade e as permissões institucionais antes de abrir o atendimento.</p><p id="feedback" role="status" aria-live="polite">Verificando sua sessão no Portal…</p><div class="actions"><button id="portal-login" type="button">Acessar com AnnA One</button><a class="btn" id="portal-link" href="/app/login-neon.html?next=dashboard">Entrar no Portal</a><a class="btn" href="/app/">Voltar ao Hub</a></div><p class="label">Cadastro, recuperação de senha e liberação de acessos são realizados pelo Portal. A <a href="demo.html">demonstração</a> é separada e utiliza dados fictícios.</p></section></main><footer class="anna-institutional-footer"><strong>Parte do ecossistema AnnA One — Tecnologia e educação juntas.</strong><span>© <span data-anna-year>2026</span> AnnA One. Todos os direitos reservados.</span><small>Projeto e desenvolvimento original. Reprodução ou distribuição não autorizada sujeita à legislação aplicável.</small></footer><script defer src="../shared/anna-institutional.js"></script><script type="module">
+</style></head><body><header class="anna-institutional-header"><div class="anna-head-inner"><a class="anna-brand" href="/app/"><img src="../assets/anna-symbol.svg" alt=""><span><strong>AnnA <span>One</span></strong><small>TECNOLOGIA E EDUCAÇÃO JUNTAS</small></span></a><button class="anna-menu" type="button" aria-controls="anna-nav" aria-expanded="false">Menu</button><nav class="anna-nav" id="anna-nav"><a href="/app/">Portal AnnA One</a><a href="/app/service-desk-apresentacao.html">Apresentação</a></nav></div></header><main><section class="card"><div class="eyebrow">IDENTIDADE CENTRAL · ANNA SERVICE DESK</div><h1 id="login-title">Acessar AnnA Service Desk</h1><p>Use exclusivamente sua conta do Portal AnnA One. O módulo verifica sua identidade e as permissões institucionais antes de abrir o atendimento.</p><p id="feedback" role="status" aria-live="polite">Verificando sua sessão no Portal…</p><div class="actions"><button id="portal-login" type="button">Entrar pelo Portal AnnA One</button></div><p class="label">Cadastro, recuperação de senha e liberação de acessos são realizados pelo Portal. <a href="/app/">Voltar ao Hub</a>.</p></section></main><footer class="anna-institutional-footer"><strong>Parte do ecossistema AnnA One — Tecnologia e educação juntas.</strong><span>© <span data-anna-year>2026</span> AnnA One. Todos os direitos reservados.</span><small>Projeto e desenvolvimento original. Reprodução ou distribuição não autorizada sujeita à legislação aplicável.</small></footer><script defer src="../shared/anna-institutional.js"></script><script type="module">
 const canonical='https://annaone.com.br/service-desk/login.html';
-if(location.origin!=='https://annaone.com.br'){location.replace(canonical);}else{
+const params=new URLSearchParams(location.search);const raw=(params.get('protocolo')||'').trim().toUpperCase();const protocol=/^[A-Z0-9_-]{1,80}$/.test(raw)?raw:'';
+const portalParams=new URLSearchParams({next:'service-desk'});if(protocol)portalParams.set('protocolo',protocol);
+const portalUrl='/app/login-neon.html?'+portalParams;
+const target=protocol?'chamado.html?'+new URLSearchParams({protocolo:protocol}):'./';
+if(location.origin!=='https://annaone.com.br'){location.replace(canonical+(protocol?'?'+new URLSearchParams({protocolo:protocol}):''));}else{
 const feedback=document.getElementById('feedback'),button=document.getElementById('portal-login');
 const base='https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth';
 const api='https://anna-service-desk-api.elisonborg.workers.dev/api/v1/auth/portal';
 const isJwt=x=>typeof x==='string'&&x.split('.').length===3;
-async function enter(){
+if(protocol)document.getElementById('login-title').textContent='Acompanhar chamado '+protocol;
+let mustLogin=false;
+async function enter(manual=false){
+ if(manual&&mustLogin){location.replace(portalUrl);return;}
  button.disabled=true;feedback.textContent='Verificando identidade e permissões…';
  try{
   const {createAuthClient}=await import('https://esm.sh/@neondatabase/auth@0.5.0-beta?bundle');
   const auth=createAuthClient(base),session=await auth.getSession();
   const user=session?.data?.user||session?.data?.session?.user;
-  if(!user){feedback.textContent='Entre no Portal AnnA One e retorne pelo Hub.';return;}
+  if(!user){if(manual||params.get('central')!=='1'){location.replace(portalUrl);return;}feedback.textContent='Entre no Portal para continuar. Seu chamado será aberto após o login.';return;}
   let jwt=session?.data?.session?.access_token;
   if(!isJwt(jwt)){
    const r=await fetch(base+'/token',{credentials:'include',cache:'no-store'});
    if(r.ok){const d=await r.json();jwt=typeof d==='string'?d:d?.token||d?.data?.token||d?.access_token;}
   }
-  if(!isJwt(jwt)){feedback.textContent='Sua sessão central não está disponível. Entre novamente no Portal.';return;}
+  if(!isJwt(jwt)){feedback.textContent='Sua sessão central não está disponível. Entre novamente pelo Portal.';mustLogin=true;return;}
   const r=await fetch(api,{method:'POST',headers:{Authorization:'Bearer '+jwt},cache:'no-store'});
   if(!r.ok){const detail=await r.json().catch(()=>null);feedback.textContent=r.status===403?'Sua conta não tem acesso autorizado ao Service Desk. Solicite a liberação ao administrador no Portal.':r.status===401?'Sessão central expirada. Entre novamente no Portal.':'Não foi possível verificar o acesso. Tente novamente.'+(detail?.diagnostic_stage?' ('+detail.diagnostic_stage+')':'');return;}
   const d=await r.json();if(!isJwt(d.access_token))throw Error('invalid response');
   sessionStorage.setItem('anna_sd_session',JSON.stringify({token:d.access_token,portalToken:jwt,email:user.email||'',expiresAt:Date.now()+Math.min(Number(d.expires_in)||900,900)*1000}));
-  location.replace('./');
+  location.replace(target);
  }catch(_){feedback.textContent='Não foi possível conectar à autenticação central.';}finally{button.disabled=false;}
 }
-sessionStorage.removeItem('anna_sd_session');button.addEventListener('click',enter);if(!new URLSearchParams(location.search).has('revoked'))enter();else feedback.textContent='Sua sessão foi encerrada ou o acesso foi revogado. Acesse novamente pelo Portal.';
+sessionStorage.removeItem('anna_sd_session');button.addEventListener('click',()=>enter(true));if(!params.has('revoked'))enter();else feedback.textContent='Entre pelo Portal AnnA One para continuar.';
 }
 </script></body></html>

@@ -439,5 +439,16 @@ test('Portal scope and legacy identity links in isolated PostgreSQL', {skip:!url
   // Legacy / future long sequence and century disambiguation: no silently truncated digits.
   const future=(await q("INSERT INTO anna_sd.tickets(tenant_id,requester_id,unit_id,category_code,category_label,protocol_year,protocol_sequence,public_protocol,title,description) VALUES($1,$2,$3,'OUTROS','Outros',2126,1000001,'FUTURE-LONG','Futuro fictício','Teste') RETURNING id",root.tenant_id,multi,root.unit_id)).rows[0].id;
   assert.equal((await q('SELECT client_protocol FROM anna_sd.ticket_aliases_v13 WHERE ticket_id=$1',future)).rows[0].client_protocol,parentPrefix+'-2126-1000001');
+
+  // Stage 14: read-only email target, same response for inaccessible/missing, no private technical notes.
+  await db.query(fs.readFileSync(__dirname+'/ticket-view-v14.sql','utf8'));
+  const view14=async protocol=>(await q('SELECT anna_sd.scoped_ticket_view_v14($1) data',protocol)).rows[0].data;
+  const closedAlias=(await q('SELECT client_protocol FROM anna_sd.ticket_aliases_v13 WHERE ticket_id=$1',new11.id)).rows[0].client_protocol;
+  const closedInternal=(await q('SELECT public_protocol FROM anna_sd.tickets WHERE id=$1',new11.id)).rows[0].public_protocol;
+  await q('SET ROLE anna_sd_api_runtime');await actor(multi);
+  await q('BEGIN READ ONLY');const d14=await view14(closedAlias);assert.equal(d14.protocol,closedAlias);assert.equal(d14.status,'closed');assert.equal(d14.replies.length,1);assert.equal(d14.unit_id,unitLink.unit_id);assert.ok(d14.events.some(e=>e.kind==='closed'));assert.ok(!JSON.stringify(d14).includes('PRIVATE TEST'));assert.equal(d14.public_protocol,undefined);assert.equal(d14.id,undefined);assert.equal(d14.requester_id,undefined);assert.deepEqual(await view14(closedInternal),d14);await q('COMMIT');
+  assert.equal(await view14(foreignAlias),null);assert.equal(await view14('ZZ-26-999999'),null);assert.equal(await view14('https://outside.invalid'),null);
+  await actor(tech);assert.equal((await view14(closedAlias)).protocol,closedAlias);assert.equal(await view14(rootAlias),null);
+  await actor(localMaster);assert.equal((await view14(rootAlias)).protocol,rootAlias);await q('RESET ROLE');
  }finally{await db.end();}
 });

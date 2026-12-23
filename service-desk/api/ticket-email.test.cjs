@@ -8,7 +8,7 @@ test('Service Desk sender and official URL persisted; no configured secret means
  assert.deepEqual(await sendTicketConfirmation({to:master.email,protocol:'TESTE-X',title:'Teste',config,fetcher}),{status:'sent',message_id:id});
 });
 test('diagnóstico Master envia somente ao email central, sem novo chamado e chave idempotente diária',async()=>{
- let count=0;const fetcher=async(url,opts)=>{count++;assert.equal(opts.headers['Idempotency-Key'],'sd-email-test-'+id+'-2026-12-23');const b=JSON.parse(opts.body);assert.deepEqual(b.to,[master.email]);assert.equal(b.subject,'AnnA Service Desk — Teste de e-mail');assert.match(b.html,/não abre chamado/);assert.match(b.text,/não abre chamado/);return Response.json({id});};
+ let count=0;const fetcher=async(url,opts)=>{count++;assert.equal(opts.headers['Idempotency-Key'],'sd-email-test-'+id+'-2026-12-23');const b=JSON.parse(opts.body);assert.deepEqual(b.to,[master.email]);assert.equal(b.subject,'AnnA Service Desk — Teste de e-mail');assert.match(b.html,/não abre chamado/);assert.match(b.text,/não abre chamado/);assert.ok(!b.html.includes('chamado.html?protocolo='));return Response.json({id});};
  const clock=()=>new Date('2026-12-23T04:00:00Z');
  assert.equal((await sendEmailDiagnostic({...master,master:false},config,fetcher,clock)).status,'forbidden');assert.equal(count,0);
  assert.equal((await sendEmailDiagnostic(master,config,fetcher,clock)).status,'sent');assert.equal((await sendEmailDiagnostic(master,config,fetcher,clock)).status,'sent');assert.equal(count,2);
@@ -17,7 +17,7 @@ test('diagnóstico Master envia somente ao email central, sem novo chamado e cha
 test('mensagens do ciclo: assunto por etapa, protocolo, link oficial, mensagem pública escapada e chave única',async()=>{
  const {sendLifecycleEmail}=require('./ticket-email.cjs');
  for(const [kind,label] of Object.entries({created:'registrado',assigned:'encaminhado',in_progress:'atendimento',pending:'pendente',resolved:'resolvido',closed:'encerrado',open:'reaberto'})){
-  const fetcher=async(url,opts)=>{const body=JSON.parse(opts.body);assert.equal(opts.headers['Idempotency-Key'],'sd-lifecycle-'+id);assert.deepEqual(body.to,[master.email]);assert.match(body.subject,new RegExp(label,'i'));assert.match(body.subject,/TEST-123/);assert.match(body.html,/annaone.com.br\/service-desk/);assert.ok(!body.html.includes('<script>'));if(kind==='closed')assert.match(body.text,/avaliar/);return Response.json({id});};
+  const fetcher=async(url,opts)=>{const body=JSON.parse(opts.body);assert.equal(opts.headers['Idempotency-Key'],'sd-lifecycle-'+id);assert.deepEqual(body.to,[master.email]);assert.match(body.subject,new RegExp(label,'i'));assert.match(body.subject,/TEST-123/);assert.match(body.html,/annaone.com.br\/service-desk\/chamado.html\?protocolo=TEST-123/);assert.match(body.html,/Ver atualização do chamado/);assert.ok(!body.html.includes('<script>'));if(kind==='closed')assert.match(body.text,/avaliar/);return Response.json({id});};
   assert.equal((await sendLifecycleEmail({to:master.email,protocol:'TEST-123',kind,publicMessage:'<script>alert(1)</script>',eventId:id,config,fetcher})).status,'sent');
  }
 });

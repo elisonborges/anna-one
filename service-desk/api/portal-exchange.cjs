@@ -1,6 +1,6 @@
 'use strict';
 const {issueToken}=require('./local-identity.cjs');
-const upstream='https://anna-one-auditoria.elisonborg.workers.dev';
+const {verifyCentralJwt}=require('./portal-jwt.cjs');
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const bearer=/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 function isBearer(value){return typeof value==='string'&&value.length<=8192&&bearer.test(value)}
@@ -14,17 +14,12 @@ async function centralContext(userId,config){
 async function verifyPortalPrincipal(authorization,config=process.env,deps={}){
  if(!isBearer(authorization))return {status:401};
  try{
-  const request=deps.fetch||fetch;
-  const identity=await request(upstream+'/v1/auth/verify',{headers:{Authorization:authorization},redirect:'error',signal:AbortSignal.timeout(5000)});
-  if(identity.status===401)return {status:401};
-  if(identity.status===403)return {status:403};
-  if(!identity.ok)return {status:503,stage:'portal_verify'};
-  const user=await identity.json();
-  if(user.authenticated!==true||!UUID.test(user.user_id||''))return {status:401};
-  let context;try{context=await (deps.context||centralContext)(user.user_id,config);}catch(e){console.warn('[service-desk/portal-context]',{code:e?.code||'internal',name:e?.name||'Error'});return {status:503,stage:'portal_context'};}
+  const identity=await verifyCentralJwt(authorization,deps.fetch||fetch);
+  if(identity.status!==200)return identity;
+  let context;try{context=await (deps.context||centralContext)(identity.userId,config);}catch(e){console.warn('[service-desk/portal-context]',{code:e?.code||'internal',name:e?.name||'Error'});return {status:503,stage:'portal_context'};}
   if(!context||typeof context.master!=='boolean'||!Array.isArray(context.institutions)||context.institutions.some(id=>!UUID.test(id)))return {status:403};
   if(!context.master&&!context.institutions.length)return {status:403};
-  return {status:200,centralId:user.user_id,master:context.master,institutions:context.institutions};
+  return {status:200,centralId:identity.userId,master:context.master,institutions:context.institutions};
  }catch(e){console.warn('[service-desk/portal-verify]',{code:e?.code||'internal',name:e?.name||'Error'});return {status:503,stage:'portal_verify'};}
 }
 async function resolveLocal(poolFactory,principal){

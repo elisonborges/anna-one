@@ -36,7 +36,7 @@ for(const width of [1440,390,320]){
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await p.locator('#btnPortaria').click();await p.locator('#lookupCode').fill('AAAAAAAAAAAA');await p.locator('#lookup button').click();await p.locator('#confirm').waitFor({state:'visible'});
  assert.equal(await p.locator('#fields').innerText().then(x=>x.includes('Motivo')),false);
- await p.locator('#lookupCode').fill('BBBBBBBBBBBB');assert.equal(await p.locator('#confirm').isVisible(),false);await p.locator('#lookup button').click();await p.getByText('Código indisponível').waitFor({state:'visible'});assert.equal(await p.locator('#fields').innerText(),'');
+ await p.locator('#lookupCode').fill('BBBBBBBBBBBB');assert.equal(await p.locator('#confirm').isVisible(),false);await p.locator('#lookup button').click();await p.locator('#message').filter({hasText:'Código indisponível'}).waitFor({state:'visible'});assert.equal(await p.locator('#fields').innerText(),'');
  await p.locator('#lookupCode').fill('AAAAAAAAAAAA');await p.locator('#lookup button').click();await p.locator('#confirm').waitFor({state:'visible'});await p.locator('#checked').check();await p.locator('#confirm button').click();await p.getByText('Saída registrada com sucesso').waitFor({state:'visible'});assert.equal(await p.locator('#confirm').isVisible(),false);
  assert.deepEqual(errors,[]);console.log('PASS',width,'revisão com datas, revogação, auditoria, validação/limpeza, sem overflow');await p.close();
 }

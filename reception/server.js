@@ -47,7 +47,7 @@ function secured(roles,handler){return async(req,res)=>{
   return res.status(status).json(payload);
  }catch(e){return error(res,e)}
 }}
-app.get('/api/health',(_req,res)=>res.json({status:'online',version:'0.2.1'}));
+app.get('/api/health',(_req,res)=>res.json({status:'online',version:'0.2.2'}));
 app.get('/api/context',async(req,res)=>{try{
  const id=await authority.identity(req),contexts=await authority.contexts(id);const organizations=[];
  for(const x of contexts){const role=await scoped(x.organization_id,c=>effective(c,x,id));organizations.push({id:x.organization_id,name:x.organization_name,role,master:x.is_master})}
@@ -133,33 +133,97 @@ app.get('/api/alunos',secured(['apoio','admin','recepcao'],async(req,res)=>{
  const q=String(req.query.q||'').trim();if(q.length<2)return res.json([]);if(q.length>150)return fail(res,400,'Busca muito longa');
  const x=await req.db.query('SELECT a.id,a.nome,t.identificacao turma FROM reception.alunos a LEFT JOIN reception.turmas t ON t.id=a.turma_id WHERE a.ativo=true AND a.nome ILIKE $1 ORDER BY a.nome LIMIT 20',['%'+q+'%']);res.json(x.rows);
 }));
-const validPolicy="ar.autorizada AND NOT ar.exige_conferencia AND (ar.valida_de IS NULL OR ar.valida_de<=(clock_timestamp() AT TIME ZONE 'America/Fortaleza')::date) AND (ar.valida_ate IS NULL OR ar.valida_ate>=(clock_timestamp() AT TIME ZONE 'America/Fortaleza')::date)";
+const validBase="ar.autorizada AND (ar.valida_de IS NULL OR ar.valida_de<=(clock_timestamp() AT TIME ZONE 'America/Fortaleza')::date) AND (ar.valida_ate IS NULL OR ar.valida_ate>=(clock_timestamp() AT TIME ZONE 'America/Fortaleza')::date)";
+const extraTicket="EXISTS(SELECT 1 FROM reception.conferencias_adicionais ca JOIN reception.configuracao_conferencia cfg ON cfg.organization_id=ca.organization_id WHERE ca.id=l.conferencia_id AND ca.status='consumida' AND ca.policy_revision=ar.policy_revision AND ca.config_revision=cfg.revision AND cfg.enabled AND ca.approval_until>clock_timestamp())";
+const ticketPolicy=validBase+" AND ((NOT ar.exige_conferencia AND l.conferencia_id IS NULL) OR (ar.exige_conferencia AND "+extraTicket+"))";
+const occurrenceCategories=['identidade_divergente','documentacao_divergente','responsavel_diferente','codigo_indisponivel','desistencia','falha_operacional','seguranca','outro'];
+const resolutionReasons=['encaminhada_administracao','procedimento_revisado','documentacao_regularizada','sem_acao_adicional','outro'];
+const denyReasons=['identidade_nao_confirmada','documentacao_insuficiente','seguranca','outro'];
+const proof=proofFactory(secret),attempt=attemptLimiter();
+const unavailable='Código ou autorização indisponível. Confira com o Apoio.';
+const limitValidation=(req,res)=>attempt(req.centralId+':'+req.organization)?true:(fail(res,429,'Limite de conferências atingido. Aguarde um minuto.'),false);
+const config=async(c,locked=false)=>(await c.query("SELECT enabled,minutes,revision FROM reception.configuracao_conferencia"+(locked?" FOR UPDATE":""))).rows[0]||{enabled:false,minutes:15,revision:0};
+async function lockPolicy(c,alunoId,responsavelId,authId=null){
+ const ar=(await c.query("SELECT ar.id,ar.aluno_id,ar.responsavel_id,ar.policy_revision,ar.exige_conferencia FROM reception.autorizacoes_retirada ar WHERE "+(authId?"ar.id=$1":"ar.aluno_id=$1 AND ar.responsavel_id=$2")+" FOR UPDATE",authId?[authId]:[alunoId,responsavelId])).rows[0];
+ if(!ar)return null;
+ const a=(await c.query("SELECT ativo FROM reception.alunos WHERE id=$1 FOR UPDATE",[ar.aluno_id])).rows[0];
+ const v=(await c.query("SELECT ("+validBase+") valid FROM reception.autorizacoes_retirada ar WHERE ar.id=$1",[ar.id])).rows[0];return a?.ativo&&v?.valid?ar:null;
+}
+const recordReview=(c,id,actor,action,reason=null)=>c.query("INSERT INTO reception.conferencia_eventos(conferencia_id,actor_id,action,reason) VALUES($1,$2,$3,$4)",[id,actor,action,reason]);
+async function hasLiveRelease(c,aluno){return (await c.query("SELECT 1 FROM reception.liberacoes l JOIN reception.autorizacoes_retirada ar ON ar.id=l.autorizacao_id WHERE l.aluno_id=$1 AND l.status='pendente' AND l.expira_em>clock_timestamp() AND l.authorization_revision=ar.policy_revision AND "+ticketPolicy+" LIMIT 1",[aluno])).rows.length>0}
+app.get('/api/conferencias',secured(['admin','apoio'],async(req,res)=>{
+ const cfg=await config(req.db);
+ const r=await req.db.query("SELECT ca.id,ca.aluno_id,ca.responsavel_id,a.nome aluno,r.nome responsavel,ca.status,ca.motivo,ca.created_at,ca.request_until,ca.approval_until,ca.decision_reason,ca.requested_by=$1 AS mine,CASE WHEN ca.status IN ('pendente','aprovada') AND (NOT COALESCE(cfg.enabled,false) OR ca.config_revision<>cfg.revision OR ca.policy_revision<>ar.policy_revision OR NOT a.ativo OR NOT ("+validBase+") OR NOT ar.exige_conferencia) THEN 'invalidada' WHEN ca.status='pendente' AND ca.request_until<=clock_timestamp() THEN 'expirada' WHEN ca.status='aprovada' AND ca.approval_until<=clock_timestamp() THEN 'expirada' ELSE ca.status END operational_status FROM reception.conferencias_adicionais ca JOIN reception.alunos a ON a.id=ca.aluno_id JOIN reception.responsaveis r ON r.id=ca.responsavel_id JOIN reception.autorizacoes_retirada ar ON ar.id=ca.autorizacao_id LEFT JOIN reception.configuracao_conferencia cfg ON cfg.organization_id=ca.organization_id WHERE $2::boolean OR ca.requested_by=$1 ORDER BY ca.created_at DESC LIMIT 100",[req.user.id,req.user.perfil==='admin']);
+ res.json({settings:cfg,items:r.rows});
+}));
+app.get('/api/conferencias/config/historico',secured(['admin'],async(req,res)=>{const r=await req.db.query("SELECT e.reason,e.created_at,u.nome actor FROM reception.conferencia_eventos e JOIN reception.usuarios u ON u.id=e.actor_id WHERE e.action='configuracao' ORDER BY e.created_at DESC LIMIT 20");res.json(r.rows)}));
+app.get('/api/conferencias/:id/eventos',secured(['admin','apoio'],async(req,res)=>{if(!uuid.test(req.params.id))return fail(res,400,'Identificador inválido');const r=await req.db.query("SELECT e.action,e.reason,e.created_at,u.nome actor FROM reception.conferencia_eventos e JOIN reception.conferencias_adicionais ca ON ca.id=e.conferencia_id JOIN reception.usuarios u ON u.id=e.actor_id WHERE ca.id=$1 AND ($2::boolean OR ca.requested_by=$3) ORDER BY e.created_at,e.id",[req.params.id,req.user.perfil==='admin',req.user.id]);res.json(r.rows)}));
+app.patch('/api/conferencias/config',secured(['admin'],async(req,res)=>{
+ const {enabled,minutes,revision}=req.body||{};if(typeof enabled!=='boolean'||!Number.isInteger(minutes)||minutes<5||minutes>30||!(/^\d{1,16}$/.test(String(revision))))return fail(res,400,'Configuração inválida');
+ if(String(revision)==='0'){
+  const row=(await req.db.query("INSERT INTO reception.configuracao_conferencia(enabled,minutes,updated_by) VALUES($1,$2,$3) ON CONFLICT(organization_id) DO NOTHING RETURNING revision",[enabled,minutes,req.user.id])).rows[0];
+  if(!row)return fail(res,409,'Configuração mudou; atualize a tela');
+  await recordReview(req.db,null,req.user.id,'configuracao',JSON.stringify({enabled,minutes,revision:String(row.revision)}));return res.json({ok:true});
+ }
+ const row=(await req.db.query("UPDATE reception.configuracao_conferencia SET enabled=$1,minutes=$2,revision=revision+CASE WHEN enabled IS DISTINCT FROM $1 OR minutes IS DISTINCT FROM $2 THEN 1 ELSE 0 END,updated_by=$3,updated_at=clock_timestamp() WHERE revision=$4 RETURNING revision",[enabled,minutes,req.user.id,revision])).rows[0];
+ if(!row)return fail(res,409,'Configuração mudou; atualize a tela');
+ await recordReview(req.db,null,req.user.id,'configuracao',JSON.stringify({enabled,minutes,revision:String(row.revision)}));res.json({ok:true});
+}));
+app.post('/api/conferencias',secured(['apoio','admin'],async(req,res)=>{
+ const {aluno_id,responsavel_id,motivo,presencial}=req.body||{};
+ if(!uuid.test(String(aluno_id||''))||!uuid.test(String(responsavel_id||''))||presencial!==true||typeof motivo!=='string'||!motivo.trim()||motivo.length>500)return fail(res,400,'Conferência presencial e motivo obrigatórios');
+ const c=req.db,ar=await lockPolicy(c,aluno_id,responsavel_id),cfg=await config(c,true);
+ if(!ar?.exige_conferencia||!cfg.enabled)return fail(res,409,'Conferência adicional não disponível');
+ if(await hasLiveRelease(c,aluno_id))return fail(res,409,'Já existe liberação válida pendente');
+ const existing=(await c.query("SELECT 1 FROM reception.conferencias_adicionais ca JOIN reception.autorizacoes_retirada ar ON ar.id=ca.autorizacao_id WHERE ca.aluno_id=$1 AND ca.config_revision=$2 AND ca.policy_revision=ar.policy_revision AND ("+validBase+") AND ar.exige_conferencia AND ((ca.status='pendente' AND ca.request_until>clock_timestamp()) OR (ca.status='aprovada' AND ca.approval_until>clock_timestamp())) LIMIT 1",[aluno_id,cfg.revision])).rows[0];
+ if(existing)return fail(res,409,'Já existe uma solicitação de conferência vigente para o aluno');
+ const x=(await c.query("INSERT INTO reception.conferencias_adicionais(aluno_id,responsavel_id,autorizacao_id,policy_revision,config_revision,requested_by,motivo,request_until) VALUES($1,$2,$3,$4,$5,$6,$7,clock_timestamp()+interval '30 minutes') RETURNING id,status",[aluno_id,responsavel_id,ar.id,ar.policy_revision,cfg.revision,req.user.id,motivo.trim()])).rows[0];
+ await recordReview(c,x.id,req.user.id,'solicitada');res.status(201).json(x);
+}));
+app.patch('/api/conferencias/:id',secured(['admin','apoio'],async(req,res)=>{
+ const action=req.body?.action,reason=req.body?.reason,id=req.params.id;
+ if(!uuid.test(id)||!['approve','deny','cancel'].includes(action))return fail(res,400,'Ação inválida');
+ if(action==='approve'&&(req.user.perfil!=='admin'||req.body?.identidade!==true||req.body?.documentacao!==true))return fail(res,403,'Aprovação exige Master/admin e dupla conferência');
+ if(action==='deny'&&(req.user.perfil!=='admin'||!denyReasons.includes(reason)))return fail(res,403,'Negativa exige Master/admin e motivo');
+ const c=req.db,row=(await c.query("SELECT id,autorizacao_id,requested_by FROM reception.conferencias_adicionais WHERE id=$1",[id])).rows[0];if(!row)return fail(res,404,'Conferência não encontrada');
+ if(action==='approve'){
+  if(row.requested_by===req.user.id)return fail(res,403,'A aprovação deve ser realizada por outro administrador autorizado');
+  const ar=await lockPolicy(c,null,null,row.autorizacao_id),cfg=await config(c,true);
+  if(!ar?.exige_conferencia||!cfg.enabled)return fail(res,409,'Autorização ou configuração indisponível');
+  const x=(await c.query("UPDATE reception.conferencias_adicionais SET status='aprovada',reviewed_by=$2,reviewed_at=clock_timestamp(),approval_until=clock_timestamp()+($3::int*interval '1 minute'),decision_reason='identidade_documentacao_conferidas' WHERE id=$1 AND status='pendente' AND request_until>clock_timestamp() AND policy_revision=$4 AND config_revision=$5 RETURNING id,status",[id,req.user.id,cfg.minutes,ar.policy_revision,cfg.revision])).rows[0];
+  if(!x)return fail(res,409,'Solicitação expirada, alterada ou já decidida');await recordReview(c,id,req.user.id,'aprovada','identidade_documentacao_conferidas');return res.json(x);
+ }
+ if(action==='cancel'&&req.user.perfil!=='admin'&&row.requested_by!==req.user.id)return fail(res,403,'Somente o solicitante ou administrador pode cancelar');
+ const state=action==='deny'?'negada':'cancelada',why=action==='deny'?reason:'solicitacao_cancelada';
+ const x=(await c.query("UPDATE reception.conferencias_adicionais SET status=$2,reviewed_by=$3,reviewed_at=clock_timestamp(),approval_until=NULL,decision_reason=$4 WHERE id=$1 AND (status='pendente' OR ($2='cancelada' AND status='aprovada')) RETURNING id,status",[id,state,req.user.id,why])).rows[0];
+ if(!x)return fail(res,409,'Conferência não está aberta');await recordReview(c,id,req.user.id,state,why);res.json(x);
+}));
 app.get('/api/responsaveis/:id',secured(['apoio','admin','recepcao'],async(req,res)=>{
  if(!uuid.test(req.params.id))return fail(res,400,'Aluno inválido');
- const x=await req.db.query("SELECT r.id,r.nome,ar.exige_conferencia FROM reception.autorizacoes_retirada ar JOIN reception.responsaveis r ON r.id=ar.responsavel_id JOIN reception.alunos a ON a.id=ar.aluno_id WHERE ar.aluno_id=$1 AND a.ativo AND ar.autorizada AND (ar.valida_de IS NULL OR ar.valida_de<=CURRENT_DATE) AND (ar.valida_ate IS NULL OR ar.valida_ate>=CURRENT_DATE) ORDER BY r.nome",[req.params.id]);res.json(x.rows);
+ const cfg=await config(req.db);
+ const x=await req.db.query("SELECT r.id,r.nome,ar.exige_conferencia,CASE WHEN ar.exige_conferencia THEN $2::boolean ELSE true END AS disponivel FROM reception.autorizacoes_retirada ar JOIN reception.responsaveis r ON r.id=ar.responsavel_id JOIN reception.alunos a ON a.id=ar.aluno_id WHERE ar.aluno_id=$1 AND a.ativo AND "+validBase+" ORDER BY r.nome",[req.params.id,cfg.enabled]);res.json(x.rows);
 }));
 app.post('/api/liberacoes',secured(['apoio','admin'],async(req,res)=>{
- const {aluno_id,responsavel_id,motivo,presencial}=req.body||{};
- if(presencial!==true||!uuid.test(String(aluno_id||''))||!uuid.test(String(responsavel_id||''))||typeof motivo!=='string'||!motivo.trim()||motivo.length>500)return fail(res,400,'Conferência presencial e motivo obrigatórios');
- const c=req.db,code=randomBytes(9).toString('base64url').toUpperCase();
- // Lock policy and student in the same order as confirmation. The student lock serializes all guardians' issuance.
- const ar=(await c.query("SELECT ar.id,ar.policy_revision,("+validPolicy+") valid FROM reception.autorizacoes_retirada ar WHERE ar.aluno_id=$1 AND ar.responsavel_id=$2 FOR UPDATE",[aluno_id,responsavel_id])).rows[0];
- const aluno=(await c.query("SELECT id,ativo FROM reception.alunos WHERE id=$1 FOR UPDATE",[aluno_id])).rows[0];
- const current=(await c.query("SELECT ("+validPolicy+") valid FROM reception.autorizacoes_retirada ar WHERE ar.id=$1",[ar?.id||null])).rows[0];
- if(!ar?.valid||!current?.valid||!aluno?.ativo)return fail(res,409,'Responsável sem autorização válida');
- const duplicate=(await c.query("SELECT 1 FROM reception.liberacoes l JOIN reception.autorizacoes_retirada ar ON ar.id=l.autorizacao_id WHERE l.aluno_id=$1 AND l.status='pendente' AND l.expira_em>clock_timestamp() AND l.authorization_revision=ar.policy_revision AND "+validPolicy+" LIMIT 1",[aluno_id])).rows[0];
- if(duplicate)return fail(res,409,'Já existe uma liberação válida pendente para este aluno');
- const x=(await c.query("INSERT INTO reception.liberacoes(aluno_id,responsavel_id,autorizacao_id,emitida_por,codigo_hash,motivo,expira_em,authorization_revision) VALUES($1,$2,$3,$4,$5,$6,clock_timestamp()+interval '2 hours',$7) RETURNING id,expira_em",[aluno_id,responsavel_id,ar.id,req.user.id,sign(code),motivo.trim(),ar.policy_revision])).rows[0];
+ const {aluno_id,responsavel_id,motivo,presencial,conferencia_id}=req.body||{};
+ if(presencial!==true||!uuid.test(String(aluno_id||''))||!uuid.test(String(responsavel_id||''))||(!conferencia_id&&(typeof motivo!=='string'||!motivo.trim()||motivo.length>500))||(conferencia_id&&!uuid.test(conferencia_id)))return fail(res,400,'Conferência presencial e motivo obrigatórios');
+ const c=req.db,ar=await lockPolicy(c,aluno_id,responsavel_id),code=randomBytes(9).toString('base64url').toUpperCase();
+ if(!ar)return fail(res,409,'Responsável sem autorização válida');
+ if(await hasLiveRelease(c,aluno_id))return fail(res,409,'Já existe uma liberação válida pendente para este aluno');
+ let review=null;
+ if(ar.exige_conferencia){
+  const cfg=await config(c,true);if(!cfg.enabled||!conferencia_id)return fail(res,409,'Conferência adicional aprovada é obrigatória');
+  review=(await c.query("SELECT id,motivo,approval_until FROM reception.conferencias_adicionais WHERE id=$1 AND autorizacao_id=$2 AND policy_revision=$3 AND config_revision=$4 AND requested_by=$5 AND status='aprovada' AND approval_until>clock_timestamp() FOR UPDATE",[conferencia_id,ar.id,ar.policy_revision,cfg.revision,req.user.id])).rows[0];
+  if(!review)return fail(res,409,'Aprovação adicional inválida, expirada, consumida ou de outro solicitante');
+ }else if(conferencia_id)return fail(res,409,'Autorização atual não exige conferência adicional');
+ const x=(await c.query("INSERT INTO reception.liberacoes(aluno_id,responsavel_id,autorizacao_id,emitida_por,codigo_hash,motivo,expira_em,authorization_revision,conferencia_id) VALUES($1,$2,$3,$4,$5,$6,LEAST(clock_timestamp()+interval '2 hours',COALESCE($8::timestamptz,'infinity'::timestamptz)),$7,$9) RETURNING id,expira_em",[aluno_id,responsavel_id,ar.id,req.user.id,sign(code),review?review.motivo:motivo.trim(),ar.policy_revision,review?.approval_until||null,review?.id||null])).rows[0];
+ if(review){const y=(await c.query("UPDATE reception.conferencias_adicionais SET status='consumida',consumed_at=clock_timestamp() WHERE id=$1 AND status='aprovada' AND approval_until>clock_timestamp() RETURNING id",[review.id])).rows[0];if(!y)return fail(res,409,'Aprovação expirou');await recordReview(c,review.id,req.user.id,'consumida')}
  await c.query("INSERT INTO reception.historico_operacoes(liberacao_id,usuario_id,acao) VALUES($1,$2,'emissao')",[x.id,req.user.id]);res.json({...x,code});
 }));
-const unavailable='Código ou autorização indisponível. Confira com o Apoio.';
-const proof=proofFactory(secret),attempt=attemptLimiter();
-const limitValidation=(req,res)=>attempt(req.centralId+':'+req.organization)?true:(fail(res,429,'Limite de conferências atingido. Aguarde um minuto.'),false);
 app.post('/api/validar',secured(['portaria','admin'],async(req,res)=>{
  if(!limitValidation(req,res))return;
  const code=String(req.body?.code||'').trim().toUpperCase();if(!/^[A-Z0-9_-]{12}$/.test(code))return fail(res,400,'Código inválido');
  const hash=sign(code);
- const x=(await req.db.query("SELECT l.id,l.expira_em,l.authorization_revision, a.nome aluno,r.nome responsavel,t.identificacao turma FROM reception.liberacoes l JOIN reception.alunos a ON a.id=l.aluno_id JOIN reception.responsaveis r ON r.id=l.responsavel_id JOIN reception.autorizacoes_retirada ar ON ar.id=l.autorizacao_id LEFT JOIN reception.turmas t ON t.id=a.turma_id WHERE l.codigo_hash=$1 AND l.status='pendente' AND l.expira_em>clock_timestamp() AND a.ativo AND l.authorization_revision=ar.policy_revision AND "+validPolicy,[hash])).rows[0];
+ const x=(await req.db.query("SELECT l.id,l.expira_em,l.authorization_revision, a.nome aluno,r.nome responsavel,t.identificacao turma FROM reception.liberacoes l JOIN reception.alunos a ON a.id=l.aluno_id JOIN reception.responsaveis r ON r.id=l.responsavel_id JOIN reception.autorizacoes_retirada ar ON ar.id=l.autorizacao_id LEFT JOIN reception.turmas t ON t.id=a.turma_id WHERE l.codigo_hash=$1 AND l.status='pendente' AND l.expira_em>clock_timestamp() AND a.ativo AND l.authorization_revision=ar.policy_revision AND "+ticketPolicy,[hash])).rows[0];
  if(!x)return fail(res,404,unavailable);
  const challenge=proof.issue({id:x.id,org:req.organization,actor:req.user.id,hash,revision:x.authorization_revision});
  await req.db.query("INSERT INTO reception.historico_operacoes(liberacao_id,usuario_id,acao) VALUES($1,$2,'validacao_portaria')",[x.id,req.user.id]);
@@ -170,27 +234,57 @@ app.post('/api/confirmar',secured(['portaria','admin'],async(req,res)=>{
  const code=String(req.body?.code||'').trim().toUpperCase();if(!/^[A-Z0-9_-]{12}$/.test(code)||req.body?.conferido!==true)return fail(res,400,'Conferência presencial obrigatória');
  const hash=sign(code),claim=proof.read(req.body.challenge,{org:req.organization,actor:req.user.id,hash});
  if(!claim||!uuid.test(String(claim.id||'')))return fail(res,409,'Validação presencial expirada ou inválida. Consulte novamente.');
- const c=req.db;
- const l=(await c.query("SELECT id,aluno_id,autorizacao_id FROM reception.liberacoes WHERE id=$1 AND codigo_hash=$2",[claim.id,hash])).rows[0];
- if(!l)return fail(res,409,unavailable);
- const ar=(await c.query("SELECT ar.policy_revision,("+validPolicy+") valid FROM reception.autorizacoes_retirada ar WHERE ar.id=$1 FOR UPDATE",[l.autorizacao_id])).rows[0];
- const aluno=(await c.query("SELECT ativo FROM reception.alunos WHERE id=$1 FOR UPDATE",[l.aluno_id])).rows[0];
- const current=(await c.query("SELECT ("+validPolicy+") valid FROM reception.autorizacoes_retirada ar WHERE ar.id=$1",[l.autorizacao_id])).rows[0];
- if(!ar?.valid||!current?.valid||!aluno?.ativo||String(ar.policy_revision)!==claim.revision||!proof.read(req.body.challenge,{org:req.organization,actor:req.user.id,hash}))return fail(res,409,unavailable);
- const x=(await c.query("UPDATE reception.liberacoes SET status='confirmada',confirmada_em=clock_timestamp(),confirmada_por=$2 WHERE id=$1 AND status='pendente' AND expira_em>clock_timestamp() AND authorization_revision=$3 RETURNING id,confirmada_em",[l.id,req.user.id,claim.revision])).rows[0];
+ const c=req.db,l=(await c.query("SELECT id,autorizacao_id,conferencia_id FROM reception.liberacoes WHERE id=$1 AND codigo_hash=$2",[claim.id,hash])).rows[0];if(!l)return fail(res,409,unavailable);
+ const ar=await lockPolicy(c,null,null,l.autorizacao_id);
+ if(!ar||String(ar.policy_revision)!==claim.revision)return fail(res,409,unavailable);
+ if(ar.exige_conferencia){const cfg=await config(c,true);if(!cfg.enabled||!l.conferencia_id)return fail(res,409,unavailable)}
+ if(!proof.read(req.body.challenge,{org:req.organization,actor:req.user.id,hash}))return fail(res,409,unavailable);
+ const x=(await c.query("UPDATE reception.liberacoes l SET status='confirmada',confirmada_em=clock_timestamp(),confirmada_por=$2 FROM reception.autorizacoes_retirada ar WHERE l.id=$1 AND l.autorizacao_id=ar.id AND l.status='pendente' AND l.expira_em>clock_timestamp() AND l.authorization_revision=$3 AND ar.policy_revision=l.authorization_revision AND "+ticketPolicy+" RETURNING l.id,l.confirmada_em",[l.id,req.user.id,claim.revision])).rows[0];
  if(!x)return fail(res,409,unavailable);
  await c.query("INSERT INTO reception.historico_operacoes(liberacao_id,usuario_id,acao) VALUES($1,$2,'saida_confirmada')",[x.id,req.user.id]);res.json(x);
 }));
+async function cancelled(c,id,actor,admin,category){
+ const x=(await c.query("UPDATE reception.liberacoes SET status='cancelada',cancelada_em=clock_timestamp() WHERE id=$1 AND status='pendente' AND ($3::boolean OR emitida_por=$2) RETURNING id",[id,actor,admin])).rows[0];
+ if(!x)return null;
+ await c.query("INSERT INTO reception.historico_operacoes(liberacao_id,usuario_id,acao,detalhes) VALUES($1,$2,'cancelamento',jsonb_build_object('motivo',$3::text))",[id,actor,category]);return x;
+}
+app.post('/api/liberacoes/:id/cancelar',secured(['admin','apoio'],async(req,res)=>{
+ const category=req.body?.category;if(!uuid.test(req.params.id)||!occurrenceCategories.includes(category))return fail(res,400,'Informe o motivo do cancelamento');
+ const id=req.params.id,x=await cancelled(req.db,id,req.user.id,req.user.perfil==='admin',category);
+ if(!x)return fail(res,409,'Liberação indisponível para cancelamento');
+ await req.db.query("INSERT INTO reception.ocorrencias(liberacao_id,actor_id,category,blocked) VALUES($1,$2,$3,true)",[id,req.user.id,category]);res.json({ok:true});
+}));
+app.post('/api/ocorrencias',secured(['admin','apoio','portaria','recepcao'],async(req,res)=>{
+ const {category,code,challenge}=req.body||{};if(!occurrenceCategories.includes(category))return fail(res,400,'Selecione a ocorrência');
+ let id=null;if(code!==undefined||challenge!==undefined){
+  if(!['admin','portaria'].includes(req.user.perfil)||typeof code!=='string'||!/^[A-Z0-9_-]{12}$/.test(code))return fail(res,400,'Consulta presencial necessária');
+  const hash=sign(code),claim=proof.read(challenge,{org:req.organization,actor:req.user.id,hash});
+  if(!claim||!uuid.test(String(claim.id||'')))return fail(res,409,'Consulte o código novamente ou registre sem vínculo');
+  const x=(await req.db.query("SELECT id FROM reception.liberacoes WHERE id=$1 AND codigo_hash=$2",[claim.id,hash])).rows[0];if(!x)return fail(res,409,'Liberação indisponível');
+  if(!await cancelled(req.db,x.id,req.user.id,true,category))return fail(res,409,'Liberação não está pendente');
+  id=x.id;
+ }
+ const x=(await req.db.query("INSERT INTO reception.ocorrencias(liberacao_id,actor_id,category,blocked) VALUES($1,$2,$3,$4) RETURNING id",[id,req.user.id,category,!!id])).rows[0];res.status(201).json({id:x.id,blocked:!!id});
+}));
+app.get('/api/ocorrencias',secured(['admin','apoio','portaria','recepcao'],async(req,res)=>{
+ const offset=Number(req.query.offset||0);if(!Number.isSafeInteger(offset)||offset<0||offset>100000)return fail(res,400,'Página inválida');
+ const x=await req.db.query("SELECT o.id,o.liberacao_id,o.category,o.blocked,o.created_at,u.nome actor,r.reason resolution,r.created_at resolved_at FROM reception.ocorrencias o JOIN reception.usuarios u ON u.id=o.actor_id LEFT JOIN reception.ocorrencia_resolucoes r ON r.ocorrencia_id=o.id WHERE $1::boolean OR o.actor_id=$2 ORDER BY o.created_at DESC,o.id DESC LIMIT 51 OFFSET $3",[req.user.perfil==='admin',req.user.id,offset]);res.json({items:x.rows.slice(0,50),hasMore:x.rows.length>50});
+}));
+app.post('/api/ocorrencias/:id/resolver',secured(['admin'],async(req,res)=>{
+ const {reason}=req.body||{},id=req.params.id;if(!uuid.test(id)||!resolutionReasons.includes(reason))return fail(res,400,'Selecione o encaminhamento');
+ const x=(await req.db.query("INSERT INTO reception.ocorrencia_resolucoes(ocorrencia_id,actor_id,reason) SELECT id,$2,$3 FROM reception.ocorrencias WHERE id=$1 ON CONFLICT(organization_id,ocorrencia_id) DO NOTHING RETURNING ocorrencia_id",[id,req.user.id,reason])).rows[0];if(!x)return fail(res,409,'Ocorrência já resolvida ou não encontrada');res.json({ok:true});
+}));
 app.get('/api/resumo',secured(['admin','recepcao','apoio','portaria'],async(req,res)=>{
  const x=await req.db.query(`SELECT
- count(*) FILTER (WHERE status='pendente' AND expira_em>now() AND EXISTS(SELECT 1 FROM reception.autorizacoes_retirada ar JOIN reception.alunos a ON a.id=ar.aluno_id WHERE ar.id=liberacoes.autorizacao_id AND ar.policy_revision=liberacoes.authorization_revision AND a.ativo AND ar.autorizada AND NOT ar.exige_conferencia AND (ar.valida_de IS NULL OR ar.valida_de<=CURRENT_DATE) AND (ar.valida_ate IS NULL OR ar.valida_ate>=CURRENT_DATE)) AND criada_em >= (CURRENT_DATE AT TIME ZONE 'America/Fortaleza'))::int AS pendentes,
- count(*) FILTER (WHERE status='confirmada' AND confirmada_em >= (CURRENT_DATE AT TIME ZONE 'America/Fortaleza'))::int AS confirmadas,
- count(*) FILTER (WHERE criada_em >= (CURRENT_DATE AT TIME ZONE 'America/Fortaleza'))::int AS emitidas,
- count(*) FILTER (WHERE status='pendente' AND expira_em<=now() AND criada_em >= (CURRENT_DATE AT TIME ZONE 'America/Fortaleza'))::int AS expiradas
- FROM reception.liberacoes WHERE $1::boolean OR emitida_por=$2 OR confirmada_por=$2`,[req.user.perfil!=='apoio',req.user.id]);
- res.set('Cache-Control','no-store');res.json(x.rows[0]);
+ count(*) FILTER (WHERE l.status='pendente' AND l.expira_em>now() AND l.authorization_revision=ar.policy_revision AND a.ativo AND ${ticketPolicy} AND l.criada_em >= (CURRENT_DATE AT TIME ZONE 'America/Fortaleza'))::int AS pendentes,
+ count(*) FILTER (WHERE l.status='confirmada' AND l.confirmada_em >= (CURRENT_DATE AT TIME ZONE 'America/Fortaleza'))::int AS confirmadas,
+ count(*) FILTER (WHERE l.criada_em >= (CURRENT_DATE AT TIME ZONE 'America/Fortaleza'))::int AS emitidas,
+ count(*) FILTER (WHERE l.status='pendente' AND l.expira_em<=now() AND l.criada_em >= (CURRENT_DATE AT TIME ZONE 'America/Fortaleza'))::int AS expiradas,
+ count(*) FILTER (WHERE l.status='cancelada' AND l.cancelada_em >= (CURRENT_DATE AT TIME ZONE 'America/Fortaleza'))::int AS canceladas
+ FROM reception.liberacoes l JOIN reception.autorizacoes_retirada ar ON ar.id=l.autorizacao_id JOIN reception.alunos a ON a.id=l.aluno_id WHERE $1::boolean OR l.emitida_por=$2 OR l.confirmada_por=$2`,[req.user.perfil!=='apoio',req.user.id]);
+ res.json(x.rows[0]);
 }));
-app.get('/api/historico',secured(['apoio','recepcao','admin'],async(req,res)=>{const x=await req.db.query(`SELECT l.status,CASE WHEN l.status='pendente' AND (l.authorization_revision IS NULL OR l.authorization_revision<>ar.policy_revision OR NOT a.ativo OR NOT (ar.autorizada AND NOT ar.exige_conferencia AND (ar.valida_de IS NULL OR ar.valida_de<=CURRENT_DATE) AND (ar.valida_ate IS NULL OR ar.valida_ate>=CURRENT_DATE))) THEN 'autorizacao_invalidada' WHEN l.status='pendente' AND l.expira_em<=clock_timestamp() THEN 'expirada' ELSE l.status END status_operacional,l.criada_em,l.confirmada_em,a.nome aluno,r.nome responsavel FROM reception.liberacoes l JOIN reception.alunos a ON a.id=l.aluno_id JOIN reception.responsaveis r ON r.id=l.responsavel_id JOIN reception.autorizacoes_retirada ar ON ar.id=l.autorizacao_id WHERE $1::boolean OR l.emitida_por=$2 ORDER BY l.criada_em DESC LIMIT 100`,[req.user.perfil!=='apoio',req.user.id]);res.json(x.rows)}));
+app.get('/api/historico',secured(['apoio','recepcao','admin'],async(req,res)=>{const x=await req.db.query(`SELECT l.id,l.status,l.conferencia_id IS NOT NULL AS adicional,CASE WHEN l.status='pendente' AND (l.authorization_revision IS NULL OR l.authorization_revision<>ar.policy_revision OR NOT a.ativo OR NOT (${ticketPolicy})) THEN 'autorizacao_invalidada' WHEN l.status='pendente' AND l.expira_em<=clock_timestamp() THEN 'expirada' ELSE l.status END status_operacional,l.criada_em,l.confirmada_em,l.cancelada_em,a.nome aluno,r.nome responsavel FROM reception.liberacoes l JOIN reception.alunos a ON a.id=l.aluno_id JOIN reception.responsaveis r ON r.id=l.responsavel_id JOIN reception.autorizacoes_retirada ar ON ar.id=l.autorizacao_id WHERE $1::boolean OR l.emitida_por=$2 ORDER BY l.criada_em DESC LIMIT 100`,[req.user.perfil!=='apoio',req.user.id]);res.json(x.rows)}));
 app.all('/api/{*path}',(_req,res)=>fail(res,404,'Rota não disponível'));
 app.get('/{*path}',(_req,res)=>res.redirect(302,'https://annaone.com.br/reception/'));
 app.use((err,req,res,next)=>error(res,err));

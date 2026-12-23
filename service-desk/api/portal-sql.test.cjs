@@ -389,5 +389,22 @@ test('Portal scope and legacy identity links in isolated PostgreSQL', {skip:!url
   await settings11(unitLink.unit_id,false,true,false,false);const reopen11=await update11(unitLink.unit_id,new11.id,'status','open','Reabrir');assert.equal(await deliver11(unitLink.unit_id,reopen11),null);
   await assert.rejects(q('SELECT * FROM anna_sd.lifecycle_events_v11'),{code:'42501'});await assert.rejects(q('SELECT * FROM anna_sd.ticket_ratings_v11'),{code:'42501'});
   await q('RESET ROLE');
+
+  // Stage 12: requester public reply, deduplication, technical notification, exact requester.
+  await db.query(fs.readFileSync(__dirname+'/requester-replies-v12.sql','utf8'));
+  const reply12=async(scope,ticket,key,msg)=>(await q('SELECT anna_sd.requester_reply_v12($1,$2,$3,$4) data',scope,ticket,key,msg)).rows[0].data;
+  const view12=async(scope,ticket)=>(await q('SELECT anna_sd.lifecycle_view_v12($1,$2,NULL) data',scope,ticket)).rows[0].data;
+  await q('SET ROLE anna_sd_api_runtime');await actor(localMaster);await update11(unitLink.unit_id,new11.id,'status','pending','Aguardando','Enviar informação');
+  await update11(unitLink.unit_id,new11.id,'assign',tech,'');
+  const replyKey=randomUUID();await assert.rejects(reply12(unitLink.unit_id,new11.id,replyKey,'Não sou o solicitante'),{code:'42501'});
+  await actor(multi);await assert.rejects(reply12(root.unit_id,new11.id,replyKey,'Escopo incorreto'),{code:'42501'});
+  assert.equal((await reply12(unitLink.unit_id,new11.id,replyKey,'Informação de teste')).replayed,false);
+  assert.equal((await reply12(unitLink.unit_id,new11.id,replyKey,'Informação de teste')).replayed,true);
+  await assert.rejects(reply12(unitLink.unit_id,new11.id,replyKey,'Texto divergente'),{code:'23505'});
+  await actor(tech);assert.equal((await view12(unitLink.unit_id,new11.id)).replies.length,1);assert.equal((await view12(unitLink.unit_id,new11.id)).can_reply,false);
+  assert.equal((await notices(unitLink.unit_id)).items.filter(n=>n.kind==='requester_reply'&&n.ticket_id===new11.id).length,1);
+  await actor(localMaster);await update11(unitLink.unit_id,new11.id,'status','resolved','Resolvido','Concluído');await update11(unitLink.unit_id,new11.id,'status','closed');
+  await actor(multi);assert.equal((await view12(unitLink.unit_id,new11.id)).can_reply,false);await assert.rejects(reply12(unitLink.unit_id,new11.id,randomUUID(),'Fechado'),{code:'22023'});
+  await assert.rejects(q('SELECT * FROM anna_sd.requester_replies_v12'),{code:'42501'});await q('RESET ROLE');
  }finally{await db.end();}
 });

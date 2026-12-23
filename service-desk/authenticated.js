@@ -5,13 +5,22 @@ const API='https://anna-service-desk-api.elisonborg.workers.dev/api/v1/tickets';
 function session(){
  try{
   const value=JSON.parse(sessionStorage.getItem(SESSION_KEY)||'null');
-  return value&&typeof value.token==='string'&&value.expiresAt>Date.now()?value:null;
+  return value&&typeof value.token==='string'&&typeof value.portalToken==='string'&&value.portalToken.split('.').length===3&&value.expiresAt>Date.now()?value:null;
  }catch(_){return null;}
 }
-function logout(){
+function logout(revoked=false){
  sessionStorage.removeItem(SESSION_KEY);
- window.location.replace('login.html');
+ window.location.replace(revoked?'login.html?revoked=1':'login.html');
 }
+async function sdFetch(url,options){
+ const r=await fetch(url,options);
+ if(r.status===401||r.status===403){
+  const d=await r.clone().json().catch(()=>null);
+  if(r.status===401||['central_authorization_required','identity_mismatch'].includes(d?.error))logout(true);
+ }
+ return r;
+}
+window.annaSdFetch=sdFetch;
 const current=session();
 if(!current){logout();}
 else{
@@ -19,11 +28,12 @@ else{
  if(user){
   user.textContent=current.email||'Conta autenticada';
   const auth=session();
-  fetch('https://anna-service-desk-api.elisonborg.workers.dev/api/v1/auth/profile',{headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{})},cache:'no-store'})
+  sdFetch('https://anna-service-desk-api.elisonborg.workers.dev/api/v1/auth/profile',{headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{})},cache:'no-store'})
    .then(response=>{if(!response.ok)throw Error('profile unavailable');return response.json();})
    .then(data=>{
     const names={master:'Administrador Master',manager:'Administrador institucional',requester:'Solicitante',technician:'Técnico',supervisor:'Supervisor'};
-    if(!session()||!names[data.profile])return;
+    if(!session()||!names[data.profile]){logout(true);return;}
+    document.documentElement.dataset.sdAuthorized='true';
     user.replaceChildren();
     const email=document.createElement('span');email.textContent=current.email||'Conta autenticada';
     const profile=document.createElement('strong');profile.textContent='Perfil: '+names[data.profile];profile.style.display='block';
@@ -38,9 +48,9 @@ else{
      const realNav=document.querySelector('.sidebar [data-view="reais"]');
      if(realNav && !new URLSearchParams(location.search).has('monitor'))realNav.click();
     }
-   }).catch(()=>{});
+   }).catch(()=>{const status=document.getElementById('sd-access-status');if(status){status.replaceChildren(document.createTextNode('Não foi possível verificar seu acesso. '));const link=document.createElement('a');link.href='login.html';link.textContent='Acessar novamente pelo Portal';status.append(link);}});
  }
- document.getElementById('session-logout')?.addEventListener('click',logout);
+ document.getElementById('session-logout')?.addEventListener('click',()=>logout());
  const masterNav=document.getElementById('master-companies-nav');
  const masterForm=document.getElementById('master-company-form');
  const masterStatus=document.getElementById('master-company-status');
@@ -159,7 +169,7 @@ else{
 
  async function masterRequest(method,body){
   const auth=session();if(!auth){logout();throw Error('Sessão expirada');}
-  const response=await fetch(masterApi,{method,headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store'});
+  const response=await sdFetch(masterApi,{method,headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store'});
   if(response.status===401){logout();throw Error('Sessão expirada');}
   if(response.status===403)throw Error('Acesso exclusivo do Administrador Master.');
   if(response.status===409)throw Error('Já existe uma empresa com esse código.');
@@ -182,10 +192,6 @@ else{
    const data=await masterRequest('GET');
    if(!Array.isArray(data.companies))throw Error('Resposta inválida da API.');
    masterNav.hidden=false;masterList.replaceChildren();
-   const select=document.getElementById('master-invite-tenant'),previous=select.value;
-   select.replaceChildren(new Option('Selecione a empresa',''));
-   for(const company of data.companies)if(company.status==='active')select.add(new Option(company.name,company.id));
-   if([...select.options].some(x=>x.value===previous))select.value=previous;
    const labels={active:'Ativa',suspended:'Suspensa',closed:'Encerrada'};
    cachedCompanies=data.companies;renderCompanyRows();
    cachedAdmins=data.administrators||[];
@@ -216,29 +222,6 @@ else{
   }catch(e){masterStatus.textContent=e.message;}
   finally{button.disabled=false;}
  });
- document.getElementById('master-invite-form')?.addEventListener('submit',async event=>{
-  event.preventDefault();
-  const tenant_id=document.getElementById('master-invite-tenant').value;
-  const email=document.getElementById('master-invite-email').value.trim().toLowerCase();
-  const name=document.getElementById('master-invite-name').value.trim();
-  const position=document.getElementById('master-invite-position').value.trim();
-  const phone=document.getElementById('master-invite-phone').value.trim();
-  const whatsapp=document.getElementById('master-invite-whatsapp').value.trim();
-  const status=document.getElementById('master-invite-status');
-  const button=document.getElementById('master-invite-send');
-  if(!tenant_id||!email||name.length<2){status.textContent='Selecione a empresa, informe o nome e o e-mail.';return;}
-  for(const [value,label] of [[phone,'Telefone'],[whatsapp,'WhatsApp']])if(value&&![10,11].includes(digits(value).length)){status.textContent=label+' deve conter DDD e 10 ou 11 dígitos.';return;}
-  button.disabled=true;status.textContent='Enviando convite...';
-  try{
-   const auth=session();if(!auth){logout();return;}
-   const response=await fetch('https://anna-service-desk-api.elisonborg.workers.dev/api/v1/master/invitations',{method:'POST',headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{}),'Content-Type':'application/json'},body:JSON.stringify({tenant_id,email,name,position,phone,whatsapp})});
-   if(response.status===401){logout();return;}
-   if(!response.ok)throw Error(response.status===403?'Convite não autorizado pelo servidor. Sua sessão pode não estar reconhecida como Master; entre novamente e, se persistir, informe o erro 403.':'Falha ao enviar convite (HTTP '+response.status+').');
-   status.textContent='Convite enviado para '+email+'. Validade: 48 horas.';
-   document.getElementById('master-invite-form').reset();
-  }catch(error){status.textContent=error.message;}
-  finally{button.disabled=false;}
- });
  document.getElementById('master-reload')?.addEventListener('click',loadMasterCompanies);
  loadMasterCompanies();
 
@@ -266,7 +249,7 @@ else{
   try{
    const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(Error('Falha ao ler imagem'));reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.readAsDataURL(file);});
    const auth=session();if(!auth){logout();return;}
-   const response=await fetch('https://anna-service-desk-api.elisonborg.workers.dev/api/v1/branding-logo/'+brandingTenant.value,{method:'POST',headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{}),'Content-Type':'application/json'},body:JSON.stringify({mime:file.type,base64})});
+   const response=await sdFetch('https://anna-service-desk-api.elisonborg.workers.dev/api/v1/branding-logo/'+brandingTenant.value,{method:'POST',headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{}),'Content-Type':'application/json'},body:JSON.stringify({mime:file.type,base64})});
    if(response.status===401){logout();return;}
    if(!response.ok)throw Error(response.status===403?'Sem permissão para enviar o logotipo.':'Falha no envio (HTTP '+response.status+').');
    const result=await response.json();brandingLogo.value=result.logo_url;updateBrandingPreview();
@@ -280,7 +263,7 @@ else{
   const headers={Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{})};
   if(tenant)headers['X-Tenant-Id']=tenant;
   if(body){headers['Content-Type']='application/json';}
-  const response=await fetch(brandingApi,{method,headers,body:body?JSON.stringify(body):undefined,cache:'no-store'});
+  const response=await sdFetch(brandingApi,{method,headers,body:body?JSON.stringify(body):undefined,cache:'no-store'});
   if(response.status===401){logout();throw Error('Sessão expirada');}
   if(!response.ok)throw Error(response.status===403?'Sem permissão para esta instituição.':'Falha na operação (HTTP '+response.status+').');
   return response.json();
@@ -332,7 +315,7 @@ else{
   const auth=session();if(!auth){logout();return;}
   unitSelect.replaceChildren(new Option('Carregando unidades...',''));
   try{
-   const response=await fetch('https://anna-service-desk-api.elisonborg.workers.dev/api/v1/units',{headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{})},cache:'no-store'});
+   const response=await sdFetch('https://anna-service-desk-api.elisonborg.workers.dev/api/v1/units',{headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{})},cache:'no-store'});
    if(response.status===401){logout();return;}
    if(!response.ok)throw Error('HTTP '+response.status);
    const data=await response.json();if(!Array.isArray(data.units))throw Error('invalid units');
@@ -351,7 +334,7 @@ else{
   const category=document.getElementById('real-category');
   const data={unit_id:unitSelect.value,category_code:category.value,category_label:category.selectedOptions[0].textContent,title:document.getElementById('real-title').value.trim(),description:document.getElementById('real-description').value.trim(),priority:document.getElementById('real-priority').value};
   try{
-   const response=await fetch(API,{method:'POST',headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{}),'Content-Type':'application/json'},body:JSON.stringify(data),cache:'no-store'});
+   const response=await sdFetch(API,{method:'POST',headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{}),'Content-Type':'application/json'},body:JSON.stringify(data),cache:'no-store'});
    if(response.status===401){logout();return;}
    if(!response.ok){createStatus.textContent=response.status===403?'Sem permissão para registrar nesta unidade.':'Falha no cadastro (HTTP '+response.status+').';return;}
    const result=await response.json();
@@ -374,7 +357,7 @@ else{
   reportStatus.textContent='Consultando registros autorizados...';
   document.getElementById('institutional-report-export').disabled=true;
   try{
-   const response=await fetch(API,{headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{})},cache:'no-store'});
+   const response=await sdFetch(API,{headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{})},cache:'no-store'});
    if(response.status===401){logout();return;}
    if(!response.ok)throw Error('HTTP '+response.status);
    const data=await response.json();if(!Array.isArray(data.tickets))throw Error('Resposta inválida');
@@ -555,7 +538,7 @@ else{
   tbody.replaceChildren();
   detail.hidden=true;detailContent.replaceChildren();
   try{
-   const response=await fetch(API,{headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{})},cache:'no-store',mode:'cors'});
+   const response=await sdFetch(API,{headers:{Authorization:'Bearer '+auth.token,...(auth.portalToken?{'X-Portal-Authorization':'Bearer '+auth.portalToken}:{})},cache:'no-store',mode:'cors'});
    if(response.status===401){logout();return;}
    if(!response.ok){status.textContent='Não foi possível consultar os chamados (HTTP '+response.status+').';return;}
    const data=await response.json();

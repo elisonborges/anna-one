@@ -1,9 +1,17 @@
 {
   "name": "anna-service-desk-api",
-  "version": "0.1.0",
+  "version": "0.12.1",
   "private": true,
-  "description": "Isolated API foundation; no public ticket endpoints",
-  "engines": { "node": ">=20" },
-  "scripts": { "start": "node server.cjs", "test": "node --test *.test.cjs" },
-  "dependencies": { "pg": "8.16.3" }
+  "description": "AnnA Service Desk \u2014 Portal identity and ticket operations",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.cjs",
+    "test": "node --test *.test.cjs"
+  },
+  "dependencies": {
+    "pg": "8.16.3",
+    "@neondatabase/serverless": "^1.0.0"
+  }
 }

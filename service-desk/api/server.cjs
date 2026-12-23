@@ -3,34 +3,41 @@
 'use strict';
 const http = require('node:http');
 const { URL } = require('node:url');
+const { AsyncLocalStorage } = require('node:async_hooks');
 const {createTicketReader} = require('./tickets.cjs');
 const {createTicketWriter} = require('./ticket-create.cjs');
 const {createUnitsReader} = require('./units.cjs');
 const {createProfileReader} = require('./profile.cjs');
-const {createLoginHandler} = require('./login.cjs');
 const {createBrandingHandler} = require('./branding.cjs');
 const {createLogoHandler} = require('./branding-logo.cjs');
 const {createMasterCompaniesHandler} = require('./master-companies.cjs');
-const {createInvitesHandler} = require('./master-invites.cjs');
 const {createTechnicalHandler} = require('./technical.cjs');
+const {createPortalExchange,authorizePortal}=require('./portal-exchange.cjs');
+const {verifyToken}=require('./auth.cjs');
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8787);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid PORT');
 
-let pool;
+// Cloudflare sockets belong to the request that opened them. Never reuse a
+// node-postgres Pool across Worker requests (including health checks).
+const requestDb = new AsyncLocalStorage();
 function getPool() {
+  const scope=requestDb.getStore();
+  if(!scope)return null;
+  let pool=scope.pool;
   if (!process.env.DATABASE_URL) return null;
   if (!pool) {
     const { Pool } = require('pg');
     pool = new Pool({
       connectionString: process.env.DATABASE_URL,
       ssl: { rejectUnauthorized: true },
-      max: 3,
-      connectionTimeoutMillis: 4000,
-      idleTimeoutMillis: 10000,
+      max: 1,
+      connectionTimeoutMillis: 9000,
+      idleTimeoutMillis: 1000,
       statement_timeout: 4000,
       application_name: 'anna-service-desk-api'
     });
+    scope.pool=pool;
     pool.on('error', () => {}); // never leak credentials in unhandled errors
   }
   return pool;
@@ -50,30 +57,29 @@ const readTickets = createTicketReader(getPool);
 const writeTicket = createTicketWriter(getPool);
 const readUnits = createUnitsReader(getPool);
 const readProfile = createProfileReader(getPool);
-const login = createLoginHandler(getPool);
+const portalExchange=createPortalExchange(getPool);
 const branding = createBrandingHandler(getPool);
 const brandingLogo = createLogoHandler(getPool);
 const masterCompanies = createMasterCompaniesHandler(getPool);
-const invites = createInvitesHandler(getPool);
 const technical = createTechnicalHandler(getPool);
 const authConfigured = () => Boolean((process.env.SD_JWT_SECRET && Buffer.byteLength(process.env.SD_JWT_SECRET) >= 32 && process.env.SD_JWT_ISSUER && process.env.SD_JWT_AUDIENCE));
-const server = http.createServer(async (req,res) => {
+async function dispatch(req,res) {
   let path;
   try { path = new URL(req.url, 'http://localhost').pathname; }
   catch (_) { res.writeHead(400); res.end(); return; }
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
   // Only the approved GitHub Pages origin may call this API from a browser.
-  const allowedOrigins=new Set(['https://elisonborges.github.io','https://annaone.com.br']);
+  const allowedOrigins=new Set(['https://elisonborges.github.io','https://annaone.com.br','https://anna-one.elisonborg.workers.dev']);
   const origin=req.headers.origin;
   if(allowedOrigins.has(origin)){
     res.setHeader('Access-Control-Allow-Origin',origin);
     res.setHeader('Vary','Origin');
     res.setHeader('Access-Control-Allow-Methods','GET, POST, PUT, PATCH, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers','Content-Type, Authorization, X-Tenant-Id');
+    res.setHeader('Access-Control-Allow-Headers','Content-Type, Authorization, X-Tenant-Id, X-Portal-Authorization');
     res.setHeader('Access-Control-Max-Age','600');
   }
-  if(req.method==='OPTIONS' && (path==='/api/v1/auth/login'||path==='/api/v1/tickets'||path==='/api/v1/units'||path==='/api/v1/auth/profile'||path==='/api/v1/admin/branding'||path==='/api/v1/master/companies'||path==='/api/v1/master/invitations'||path==='/api/v1/auth/accept-invitation'||path.startsWith('/api/v1/branding-logo/')||path.startsWith('/api/v1/technical/'))){
+  if(req.method==='OPTIONS' && (path==='/api/v1/auth/portal'||path==='/api/v1/auth/login'||path==='/api/v1/tickets'||path==='/api/v1/units'||path==='/api/v1/auth/profile'||path==='/api/v1/admin/branding'||path==='/api/v1/master/companies'||path==='/api/v1/master/invitations'||path==='/api/v1/auth/accept-invitation'||path.startsWith('/api/v1/branding-logo/')||path.startsWith('/api/v1/technical/'))){
     if(!allowedOrigins.has(origin)){
       // Origin is a public website address, not a credential. Never log request bodies or headers.
       console.warn('[service-desk/cors] preflight rejected', {
@@ -91,15 +97,28 @@ const server = http.createServer(async (req,res) => {
   if (req.method === 'GET' && path === '/health') {
     const db = await databaseStatus();
     res.writeHead(db === 'unavailable' ? 503 : 200, {'Content-Type':'application/json; charset=utf-8'});
-    res.end(JSON.stringify({service:'anna-service-desk-api',status:'foundation',database:db,auth:authConfigured() ? 'configured-not-verified' : 'not-configured'}));
+    res.end(JSON.stringify({service:'anna-service-desk-api',status:'ok',version:'0.12.1',database:db,auth:authConfigured() && process.env.SD_PORTAL_DATABASE_URL ? 'portal-only' : 'not-configured'}));
     return;
   }
-  if (req.method === 'POST' && path === '/api/v1/master/invitations') return invites(req,res,false);
-  if (req.method === 'POST' && path === '/api/v1/auth/accept-invitation') return invites(req,res,true);
+  // Account creation and authentication belong to the central Portal. Keep
+  // legacy credentials, invitations and historical data, but do not accept them.
+  if(req.method==='POST'&&['/api/v1/auth/login','/api/v1/auth/accept-invitation','/api/v1/master/invitations'].includes(path)){
+    res.writeHead(410,{'Content-Type':'application/json; charset=utf-8'});
+    res.end(JSON.stringify({error:'portal_registration_required'}));return;
+  }
+  const publicRoute=req.method==='POST'&&path==='/api/v1/auth/portal';
+  if(path.startsWith('/api/v1/')&&!publicRoute&&req.method!=='OPTIONS'){
+    const reject=(status,error)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify({error}));};
+    const actor=verifyToken(req.headers.authorization);
+    if(!actor)return reject(401,'unauthorized');
+    const principal=await authorizePortal(getPool,req.headers['x-portal-authorization']);
+    if(principal.status!==200)return reject(principal.status,principal.status===503?'identity_unavailable':'central_authorization_required');
+    if(principal.localId!==actor.id)return reject(403,'identity_mismatch');
+  }
   if ((req.method === 'GET'||req.method === 'POST'||req.method === 'PUT'||req.method === 'PATCH') && path === '/api/v1/master/companies') return masterCompanies(req,res);
   if ((req.method === 'GET'||req.method === 'POST') && path.startsWith('/api/v1/branding-logo/')) return brandingLogo(req,res,path.slice('/api/v1/branding-logo/'.length));
   if ((req.method === 'GET'||req.method === 'PUT') && path === '/api/v1/admin/branding') return branding(req,res);
-  if (req.method === 'POST' && path === '/api/v1/auth/login') return login(req,res);
+  if (req.method === 'POST' && path === '/api/v1/auth/portal') return portalExchange(req,res);
   if (req.method === 'GET' && path === '/api/v1/auth/profile') return readProfile(req,res);
   if (req.method === 'GET' && path === '/api/v1/units') return readUnits(req,res);
   if (req.method === 'GET' && path === '/api/v1/tickets') return readTickets(req,res);
@@ -107,6 +126,14 @@ const server = http.createServer(async (req,res) => {
   if (path.startsWith('/api/v1/technical/')) return technical(req,res,path);
   res.writeHead(404, {'Content-Type':'application/json; charset=utf-8'});
   res.end(JSON.stringify({error:'not_found'}));
+}
+const server=http.createServer((req,res)=>{
+ const scope={pool:null};
+ requestDb.run(scope,async()=>{
+  try{await dispatch(req,res);}
+  catch(_){if(!res.headersSent)res.writeHead(503,{'Content-Type':'application/json; charset=utf-8'});if(!res.writableEnded)res.end(JSON.stringify({error:'service_unavailable'}));}
+  finally{if(scope.pool){try{await scope.pool.end();}catch(_){}}}
+ });
 });
 if (require.main === module) server.listen(port,host,()=>console.log('AnnA Service Desk API foundation listening'));
 module.exports = {server,databaseStatus};

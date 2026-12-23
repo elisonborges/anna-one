@@ -56,17 +56,18 @@ function getPool() {
   }
   return pool;
 }
-async function databaseStatus() {
+async function databaseReadiness() {
   const db = getPool();
-  if (!db) return 'not-configured';
+  if (!db) return {database:'not-configured',inventory_history:'not-configured'};
   try {
-    // No access to customer data or schema required for connectivity probe.
-    const result = await db.query('SELECT 1 AS ok');
-    return result.rows[0]?.ok === 1 ? 'reachable' : 'unavailable';
+    // Single query on the request's own pool, no customer data access.
+    const result = await db.query("SELECT 1 AS ok, coalesce(has_function_privilege('anna_sd_api_runtime',to_regprocedure('anna_sd.inventory_history_v17(uuid,uuid,integer)'),'EXECUTE'),false) AS inventory_ok");
+    return {database:result.rows[0]?.ok===1?'reachable':'unavailable',inventory_history:result.rows[0]?.inventory_ok===true?'reachable':'unavailable'};
   } catch (_) {
-    return 'unavailable';
+    return {database:'unavailable',inventory_history:'unavailable'};
   }
 }
+async function databaseStatus(){return (await databaseReadiness()).database;}
 const readTickets = createTicketReader(getPool);
 const writeTicket = createTicketWriter(getPool);
 const readUnits = createUnitsReader(getPool);
@@ -121,9 +122,8 @@ async function dispatch(req,res) {
     return;
   }
   if (req.method === 'GET' && path === '/health') {
-    const db = await databaseStatus();
+    const {database:db,inventory_history:inventoryHistoryReady} = await databaseReadiness();
     let portal='not-configured';if(process.env.SD_PORTAL_DATABASE_URL){try{await centralContext('00000000-0000-4000-8000-000000000000',process.env);const jwks=await centralPublicKeys(process.env);if(!Array.isArray(jwks?.keys)||!jwks.keys.length)throw Error('public keys unavailable');portal='reachable';}catch(e){portal='unavailable';console.warn('[service-desk/context-health]',{code:e?.code||'internal',name:e?.name||'Error'});}}
-    let inventoryHistoryReady='not-configured';if(db==='reachable'){try{const r=await getPool().query("SELECT coalesce(has_function_privilege('anna_sd_api_runtime',to_regprocedure('anna_sd.inventory_history_v17(uuid,uuid,integer)'),'EXECUTE'),false) AS ok");inventoryHistoryReady=r.rows[0]?.ok===true?'reachable':'unavailable';}catch{inventoryHistoryReady='unavailable';}}
     res.writeHead((db === 'unavailable'||portal==='unavailable'||inventoryHistoryReady==='unavailable') ? 503 : 200, {'Content-Type':'application/json; charset=utf-8'});
     res.end(JSON.stringify({service:'anna-service-desk-api',status:'ok',version:'0.26.0',email:emailConfigured()?'configured':'not-configured',email_webhook:process.env.SD_RESEND_WEBHOOK_SECRET?'configured':'not-configured',database:db,portal_context:portal,inventory_history:inventoryHistoryReady,auth:authConfigured() && process.env.SD_PORTAL_DATABASE_URL ? 'portal-only' : 'not-configured'}));
     return;

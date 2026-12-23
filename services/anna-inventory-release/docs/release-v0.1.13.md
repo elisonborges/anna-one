@@ -1,0 +1,7 @@
+# AnnA Inventory v0.1.13 — responsabilidade patrimonial
+- Novas entregas desligadas por padrão; Master e administrador configuram por organização. A ficha do ativo abre o painel de termos.
+- Busca de responsável pelo nome no Portal: vínculo ativo, conta verificada/não bloqueada, concessão individual e liberação efetiva do Inventory. Nenhum cadastro ou permissão é criado.
+- Termo registra equipamento/patrimônio/etiqueta na entrega, destinatário, condição, finalidade e previsão opcional de devolução. Aceite somente pela conta destinatária autenticada, inclusive perfil de consulta. Administrador não pode aceitar por terceiro.
+- São permitidos cancelamento justificado antes do aceite e devolução com condição registrada após o aceite, somente por Master/admin. Uma entrega aberta por ativo; baixa bloqueada enquanto aberta. Configuração desligada impede novas entregas, não bloqueia encerramentos.
+- Consulta administrativa ou dos próprios termos; dados pessoais não acessíveis diretamente à conta de execução do banco. Histórico de transições permanente, revisão otimista, prazo brasileiro, impressão/salvar PDF pelo navegador. Trata-se de registro operacional, não assinatura qualificada.
+- Migrações aditivas 012 e central 003; a central recebe somente EXECUTE dedicado e o Inventory mantém o cadastro original. Nenhuma notificação automática. Homologar com recebedor real autorizado e impressão física antes do uso institucional.

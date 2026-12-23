@@ -17,5 +17,6 @@ export async function openStore(env,context,operation,args={}){
  if(operation==='list')return {status:200,data:{items:rows,limit,offset}};
  if(!rows.length)return {status:operation==='update'?409:404,data:{error:operation==='update'?'stale_or_missing':'not_found'}};
  return {status:operation==='create'?201:200,data:rows[0]};
- }catch(e){if(e?.code==='42501')return {status:403,data:{error:'admin_required'}};if(e?.code==='23505')return {status:409,data:{error:'duplicate_identifier'}};return {status:503,data:{error:'database_unavailable'}};}
+ }catch(e){if(e?.code==='42501')return {status:403,data:{error:'admin_required'}};if(e?.code==='23514'&&String(e.message).includes('custody_open'))return {status:409,data:{error:'custody_open'}};if(e?.code==='23505')return {status:409,data:{error:'duplicate_identifier'}};return {status:503,data:{error:'database_unavailable'}};}
 }
+

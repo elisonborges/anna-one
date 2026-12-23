@@ -1,4 +1,4 @@
-// Contrato real da API privada Service Desk v0.1. Sem endpoint público presumido.
+// Projeção mínima Service Desk v0.21, via binding Cloudflare preferencial.
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const valid=x=>typeof x==='string'&&UUID.test(x);
 const err=(status,message)=>Object.assign(new Error(message),{status});
@@ -7,6 +7,10 @@ const priorities=['low','normal','high','critical'];
 export function serviceDeskOrigin(value){
  if(typeof value!=='string'||!value)return null;
  try{const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.port||u.pathname!=='/'||u.search||u.hash||!/^([a-z0-9-]+\.)+annaone\.com\.br$/.test(u.hostname))return null;return u.origin;}catch{return null;}
+}
+export function serviceDeskAdapter(env){
+ if(typeof env?.SERVICE_DESK?.fetch==='function')return {origin:'https://service-desk.annaone.com.br',fetcher:(url,options)=>env.SERVICE_DESK.fetch(url,options)};
+ return {origin:serviceDeskOrigin(env?.SERVICE_DESK_ORIGIN),fetcher:fetch};
 }
 async function get(origin,path,token,institution,fetcher){
  const base=serviceDeskOrigin(origin);if(!base)throw err(503,'API Service Desk ainda não configurada em domínio autorizado.');

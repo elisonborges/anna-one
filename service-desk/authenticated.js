@@ -32,6 +32,7 @@ window.annaSdFetch=sdFetch;
 window.annaSdScope=()=>selectedScope;
 const current=session();
 function showView(view){
+ if(view!=='relatorios-institucionais'){const token=document.getElementById('connect-token');if(token){token.value='';document.getElementById('connect-credential').hidden=true;}}
  const nav=document.querySelector('.sidebar [data-view="'+view+'"]');
  if(!nav||nav.hidden||!activeProfile)return;
  document.querySelectorAll('.view').forEach(s=>s.hidden=s.id!==view);
@@ -556,6 +557,17 @@ if(!current){logout();}else{
  async function loadAlertSettings(){alertForm.hidden=true;if(selectedScope==='all'||activeProfile==='requester')return;try{const d=await alertSettings();if(!d.can_manage)return;document.getElementById('sla-alert-enabled').checked=d.enabled;document.getElementById('sla-alert-minutes').value=d.warning_minutes;alertForm.hidden=false;alertStatus.textContent='Configuração da unidade selecionada.';}catch(_){alertForm.hidden=true;}}
  document.querySelector('[data-view="relatorios-institucionais"]').addEventListener('click',loadAlertSettings);
  alertForm.addEventListener('submit',async e=>{e.preventDefault();const button=alertForm.querySelector('button');button.disabled=true;try{await alertSettings({enabled:document.getElementById('sla-alert-enabled').checked,warning_minutes:Number(document.getElementById('sla-alert-minutes').value)});alertStatus.textContent='Configuração salva. Histórico preservado.';}catch(e){alertStatus.textContent=e.message;}finally{button.disabled=false;}});
+ const incidentPanel=document.getElementById('connect-incidents'),incidentForm=document.getElementById('connect-incident-form'),incidentStatus=document.getElementById('connect-incident-status');let incidentConfig=null;
+ const $i=id=>document.getElementById(id);
+ function clearConnectToken(){$i('connect-token').value='';$i('connect-credential').hidden=true;}
+ function renderIncident(){const route=incidentConfig?.routes?.find(x=>x.source===$i('connect-source').value);if(!route)return;$i('connect-category').replaceChildren(...incidentConfig.services.map(s=>new Option(s.label,s.code)));if(!incidentConfig.services.some(s=>s.code===route.category_code))$i('connect-category').add(new Option(route.category_code+' (inativo)',route.category_code));$i('connect-category').value=route.category_code;$i('connect-priority').value=route.priority;$i('connect-enabled').checked=route.enabled;$i('connect-rotate').checked=false;incidentStatus.textContent=route.enabled?'Recebimento habilitado nesta unidade.':'Recebimento desabilitado nesta unidade.';}
+ async function incidentRequest(body){const a=session();if(!a)throw Error('Sessão expirada.');const r=await sdFetch(BASE+'connect/settings',{method:body?'PUT':'GET',headers:{Authorization:'Bearer '+a.token,'X-Portal-Authorization':'Bearer '+a.portalToken,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store'});if(!r.ok)throw Error(r.status===403?'Sem liberação institucional da origem ou permissão administrativa.':'Não foi possível salvar/consultar a integração.');return r.json();}
+ async function loadIncidentConfig(){incidentPanel.hidden=true;clearConnectToken();if(selectedScope==='all'||!['master','manager','supervisor'].includes(activeProfile))return;try{incidentConfig=await incidentRequest();renderIncident();incidentPanel.hidden=false;}catch(_){incidentPanel.hidden=true;}}
+ document.querySelector('[data-view="relatorios-institucionais"]').addEventListener('click',loadIncidentConfig);
+ $i('connect-source').addEventListener('change',()=>{clearConnectToken();renderIncident();});
+ $i('connect-clear').addEventListener('click',clearConnectToken);
+ $i('connect-copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($i('connect-token').value);incidentStatus.textContent='Chave copiada; armazene no produtor autorizado.';}catch(_){incidentStatus.textContent='Não foi possível copiar. Use a chave no campo protegido.';}});
+ incidentForm.addEventListener('submit',async e=>{e.preventDefault();clearConnectToken();const route=incidentConfig?.routes?.find(x=>x.source===$i('connect-source').value),enabled=$i('connect-enabled').checked,rotate=enabled&&($i('connect-rotate').checked||!route?.has_key),button=incidentForm.querySelector('button');button.disabled=true;try{const d=await incidentRequest({source:$i('connect-source').value,enabled,rotate,category_code:$i('connect-category').value,priority:$i('connect-priority').value});incidentConfig=d;renderIncident();if(d.credential){$i('connect-token').value=d.credential;$i('connect-credential').hidden=false;}incidentStatus.textContent='Integração salva. Nenhum chamado anterior alterado.';}catch(e){incidentStatus.textContent=e.message;}finally{button.disabled=false;}});
  const status=document.getElementById('real-tickets-status');
  const tbody=document.getElementById('real-tickets-body');
  const detail=document.getElementById('real-ticket-detail');

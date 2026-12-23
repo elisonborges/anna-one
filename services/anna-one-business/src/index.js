@@ -3,7 +3,7 @@ import {entitlementRoute} from './commercial-entitlements.js';
 import {checkoutRoute} from './infinitepay.js';
 import {offerRoute} from './offers.js';
 import { neon } from '@neondatabase/serverless';
-import { serviceDeskOrigin,serviceDeskTickets,verifyServiceDeskTicket } from './service-desk.js';
+import { serviceDeskAdapter,serviceDeskTickets,verifyServiceDeskTicket } from './service-desk.js';
 import { nexusOrganizations,nexusProjects,verifyNexusProject } from './nexus.js';
 
 const ORIGIN='https://annaone.com.br';
@@ -439,11 +439,11 @@ SELECT jsonb_build_object(
    if(!UUID.test(company||'')||!UUID.test(order||'')||(path!=='/v1/service-desk/status'&&!UUID.test(institution||''))||(path.endsWith('/ticket')&&!UUID.test(ticket||'')))fail(400,'Selecione empresa, ordem, instituição e chamado válidos.');
    const r=await execute(sql,tenant,user,"SELECT id FROM business.ops_orders WHERE tenant_id=$1::uuid AND company_id=$2::uuid AND id=$3::uuid AND business.hr_admin(tenant_id) AND business.ops_allowed(tenant_id,company_id)",[tenant,company,order]);
    if(!r.rows.length)fail(403,'Concessão operacional e proprietário necessários.');
-   const origin=serviceDeskOrigin(env.SERVICE_DESK_ORIGIN);
+   const {origin,fetcher}=serviceDeskAdapter(env);
    if(path.endsWith('/status'))return send({configured:Boolean(origin),read_only:true});
    if(!origin)fail(503,'API Service Desk ainda não configurada.');
    const token=request.headers.get('Authorization');
-   try{if(path.endsWith('/ticket'))return send({item:await verifyServiceDeskTicket(origin,token,institution,ticket),read_only:true});return send({items:await serviceDeskTickets(origin,token,institution),read_only:true});}catch(e){fail(e.status||503,e.message);}
+   try{if(path.endsWith('/ticket'))return send({item:await verifyServiceDeskTicket(origin,token,institution,ticket,fetcher),read_only:true});return send({items:await serviceDeskTickets(origin,token,institution,fetcher),read_only:true});}catch(e){fail(e.status||503,e.message);}
   }
   if(path==='/v1/operations/external-links'&&request.method==='GET'){
    const q=new URL(request.url).searchParams,company=q.get('company'),project=q.get('project'),order=q.get('order');
@@ -461,13 +461,13 @@ SELECT jsonb_build_object(
     try{await verifyNexusProject(request.headers.get('Authorization'),scope,ref);verificationMethod='api';}catch(e){fail(e.status||503,e.message);}
    }
    if(b.provider==='service_desk'){
-    const origin=serviceDeskOrigin(env.SERVICE_DESK_ORIGIN);
+    const {origin,fetcher}=serviceDeskAdapter(env);
     if(origin||b.verification==='api'){
      if(!origin)fail(503,'API Service Desk ainda não configurada.');
      if(!UUID.test(scope)||!UUID.test(ref))fail(400,'Selecione instituição e chamado válidos.');
      const access=await execute(sql,tenant,user,"SELECT id FROM business.ops_orders WHERE tenant_id=$1::uuid AND company_id=$2::uuid AND id=$3::uuid AND business.hr_admin(tenant_id) AND business.ops_allowed(tenant_id,company_id)",[tenant,b.company_id,order]);
      if(!access.rows.length)fail(403,'Concessão operacional e proprietário necessários.');
-     try{await verifyServiceDeskTicket(origin,request.headers.get('Authorization'),scope,ref);verificationMethod='api';}catch(e){fail(e.status||503,e.message);}
+     try{await verifyServiceDeskTicket(origin,request.headers.get('Authorization'),scope,ref,fetcher);verificationMethod='api';}catch(e){fail(e.status||503,e.message);}
     }
    }
    const r=await execute(sql,tenant,user,`INSERT INTO business.external_work_links(tenant_id,company_id,project_id,order_id,provider,external_scope,external_ref,reason,operation_id,created_by,verification_method) SELECT $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6,$7,$8,$9::uuid,$10::uuid,$11 WHERE business.hr_admin($1::uuid) AND business.ops_allowed($1::uuid,$2::uuid) AND (($3::uuid IS NOT NULL AND EXISTS(SELECT 1 FROM business.projects WHERE tenant_id=$1::uuid AND company_id=$2::uuid AND id=$3::uuid)) OR ($4::uuid IS NOT NULL AND EXISTS(SELECT 1 FROM business.ops_orders WHERE tenant_id=$1::uuid AND company_id=$2::uuid AND id=$4::uuid)) ) ON CONFLICT DO NOTHING RETURNING id`,[tenant,b.company_id,project,order,b.provider,scope,ref,reason,op,user,verificationMethod],true);if(!r.rows.length)fail(409,'Referência duplicada, registro incompatível ou acesso indisponível.');return send({item:r.rows[0]},201);

@@ -4,6 +4,8 @@ on:
     paths:
       - 'service-desk/api/**'
       - 'service-desk/tests/**'
+      - 'service-desk/backup/**'
+      - 'connect/backend/service-desk-incidents.mjs'
       - 'service-desk/authenticated.js'
       - 'service-desk/technical-real.js'
       - 'service-desk/catalog-real.js'
@@ -16,6 +18,8 @@ on:
     paths:
       - 'service-desk/api/**'
       - 'service-desk/tests/**'
+      - 'service-desk/backup/**'
+      - 'connect/backend/service-desk-incidents.mjs'
       - 'service-desk/authenticated.js'
       - 'service-desk/technical-real.js'
       - 'service-desk/catalog-real.js'
@@ -53,6 +57,37 @@ jobs:
         env:
           SD_TEST_DATABASE_URL: postgresql://sd_test:sd_test@127.0.0.1:5432/sd_test
         run: npm test
+      - name: Test encrypted recovery with both independent keys
+        working-directory: service-desk/backup
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          SD_BACKUP_DSN: postgresql://sd_test:sd_test@127.0.0.1:5432/sd_test?sslmode=disable
+        run: |
+          set -euo pipefail
+          python3 -m pip install cryptography
+          python3 -m unittest -v
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          for command in pg_dump pg_restore psql; do
+            printf '#!/bin/bash\nexec docker exec -i -e PGHOST -e PGPORT -e PGDATABASE -e PGUSER -e PGPASSWORD -e PGSSLMODE -e PGCONNECT_TIMEOUT "$POSTGRES_CONTAINER" %s "$@"\n' "$command" > "$tmp/$command"
+            chmod 700 "$tmp/$command"
+          done
+          export ANNA_SD_PG_DUMP="$tmp/pg_dump" ANNA_SD_PG_RESTORE="$tmp/pg_restore" ANNA_SD_PSQL="$tmp/psql"
+          python3 backup.py keygen "$tmp/master.key"
+          python3 backup.py keygen "$tmp/admin.key"
+          python3 backup.py backup --master-key "$tmp/master.key" --admin-key "$tmp/admin.key" --out "$tmp/synthetic.sdenc"
+          python3 backup.py verify "$tmp/synthetic.sdenc" --key "$tmp/master.key"
+          python3 backup.py verify "$tmp/synthetic.sdenc" --key "$tmp/admin.key"
+          source_counts=$(docker exec "$POSTGRES_CONTAINER" psql -U sd_test -d sd_test -Atc "SELECT (SELECT count(*) FROM anna_sd.tickets),(SELECT count(*) FROM anna_sd.ticket_events),(SELECT count(*) FROM anna_sd.incident_keys_v10),(SELECT count(*) FROM anna_sd.ticket_request_keys_v9),(SELECT count(*) FROM anna_sd.platform_users)")
+          for profile in master admin; do
+            db="sd_restore_$profile"
+            docker exec "$POSTGRES_CONTAINER" createdb -U sd_test "$db"
+            export SD_RESTORE_DSN="postgresql://sd_test:sd_test@127.0.0.1:5432/$db?sslmode=disable"
+            python3 backup.py restore "$tmp/synthetic.sdenc" --key "$tmp/$profile.key" --confirm "RESTAURAR $db"
+            target_counts=$(docker exec "$POSTGRES_CONTAINER" psql -U sd_test -d "$db" -Atc "SELECT (SELECT count(*) FROM anna_sd.tickets),(SELECT count(*) FROM anna_sd.ticket_events),(SELECT count(*) FROM anna_sd.incident_keys_v10),(SELECT count(*) FROM anna_sd.ticket_request_keys_v9),(SELECT count(*) FROM anna_sd.platform_users)")
+            test "$source_counts" = "$target_counts"
+            if python3 backup.py restore "$tmp/synthetic.sdenc" --key "$tmp/$profile.key" --confirm "RESTAURAR $db"; then exit 1; fi
+          done
       - name: Check syntax
         run: |
           node --check server.cjs

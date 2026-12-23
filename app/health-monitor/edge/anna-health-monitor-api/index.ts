@@ -40,6 +40,32 @@ Deno.serve(async(req:Request)=>{
  const h={apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json"};
  async function rest(table:string,query:Record<string,string>,method="GET",body?:any){const u=new URL(sb+"/rest/v1/"+table);for(const [k,v] of Object.entries(query))u.searchParams.set(k,v);const r=await fetch(u,{method,headers:{...h,...(method==="GET"?{}:{Prefer:"return=representation"})},...(body?{body:JSON.stringify(body)}:{}),cache:"no-store",signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error("storage_unavailable");const d=await r.json();if(!Array.isArray(d))throw Error("storage_invalid");return d}
  try{
+  if(mode==="alerts"){
+   if(!master)return reply({error:"master_required"},403);
+   if([...p.keys()].some(k=>k!=="mode"))return reply({error:"invalid_query"},400);
+   if(req.method==="GET"){
+    const r=await fetch(sb+"/rest/v1/rpc/health_monitor_alert_state_v1",{method:"POST",headers:h,body:"{}",cache:"no-store",signal:AbortSignal.timeout(12000)});
+    if(!r.ok)throw Error("alerts_unavailable");const data=await r.json();
+    if(!Array.isArray(data)||data.length>100)throw Error("alerts_invalid");
+    return reply({data,channel:"internal_panel_only"});
+   }
+   let b:any;try{b=await smallJSON(req)}catch{return reply({error:"invalid_body"},400)}
+   const fields=["service_code","revision","enabled","consecutive_required","stale_minutes","latency_limit_ms"];
+   const range=(v:any,min:number,max:number)=>Number.isInteger(v)&&v>=min&&v<=max;
+   if(Object.keys(b).length!==fields.length||!fields.every(k=>Object.hasOwn(b,k))||typeof b.service_code!=="string"||!/^[a-z0-9_]{1,80}$/.test(b.service_code)||!range(b.revision,1,2147483646)||typeof b.enabled!=="boolean"||!range(b.consecutive_required,2,5)||!range(b.stale_minutes,60,720)||!range(b.latency_limit_ms,500,60000))return reply({error:"invalid_policy"},400);
+   const r=await fetch(sb+"/rest/v1/rpc/health_monitor_alert_policy_update_v1",{method:"POST",headers:h,body:JSON.stringify({p_code:b.service_code,p_revision:b.revision,p_enabled:b.enabled,p_required:b.consecutive_required,p_stale:b.stale_minutes,p_latency:b.latency_limit_ms,p_actor:actor}),cache:"no-store",signal:AbortSignal.timeout(12000)});
+   if(!r.ok)throw Error("policy_unavailable");const result=await r.json();
+   if(result?.status==="conflict")return reply({error:"policy_conflict"},409);
+   if(result?.status==="not_found")return reply({error:"policy_not_found"},404);
+   if(!["updated","unchanged"].includes(result?.status))return reply({error:"invalid_policy"},400);
+   return reply(result);
+  }
+  if(mode==="alert_audit"){
+   if(!master)return reply({error:"master_required"},403);
+   if(req.method!=="GET")return reply({error:"method_denied"},405);
+   if([...p.keys()].some(k=>k!=="mode"))return reply({error:"invalid_query"},400);
+   return reply({data:await rest("health_monitor_alert_policy_audit",{select:"service_code,revision,actor_id,changed_at,prior,current",order:"changed_at.desc,id.desc",limit:"100"})});
+  }
   if(mode==="summary"){
    if(req.method!=="GET")return reply({error:"method_denied"},405);
    if(!master)return reply({error:"master_required"},403);

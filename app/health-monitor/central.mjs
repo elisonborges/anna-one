@@ -28,6 +28,9 @@ export function summarySamples(items){
 export const HM={
  summarySamples,
  async context(){locked=false;return request('context',{},null,{lock403:true})},
+ alerts(){return request('alerts',{},null,{lock403:true})},
+ alertAudit(){return request('alert_audit',{},null,{lock403:true})},
+ saveAlert(body){return request('alerts',{},body,{lock403:true})},
  summary(days){return request('summary',{days:String(days)},null,{lock403:true})},
  read(mode,limit,source){return request(mode,{limit:String(limit),...(source?{source}:{})},null,{lock403:true})},
  monitors(org){return request('monitors',{institution_id:org})},

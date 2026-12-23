@@ -1,0 +1,8 @@
+# AnnA Health Monitor v5.8 — alertas e prevenção
+- 28 políticas internas, no painel Master, padrão duas sondagens consecutivas, validade/gap de 180 min e lentidão de 5.000 ms.
+- Falha isolada e lentidão isolada ficam em observação; recorrência exige amostras consecutivas dentro do intervalo permitido. Dados antigos/ausentes não são falha confirmada. Amostras futuras não entram no cálculo.
+- Alterações por serviço: avaliar/pausar, 2 a 5 coletas, 60 a 720 minutos, 500 a 60.000 ms. Pausa de avaliação não desliga a coleta. Atualização de revisão concorrente retorna conflito; operação sem alteração não gera novo registro. Histórico com ator autenticado, data, valores anterior/novo e revisão.
+- Consulta a cada minuto somente com a aba aberta e visível, sem editar. Sem novo cron, destinatário, envio externo nem mudanças no coletor/Resend, outbox, histórico, regras antigas de notificação ou permissões institucionais. A avaliação interna usa sondagens reais quando disponíveis, não prova integral da operação.
+- Migração aditiva e RPCs SECURITY INVOKER; acesso exclusivo service_role, Edge revalida o Master no Portal para cada consulta/alteração. Nenhuma organização recebe indicadores globais.
+- Testes: alert-db.test.mjs, security-edge.test.mjs, summary-db.test.mjs, security-browser.test.mjs. Simulação de recorrência, lacuna, lentidão, tempo futuro, retomada, conflito, reenvio de política, auditoria e isolamento; sem alterar histórico ou enviar e-mails reais.
+- Pendências: confirmar cadência real do GitHub Actions (cron não garante horário); eventual política de envio de alertas novos precisa ser validada separadamente. Os estados da central não substituem a homologação institucional.

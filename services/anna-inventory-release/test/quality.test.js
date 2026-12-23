@@ -1,0 +1,15 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {validateQualitySettings,validateQualityQuery,quality} from '../src/quality.js';
+import {exportQualityCSV,qualityDate} from '../public/quality-model.js';
+import worker from '../src/worker.js';
+const org='11111111-1111-4111-8111-111111111111',settings={technical_days:7,physical_days:90,low_ram_gib:8,low_disk_gib:20,technical_categories:[' PC ','pc','Notebooks']};
+const json=(data,status=200)=>({data,status});
+const req=(path,method='GET',body)=>new Request('https://inventory.example'+path,{method,body:body?JSON.stringify(body):undefined});
+test('quality configuration validates ranges, exact fields and normalized categories',()=>{assert.deepEqual(validateQualitySettings(settings),{...settings,technical_categories:['notebooks','pc']});for(const v of [{...settings,technical_days:0},{...settings,physical_days:731},{...settings,low_ram_gib:'8'},{...settings,low_disk_gib:2049},{...settings,technical_categories:['bad\nvalue']},{...settings,technical_categories:Array(31).fill('PC')},{...settings,other:true}])assert.equal(validateQualitySettings(v),null);});
+test('quality query accepts bounded recognized filters and denies malformed requests',()=>{assert.deepEqual(validateQualityQuery(new URL('https://example.invalid/?filter=technical_stale&q=PC&limit=30&offset=30')),{filter:'technical_stale',q:'PC',limit:30,offset:30});for(const q of ['filter=any','limit=101','offset=-1','offset=1.5','q='+('a'.repeat(101))])assert.equal(validateQualityQuery(new URL('https://example.invalid/?'+q)),null);});
+test('quality query and settings reauthorize exact organization and proper role',async()=>{const calls=[];const auth=async(_r,_e,p)=>{calls.push(p);return {status:200,context:{organizationId:org,role:'institution_admin'}}},store=async(_e,ctx,op,args)=>{calls.push([ctx.organizationId,op,args]);return {status:200,data:{ok:true}}};
+ assert.equal((await quality(req('/api/v1/quality?filter=attention'),{},json,auth,store)).status,200);assert.equal(calls[0],'inventory.read');assert.equal(calls[1][0],org);
+ assert.equal((await quality(req('/api/v1/quality/settings','PUT',settings),{},json,auth,store)).status,200);assert.equal(calls[2],'inventory.admin');assert.deepEqual(calls[3][2].technical_categories,['notebooks','pc']);
+ assert.equal((await quality(req('/api/v1/quality/settings','PUT',settings),{},json,async()=>({status:403,error:'forbidden'}),()=>assert.fail('not authorized'))).status,403);
+ assert.equal((await worker.fetch(req('/api/v1/quality'))).status,401);});
+test('quality CSV uses Brazilian dates and prevents spreadsheet formula execution',()=>{const row={code:'INV-ABCD-1234-FFFF',name:'=HYPERLINK("x")',category:'PC',location:'@local',score:50,physical_at:'2026-12-23T01:00:00Z',alerts:['low_ram']};const csv=exportQualityCSV([row]);assert(csv.includes('"\'=HYPERLINK(""x"")"'));assert(csv.includes('"\'@local"'));assert(csv.includes('RAM abaixo do limite'));assert.equal(qualityDate(row.physical_at),'22/12/2026');});

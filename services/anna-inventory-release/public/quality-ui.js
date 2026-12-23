@@ -1,0 +1,31 @@
+import {alertLabels,physicalLabels,technicalSources,qualityDate,exportQualityCSV} from './quality-model.js';
+import {normalizeAssetCode} from './qr-labels.js?v=0.1.6';
+const $=id=>document.getElementById(id);
+const text=(id,value)=>$(id).textContent=value;
+function make(tag,txt){const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;return n;}
+const fmt=n=>n===null||n===undefined?'—':new Intl.NumberFormat('pt-BR').format(n);
+export function createQualityUI({api,state}){
+ let epoch=0,offset=0,result=null;
+ const pageSize=30;
+ function clear(){result=null;$('quality-summary').replaceChildren();$('quality-alerts').replaceChildren();$('quality-list').replaceChildren();$('quality-prev').disabled=true;$('quality-next').disabled=true;$('quality-export').disabled=true;text('quality-page','');}
+ function reset(){epoch++;offset=0;clear();$('quality-panel').hidden=true;$('quality-config').hidden=true;$('quality-filter').value='all';$('quality-query').value='';text('quality-message','');}
+ function metric(title,value,note){const m=make('article');m.className='quality-metric';const v=make('strong',value),h=make('span',title),sub=make('small',note);m.append(h,v,sub);return m;}
+ function syncSettings(data){const p=data.settings;$('quality-config').hidden=!state.org?.canAdmin;for(const k of ['technical_days','physical_days','low_ram_gib','low_disk_gib'])$('quality-'+k).value=p[k];$('quality-technical_categories').value=p.technical_categories.join('\n');text('quality-known-categories',data.categories.length?'Categorias cadastradas: '+data.categories.join(', '):'Nenhuma categoria cadastrada ainda.');}
+ function render(data){
+  result=data;const s=data.summary,summary=$('quality-summary');summary.replaceChildren(metric('Ativos',fmt(s.total),fmt(s.retired)+' baixados fora do cálculo'),metric('Qualidade documental',s.average_score===null?'—':fmt(s.average_score)+'%','Identidade, local, conferência, técnica'),metric('Com alertas',fmt(s.attention),fmt(s.complete)+' sem pendências'),metric('Conferência atual',fmt(s.physical_current)+' / '+fmt(s.total),'Confirmada no local cadastrado'),metric('Coleta atual',fmt(s.technical_current)+' / '+fmt(s.technical_expected),'Somente ativos aplicáveis'));
+  const alerts=$('quality-alerts');alerts.replaceChildren();for(const [key,label] of Object.entries(alertLabels)){const count=data.alerts[key]||0;if(!count)continue;const b=make('button',label+' ('+fmt(count)+')');b.type='button';b.className='secondary';b.onclick=()=>{$('quality-filter').value=key;offset=0;$('quality-details').open=true;load(0);};alerts.append(b);}if(!alerts.children.length)alerts.append(make('span',s.total?'Nenhum alerta encontrado.':'Nenhum ativo cadastrado para avaliar.'));
+  const target=$('quality-list');target.replaceChildren();for(const row of data.items){const tr=make('tr'),name=make('td'),code=normalizeAssetCode(row.code);if(code){const a=make('a',row.name);a.href='/inventory/?asset='+encodeURIComponent(code);name.append(a);name.append(make('small',code));}else name.textContent=row.name;tr.append(name,make('td',row.category),make('td',row.location||'Não informado'),make('td',fmt(row.score)+'%'));
+   const phys=make('td');phys.append(make('span',physicalLabels[row.physical_finding]||row.physical_finding),make('small',qualityDate(row.physical_at)||'—'));tr.append(phys);
+   const tech=make('td');tech.append(make('span',row.technical_required?(qualityDate(row.technical_at)||'Sem coleta'):'Não aplicável'));if(row.technical_source)tech.append(make('small',technicalSources[row.technical_source]||''));tr.append(tech);
+   tr.append(make('td',row.alerts.length?row.alerts.map(k=>alertLabels[k]||k).join(' · '):'Sem alertas'));target.append(tr);}
+  if(!data.items.length){const tr=make('tr'),td=make('td','Nenhum ativo neste filtro.');td.colSpan=7;tr.append(td);target.append(tr);}
+  text('quality-page','Página '+(offset/pageSize+1)+' · '+fmt(data.filtered_total)+' ativos no filtro');$('quality-prev').disabled=offset===0;$('quality-next').disabled=offset+data.items.length>=data.filtered_total;$('quality-export').disabled=!data.items.length;syncSettings(data);
+ }
+ async function load(at=0){const e=++epoch,g=state.generation,org=state.org;if(!org)return;$('quality-panel').hidden=false;$('quality-prev').disabled=true;$('quality-next').disabled=true;$('quality-export').disabled=true;text('quality-message','Calculando indicadores…');
+  try{const q=new URLSearchParams({filter:$('quality-filter').value,q:$('quality-query').value.trim(),limit:String(pageSize),offset:String(at)});const data=await api('/quality?'+q,{org});if(e!==epoch||g!==state.generation)return;offset=at;render(data);text('quality-message','Indicadores calculados na consulta. Alertas não alteram os cadastros.');}catch(error){if(e===epoch&&g===state.generation){clear();text('quality-message',error.message);}}
+ }
+ $('quality-search').onsubmit=e=>{e.preventDefault();load(0);};$('quality-filter').onchange=()=>load(0);$('quality-prev').onclick=()=>load(Math.max(0,offset-pageSize));$('quality-next').onclick=()=>load(offset+pageSize);$('quality-refresh').onclick=()=>load(offset);
+ $('quality-export').onclick=()=>{if(!result?.items.length)return;const url=URL.createObjectURL(new Blob([exportQualityCSV(result.items)],{type:'text/csv;charset=utf-8'}));const a=make('a');a.href=url;a.download='anna-inventory-qualidade-pagina-'+(offset/pageSize+1)+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+ $('quality-settings-form').onsubmit=async e=>{e.preventDefault();const g=state.generation,org=state.org;if(!org?.canAdmin)return;const body={};for(const k of ['technical_days','physical_days','low_ram_gib','low_disk_gib'])body[k]=Number($('quality-'+k).value);body.technical_categories=$('quality-technical_categories').value.split(/[\r\n]+/).map(v=>v.trim()).filter(Boolean);$('quality-save').disabled=true;try{await api('/quality/settings',{method:'PUT',body,org});if(g===state.generation){text('quality-config-message','Configuração salva. Recalculando indicadores.');await load(0);}}catch(error){if(g===state.generation)text('quality-config-message',error.message);}finally{if(g===state.generation)$('quality-save').disabled=false;}};
+ return {reset,load};
+}

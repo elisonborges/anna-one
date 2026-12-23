@@ -11,11 +11,12 @@ function pool(db){
  let lock=Promise.resolve();
  return {async connect(){let release;const prev=lock;lock=new Promise(r=>release=r);await prev;return {query:(s,p)=>db.query(s,p),release}},query:(s,p)=>db.query(s,p)};
 }
-test('real Postgres WASM and HTTP: central + tenant isolation + school withdrawal lifecycle',async t=>{
+test('real Postgres WASM and HTTP: central + tenant isolation + revision, audit and safe withdrawal',async t=>{
  const db=new PGlite(),central=new PGlite();
  await db.exec(load('./baseline.sql'));
  await db.exec("CREATE ROLE reception_runtime_v2 NOLOGIN NOINHERIT NOBYPASSRLS");
  await db.exec(load('../migrations/001_organization_scope.sql'));
+ await db.exec(load('../migrations/003_withdrawal_safety.sql'));
  await central.exec(load('./central-fixture.sql'));
  await central.exec(load('../migrations/002_central_authority.sql'));
  for(let i=0;i<6;i++)await central.query('INSERT INTO neon_auth."user" VALUES($1,$2,$3,true,false)',[ids[i],['Master','Admin A','Apoio','Portaria','Recepção','Admin B'][i],'u'+i+'@test.invalid']);
@@ -52,23 +53,44 @@ test('real Postgres WASM and HTTP: central + tenant isolation + school withdrawa
  const b=await api('alunos-cadastro',{who:5,org:B,method:'POST',body:{nome:'Aluno B',matricula:'001',turma_id:tB.id},status:201});
  const r=await api('responsaveis-cadastro',{method:'POST',body:{nome:'Responsável A',telefone:''},status:201});
  await api('autorizacoes-cadastro',{method:'POST',body:{aluno_id:b.id,responsavel_id:r.id,referencia_documental:'DOC TESTE',exige_conferencia:false},status:409});
- await api('autorizacoes-cadastro',{method:'POST',body:{aluno_id:a.id,responsavel_id:r.id,referencia_documental:'DOC TESTE',exige_conferencia:false},status:201});
+ const ar=await api('autorizacoes-cadastro',{method:'POST',body:{aluno_id:a.id,responsavel_id:r.id,referencia_documental:'DOC TESTE',exige_conferencia:false},status:201});
+ await api('autorizacoes-cadastro',{method:'POST',body:{aluno_id:a.id,responsavel_id:r.id,referencia_documental:'NAO SOBRESCREVER',exige_conferencia:false},status:409});
  await api('liberacoes',{who:2,method:'POST',body:{aluno_id:a.id,responsavel_id:r.id,motivo:'Teste',presencial:true},status:409});
- await api('autorizacoes-cadastro',{method:'PATCH',body:{aluno_id:a.id,responsavel_id:r.id,autorizada:true}});
+ const approved=await api('autorizacoes-cadastro',{method:'PATCH',body:{aluno_id:a.id,responsavel_id:r.id,revision:ar.policy_revision,action:'approve'}});
+ assert.equal(String(approved.policy_revision),'2');
  assert.equal((await api('alunos?q=Aluno',{who:2})).length,1);
  assert.equal((await api('cadastros',{who:5,org:B})).alunos[0].id,b.id);
  const ticket=await api('liberacoes',{who:2,method:'POST',body:{aluno_id:a.id,responsavel_id:r.id,motivo:'Teste autorizado',presencial:true}});
+ await api('liberacoes',{who:2,method:'POST',body:{aluno_id:a.id,responsavel_id:r.id,motivo:'Teste duplicado',presencial:true},status:409});
  await api('validar',{who:5,org:B,method:'POST',body:{code:ticket.code},status:404});
- assert.equal((await api('validar',{who:3,method:'POST',body:{code:ticket.code}})).validavel,true);
- await api('confirmar',{who:3,method:'POST',body:{code:ticket.code,conferido:true}});
+ const v=await api('validar',{who:3,method:'POST',body:{code:ticket.code}});assert.equal(v.validavel,true);assert.equal(v.motivo,undefined);
  await api('confirmar',{who:3,method:'POST',body:{code:ticket.code,conferido:true},status:409});
- assert.equal((await api('historico',{who:4})).length,1);
+ await api('confirmar',{who:1,method:'POST',body:{code:ticket.code,conferido:true,challenge:v.challenge},status:409});
+ await api('autorizacoes-cadastro',{method:'PATCH',body:{aluno_id:a.id,responsavel_id:r.id,revision:ar.policy_revision,action:'revoke',reason:'seguranca'},status:409});
+ const revoked=await api('autorizacoes-cadastro',{method:'PATCH',body:{aluno_id:a.id,responsavel_id:r.id,revision:approved.policy_revision,action:'revoke',reason:'seguranca'}});
+ await api('validar',{who:3,method:'POST',body:{code:ticket.code},status:404});
+ await api('confirmar',{who:3,method:'POST',body:{code:ticket.code,challenge:v.challenge,conferido:true},status:409});
+ const again=await api('autorizacoes-cadastro',{method:'PATCH',body:{aluno_id:a.id,responsavel_id:r.id,revision:revoked.policy_revision,action:'approve'}});
+ await api('validar',{who:3,method:'POST',body:{code:ticket.code},status:404});
+ await api('confirmar',{who:3,method:'POST',body:{code:ticket.code,challenge:v.challenge,conferido:true},status:409});
+ const ticket2=await api('liberacoes',{who:2,method:'POST',body:{aluno_id:a.id,responsavel_id:r.id,motivo:'Nova liberação',presencial:true}});
+ const v2=await api('validar',{who:3,method:'POST',body:{code:ticket2.code}});
+ await api('confirmar',{who:3,method:'POST',body:{code:ticket2.code,challenge:v2.challenge,conferido:true}});
+ await api('confirmar',{who:3,method:'POST',body:{code:ticket2.code,challenge:v2.challenge,conferido:true},status:409});
+ const history=await api('historico',{who:4});assert.equal(history.length,2);assert(history.some(x=>x.status_operacional==='autorizacao_invalidada'));assert(history.some(x=>x.status_operacional==='confirmada'));
  assert.equal((await api('historico',{who:5,org:B})).length,0);
+ await api('autorizacoes-cadastro',{method:'PATCH',body:{aluno_id:a.id,responsavel_id:r.id,revision:again.policy_revision,action:'review',referencia_documental:'DOC REVISAO',exige_conferencia:false,valida_de:'2027-02-30'},status:400});
+ const revised=await api('autorizacoes-cadastro',{method:'PATCH',body:{aluno_id:a.id,responsavel_id:r.id,revision:again.policy_revision,action:'review',referencia_documental:'DOC REVISAO',exige_conferencia:false,valida_de:'2020-01-01',valida_ate:'2020-12-31'}});
+ await api('autorizacoes-cadastro',{method:'PATCH',body:{aluno_id:a.id,responsavel_id:r.id,revision:revised.policy_revision,action:'approve'}});
+ await api('liberacoes',{who:2,method:'POST',body:{aluno_id:a.id,responsavel_id:r.id,motivo:'Vencida',presencial:true},status:409});
+ const audit=await api('auditoria');assert(audit.items.length>=10);assert(audit.items.some(x=>x.reason==='seguranca'));assert(audit.items.some(x=>x.reason==='revisao_documental'));assert(!JSON.stringify(audit).includes('DOC REVISAO'));assert(!JSON.stringify(audit).includes(ticket2.code));
+ assert.equal((await api('auditoria',{who:5,org:B})).items.length,2);
+ await api('auditoria',{who:2,status:403});
  await central.exec('RESET ROLE');await central.query('UPDATE public.user_module_permissions SET enabled=false WHERE user_id=$1',[ids[2]]);await central.exec('SET ROLE anna_reception_authority_runtime');
  await api('me',{who:2,status:403});
  const rs=await db.query('SELECT count(*)::int AS n FROM reception.alunos');assert.equal(rs.rows[0].n,0,'no org context');
  await assert.rejects(central.query('SELECT id FROM neon_auth."user"'),{code:"42501"});
- const privilege=(await db.query("SELECT has_table_privilege(current_user,'reception.credenciais','SELECT') AS raw,has_table_privilege(current_user,'reception.alunos','DELETE') AS del")).rows[0];assert.equal(privilege.raw,false);assert.equal(privilege.del,false);
+ const privilege=(await db.query("SELECT has_table_privilege(current_user,'reception.credenciais','SELECT') AS raw,has_table_privilege(current_user,'reception.alunos','DELETE') AS del")).rows[0];assert.equal(privilege.raw,false);assert.equal(privilege.del,false);const au=(await db.query("SELECT has_table_privilege(current_user,'reception.auditoria_administrativa','INSERT') AS ins,has_table_privilege(current_user,'reception.auditoria_administrativa','UPDATE') AS upd,has_table_privilege(current_user,'reception.auditoria_administrativa','DELETE') AS del")).rows[0];assert.deepEqual(au,{ins:false,upd:false,del:false});
  console.log('HTTP calls approved',calls);
  }finally{await new Promise(r=>server.close(r));await db.close();await central.close()}
 });

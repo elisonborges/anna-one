@@ -112,3 +112,17 @@ test('avaliação possui versão, liberação institucional e recibo privado',()
  assert.match(sql,/WHERE s\.institution_id=p_institution AND s\.student_id=anna_classroom\.current_student/);
  assert.match(sql,/GRANT SELECT ON TABLE anna_classroom\.evaluation_rubrics,anna_classroom\.rubric_history,anna_classroom\.evaluation_reviews,anna_classroom\.evaluation_history TO classroom_api_service/);
 });
+
+test('páginas públicas refletem o Classroom publicado e mantêm a entrada central',()=>{
+ const page=read('../../app/classroom-apresentacao.html'),gateway=read('../../app/classroom-acesso.html');
+ assert.match(gateway,/IDENTIDADE CENTRAL · ANNA CLASSROOM/);
+ assert.doesNotMatch(gateway,/IDENTIDADE CENTRAL · ANNA AGENDA/);
+ assert.match(page,/AnnA Classroom · v0\.3\.6/);
+ assert.match(page,/Biblioteca digital/);
+ assert.match(page,/Ambiente do estudante/);
+ assert.match(page,/Avisos nas telas/);
+ assert.doesNotMatch(page,/RECURSO PLANEJADO|avaliação completa e comunicação pendentes/);
+ assert.match(page,/https:\/\/annaone\.com\.br\/app\/classroom-acesso\.html/);
+ assert.match(read('../../app/modulo-preview.html'),/requestedKey==="classroom"\)\{location\.replace\("classroom-apresentacao.html"\)/);
+ assert.match(read('../../app/login-neon.html'),/params\.get\('next'\)==='classroom'\?'\.\/classroom-acesso\.html'/);
+});

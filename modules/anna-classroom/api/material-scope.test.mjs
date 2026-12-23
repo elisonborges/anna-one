@@ -26,6 +26,7 @@ test('biblioteca: escopo docente, matrícula, histórico e publicação',{skip:!
  const studentMigration=await load("database/005_student_access.sql");await owner.query(studentMigration);await owner.query(studentMigration);
  const evaluationMigration=await load("database/006_evaluation.sql");await owner.query(evaluationMigration);await owner.query(evaluationMigration);
  const materialsMigration=await load("database/007_materials.sql");await owner.query(materialsMigration);await owner.query(materialsMigration);
+ const leastPrivilege=await load("database/009_least_privilege.sql");await owner.query(leastPrivilege);await owner.query(leastPrivilege);
  const uuid=(prefix,end)=>prefix+'0000000-0000-4000-8000-00000000000'+end;
  const a=uuid('1','1'),b=uuid('1','2'),master=uuid('0','1'),manager=uuid('0','2'),teacher=uuid('0','3'),other=uuid('0','6'),agenda=uuid('2','1'),labpc=uuid('2','2');
  await owner.query('INSERT INTO neon_auth."user" VALUES($1,true,false)',[other]);

@@ -6,6 +6,14 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const send=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));};
 const validName=(x,max)=>typeof x==='string'&&x.trim().length>=1&&x.trim().length<=max;
+function parseDeadline(value){
+ if(value===null||value===undefined||value==='')return null;
+ if(typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/.test(value)&&Number.isFinite(Date.parse(value))){
+  const day=value.slice(0,10),midnight=new Date(day+'T00:00:00Z');
+  if(Number.isFinite(midnight.getTime())&&midnight.toISOString().slice(0,10)===day)return new Date(value).toISOString();
+ }
+ throw Object.assign(new Error('Prazo inválido. Informe data e horário com fuso.'),{status:400});
+}
 
 // GameLab v0.3 -> Classroom: snapshot validado no servidor. As respostas
 // corretas só ficam no banco, nunca são incluídas nas listagens públicas.
@@ -47,9 +55,10 @@ async function body(req){
 }
 async function authenticate(req,jwks,authIssuer){
  const header=req.headers.authorization||'';
+ if(header.length>8192)throw Object.assign(new Error('Token inválido'),{status:401});
  const match=/^Bearer ([A-Za-z0-9._~-]+)$/.exec(header);
  if(!match)throw Object.assign(new Error('Token obrigatório'),{status:401});
- const {payload}=await jwtVerify(match[1],jwks,{issuer:authIssuer,algorithms:['EdDSA']});
+ const {payload}=await jwtVerify(match[1],jwks,{issuer:authIssuer,algorithms:['EdDSA'],requiredClaims:['iss','sub','exp']});
  if(typeof payload.sub!=='string'||!UUID.test(payload.sub))throw Object.assign(new Error('Identidade inválida'),{status:401});
  return payload.sub;
 }
@@ -90,7 +99,7 @@ return async function handler(req,res){
  res.setHeader('X-Frame-Options','DENY');
  if(req.method==='OPTIONS')return requestedOrigin&&allowedOrigins.has(requestedOrigin)?send(res,204,{}):send(res,403,{error:'Origem não autorizada'});
  const requestUrl=new URL(req.url||'/', 'http://localhost'),pathname=requestUrl.pathname;
- if(pathname==='/health'&&req.method==='GET')return send(res,200,{status:'ok',service:'anna-classroom-api',version:'0.3.5'});
+ if(pathname==='/health'&&req.method==='GET')return send(res,200,{status:'ok',service:'anna-classroom-api',version:'0.3.6'});
  if(!['GET','POST'].includes(req.method))return send(res,405,{error:'Método não permitido'});
  if(!['/v1/classes','/v1/students','/v1/enrollments','/v1/lessons','/v1/assignments','/v1/submissions','/v1/overview','/v1/access','/v1/eduplay/share','/v1/resources/share','/v1/teaching-assignments','/v1/teaching-assignments/status','/v1/teaching-assignments/history','/v1/teacher-directory','/v1/student-directory','/v1/student-accounts','/v1/student-accounts/status','/v1/student-accounts/history','/v1/assignments/visibility','/v1/student/activities','/v1/student/submissions','/v1/student/receipts','/v1/rubrics','/v1/evaluations','/v1/evaluations/history','/v1/evaluations/save','/v1/evaluations/action','/v1/materials','/v1/materials/history','/v1/materials/action','/v1/student/materials','/v1/display','/v1/display/policy','/v1/display/revoke'].includes(pathname))return send(res,404,{error:'Rota inexistente'});
  try{
@@ -387,11 +396,10 @@ return async function handler(req,res){
     };
     if(target.username||target.password||!allowed[data.source].some(([origin,prefix])=>target.origin===origin&&target.pathname.startsWith(prefix)))return send(res,400,{error:'Somente links oficiais do módulo de origem são permitidos'});
     if(target.href.length>1024)return send(res,400,{error:'Link longo demais'});
-    const dueAt=data.due_at?new Date(data.due_at):null;
-    if(dueAt&&(!Number.isFinite(dueAt.getTime())||typeof data.due_at!=='string'))return send(res,400,{error:'Prazo inválido'});
+    const dueAt=parseDeadline(data.due_at);
     const result=await client.query(
      'INSERT INTO anna_classroom.assignments(institution_id,lesson_id,title,instructions,due_at,created_by,resource_source,resource_url) SELECT $1,$2,$3,$4,$5,$6,$7,$8 WHERE anna_classroom.can_access_lesson($6,$1,$2) RETURNING id,title,lesson_id,created_at',
-     [institutionId,data.lesson_id,data.title.trim(),(data.instructions||'').trim(),dueAt?dueAt.toISOString():null,userId,data.source,target.href]
+     [institutionId,data.lesson_id,data.title.trim(),(data.instructions||'').trim(),dueAt,userId,data.source,target.href]
     );
     if(!result.rowCount)return send(res,403,{error:'Aula fora das suas atribuições'});
     return send(res,201,{item:result.rows[0],origin:data.source});
@@ -401,18 +409,18 @@ return async function handler(req,res){
     const quiz=normalizeEduPlayQuiz(data.quiz);
     if(!quiz)return send(res,400,{error:'Quiz inválido: título, alternativas ou respostas fora dos limites'});
     if(typeof(data.instructions??'')!=='string'||(data.instructions||'').length>3000)return send(res,400,{error:'Instruções inválidas'});
-    const dueAt=data.due_at?new Date(data.due_at):null;
-    if(dueAt&&(!Number.isFinite(dueAt.getTime())||typeof data.due_at!=='string'))return send(res,400,{error:'Prazo inválido'});
+    const dueAt=parseDeadline(data.due_at);
     const created=await client.query(
      'INSERT INTO anna_classroom.assignments (institution_id,lesson_id,title,instructions,due_at,created_by,eduplay_quiz) SELECT $1,$2,$3,$4,$5,$6,$7::jsonb WHERE anna_classroom.can_access_lesson($6,$1,$2) RETURNING id,title,lesson_id,created_at',
-     [institutionId,data.lesson_id,quiz.title,(data.instructions||'').trim(),dueAt?dueAt.toISOString():null,userId,JSON.stringify(quiz)]
+     [institutionId,data.lesson_id,quiz.title,(data.instructions||'').trim(),dueAt,userId,JSON.stringify(quiz)]
     );
     if(!created.rowCount)return send(res,403,{error:'Aula fora das suas atribuições'});
     return send(res,201,{item:created.rows[0],origin:'anna-eduplay'});
    }
    if(pathname==='/v1/enrollments'){
     if(typeof data.class_id!=='string'||!UUID.test(data.class_id)||typeof data.student_id!=='string'||!UUID.test(data.student_id))return send(res,400,{error:'Turma e aluno obrigatórios'});
-    const created=await client.query('INSERT INTO anna_classroom.enrollments(institution_id,class_id,student_id) VALUES($1,$2,$3) RETURNING id,class_id,student_id,enrolled_at',[institutionId,data.class_id,data.student_id]);
+    const created=await client.query('INSERT INTO anna_classroom.enrollments(institution_id,class_id,student_id) SELECT $1,$2,$3 WHERE anna_classroom.can_manage_institution($4,$1) RETURNING id,class_id,student_id,enrolled_at',[institutionId,data.class_id,data.student_id,userId]);
+    if(!created.rowCount)return send(res,403,{error:'Acesso institucional revogado'});
     return send(res,201,{item:created.rows[0]});
    }
    if(pathname==='/v1/lessons'){
@@ -425,28 +433,26 @@ return async function handler(req,res){
    }
    if(pathname==='/v1/assignments'){
     if(typeof data.lesson_id!=='string'||!UUID.test(data.lesson_id)||!validName(data.title,150)||typeof(data.instructions??'')!=='string'||(data.instructions||'').length>5000)return send(res,400,{error:'Aula, título ou instruções inválidos'});
-    let dueAt=null;
-    if(data.due_at!==null&&data.due_at!==undefined&&data.due_at!==''){
-     if(typeof data.due_at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(data.due_at)||!Number.isFinite(Date.parse(data.due_at)))return send(res,400,{error:'Prazo inválido'});
-     dueAt=new Date(data.due_at).toISOString();
-    }
+    const dueAt=parseDeadline(data.due_at);
     const created=await client.query('INSERT INTO anna_classroom.assignments(institution_id,lesson_id,title,instructions,due_at,created_by) SELECT $1,$2,$3,$4,$5,$6 WHERE anna_classroom.can_access_lesson($6,$1,$2) RETURNING id,lesson_id,title,instructions,due_at,created_at',[institutionId,data.lesson_id,data.title.trim(),(data.instructions||'').trim(),dueAt,userId]);
     if(!created.rowCount)return send(res,403,{error:'Aula fora das suas atribuições'});
     return send(res,201,{item:created.rows[0]});
    }
    if(pathname==='/v1/classes'){
     if(!validName(data.name,120)||!Number.isInteger(data.school_year)||data.school_year<2020||data.school_year>2200)return send(res,400,{error:'Nome ou ano inválido'});
-    const created=await client.query('INSERT INTO anna_classroom.classes(institution_id,name,school_year,created_by) VALUES($1,$2,$3,$4) RETURNING id,name,school_year,created_at',[institutionId,data.name.trim(),data.school_year,userId]);
+    const created=await client.query('INSERT INTO anna_classroom.classes(institution_id,name,school_year,created_by) SELECT $1,$2,$3,$4 WHERE anna_classroom.can_manage_institution($4,$1) RETURNING id,name,school_year,created_at',[institutionId,data.name.trim(),data.school_year,userId]);
+    if(!created.rowCount)return send(res,403,{error:'Acesso institucional revogado'});
     return send(res,201,{item:created.rows[0]});
    }
    if(!validName(data.display_name,150))return send(res,400,{error:'Nome inválido'});
-   const created=await client.query('INSERT INTO anna_classroom.students(institution_id,display_name) VALUES($1,$2) RETURNING id,display_name,created_at',[institutionId,data.display_name.trim()]);
-   return send(res,201,{item:created.rows[0]});
+   const created=await client.query('INSERT INTO anna_classroom.students(institution_id,display_name) SELECT $1,$2 WHERE anna_classroom.can_manage_institution($3,$1) RETURNING id,display_name,created_at',[institutionId,data.display_name.trim(),userId]);
+   if(!created.rowCount)return send(res,403,{error:'Acesso institucional revogado'});
+    return send(res,201,{item:created.rows[0]});
   }finally{client.release();}
  }catch(e){
-  const status=e.status||(e.code==='23505'?409:(e.code==='23503'||e.code==='23514'||e.code==='23502')?400:500);
+  const status=e.status||(e.code==='23505'?409:(e.code==='23503'||e.code==='23514'||e.code==='23502'||['22007','22008','22P02'].includes(e.code))?400:500);
   // Não expor tokens, SQL, credenciais ou detalhes internos ao cliente.
-  return send(res,status,{error:status===500?'Falha interna':status===409?'Registro já existente':status===400&&e.code==='23503'?'Referência não encontrada nesta instituição':status===400&&e.code==='23514'?'Dados fora dos limites aceitos':e.message});
+  return send(res,status,{error:status===500?'Falha interna':status===409?'Registro já existente':status===400&&e.code==='23503'?'Referência não encontrada nesta instituição':status===400&&['23514','23502','22007','22008','22P02'].includes(e.code)?'Dados fora dos limites aceitos':e.message});
  }
 }
 } // createHandler: injeção exclusivamente para testes locais; produção usa configuração abaixo.

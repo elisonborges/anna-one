@@ -1,3 +1,14 @@
+# AnnA Classroom — continuidade atual (22/12/2026)
+**Referência vigente: v0.3.6 — piloto institucional publicado.** As anotações abaixo de novembro são históricas, não descrevem a implantação atual.
+
+- Repositório oficial: `elisonborges/anna-one/modules/anna-classroom`. API existente Render Free; frontend mesmo domínio Portal e Worker Cloudflare legado para ponte EduPlay. Identidade exclusiva Portal.
+- Etapas 01–07 entregam identidade e escopo institucional, atribuições docentes, acesso estudante/entregas, avaliações e devolutivas, biblioteca, avisos Connect/Display, revisão de privilégios e apresentação. Ver `docs/ETAPA_01_2026-12-22.md` até `docs/ETAPA_07_2026-12-22.md`.
+- Acesso oficial: https://annaone.com.br/app/classroom-acesso.html. Apresentação: https://annaone.com.br/app/classroom-apresentacao.html. Guia: `docs/MANUAL_OPERACIONAL.md`.
+- Migrações aditivas 003–009. Sem criação de dados reais de teste, sem habilitação institucional automática, sem novos custos.
+- Pendências: piloto de professor/estudante e tela física; DNS direto não configurado; auditar globalmente privilégios do Worker central antes de modificar; perfil central de estudante ainda usa Técnico restrito. Upload/binários, chat e aula ao vivo não disponíveis. Não misturar com Diário de Classe da Agenda.
+
+---
+
 # AnnA Classroom — ponto de continuidade
 Atualização: 07/11/2026 (horário do usuário, America/Fortaleza)
 

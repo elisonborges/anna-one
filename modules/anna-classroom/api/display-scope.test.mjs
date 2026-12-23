@@ -37,6 +37,7 @@ test('Connect/Display: política Master, publicação fixa, expiração e isolam
  INSERT INTO public.test_effective SELECT i.id,m.id,true FROM public.institutions i CROSS JOIN public.modules m WHERE m.code IN ('agenda','anna-display');`);
  await owner.query(await load('../../worker-auditoria/migrations/agenda-display-connect.sql'));
  const displayMigration=await load("database/008_display_integration.sql");await owner.query(displayMigration);await owner.query(displayMigration);
+ const leastPrivilege=await load("database/009_least_privilege.sql");await owner.query(leastPrivilege);await owner.query(leastPrivilege);
  const uuid=(prefix,end)=>prefix+'0000000-0000-4000-8000-00000000000'+end;
  const a=uuid('1','1'),b=uuid('1','2'),master=uuid('0','1'),manager=uuid('0','2'),teacher=uuid('0','3'),other=uuid('0','6'),agenda=uuid('2','1'),labpc=uuid('2','2');
  await owner.query('INSERT INTO neon_auth."user" VALUES($1,true,false)',[other]);

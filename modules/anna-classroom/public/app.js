@@ -365,7 +365,7 @@ function renderStudentActivities(target,activities){
   if(a.instructions)pane.append(element("p",a.instructions));
   if(a.resource_url)renderExternalResourceLink(pane,a.resource_url);
   if(a.submitted_at){
-   addStatus(pane,"Entrega registrada em "+new Date(a.submitted_at).toLocaleString("pt-BR",{timeZone:"America/Fortaleza"})+(a.grade===null||a.grade===undefined?" · Aguardando avaliação":" · Nota: "+a.grade));
+   addStatus(pane,"Entrega registrada em "+new Date(a.submitted_at).toLocaleString("pt-BR",{timeZone:"America/Fortaleza"})+(a.grade===null||a.grade===undefined?" · Aguardando avaliação":" · Nota: "+Number(a.grade).toLocaleString("pt-BR",{maximumFractionDigits:2})));
    if(a.feedback)pane.append(element("p","Devolutiva: "+a.feedback));
   }else if(!a.can_submit)addStatus(pane,"Prazo encerrado. Consulte o responsável pela atividade.");
   else{
@@ -487,12 +487,12 @@ function renderAtividades(target,{lessons,assignments}){
    makeForm(bridge,[
     makeSelect("Aula de destino","lesson_id",lessons.map(x=>({id:x.id,label:x.title+" · "+x.class_name})),"Selecione uma aula"),
     makeField("Orientações (opcional)","instructions","textarea",3000),
-    makeField("Prazo (opcional)","due_at","datetime-local")
+    makeField("Prazo (opcional, horário de Brasília)","due_at","datetime-local")
    ],"Publicar quiz nesta aula","/v1/eduplay/share",data=>({
     lesson_id:data.lesson_id,
     quiz,
     instructions:data.instructions,
-    due_at:data.due_at?new Date(data.due_at).toISOString():null
+    due_at:data.due_at?new Date(data.due_at+"-03:00").toISOString():null
    }),"atividades");
    bridge.querySelector('[name="instructions"]').required=false;
   }
@@ -513,11 +513,11 @@ function renderAtividades(target,{lessons,assignments}){
    makeField("Título da atividade","title","text",150),
    urlField,
    makeField("Orientações (opcional)","instructions","textarea",3000),
-   makeField("Prazo (opcional)","due_at","datetime-local")
+   makeField("Prazo (opcional, horário de Brasília)","due_at","datetime-local")
   ],"Vincular atividade","/v1/resources/share",data=>({
    source:data.source,lesson_id:data.lesson_id,title:data.title,url:data.url,
    instructions:data.instructions,
-   due_at:data.due_at?new Date(data.due_at).toISOString():null
+   due_at:data.due_at?new Date(data.due_at+"-03:00").toISOString():null
   }),"atividades");
   external.querySelector('[name="instructions"]').required=false;
   target.append(external);
@@ -533,10 +533,10 @@ function renderAtividades(target,{lessons,assignments}){
    makeSelect("Aula","lesson_id",lessons.map(x=>({id:x.id,label:x.title+" · "+x.class_name})),"Selecione uma aula"),
    makeField("Título","title","text",150),
    makeField("Instruções (opcional)","instructions","textarea",5000),
-   makeField("Prazo (opcional)","due_at","datetime-local")
+   makeField("Prazo (opcional, horário de Brasília)","due_at","datetime-local")
   ],"Salvar atividade","/v1/assignments",data=>({
    lesson_id:data.lesson_id,title:data.title,instructions:data.instructions,
-   due_at:data.due_at?new Date(data.due_at).toISOString():null
+   due_at:data.due_at?new Date(data.due_at+"-03:00").toISOString():null
   }),"atividades");
   form.querySelector('[name="instructions"]').required=false;
  }
@@ -544,7 +544,7 @@ function renderAtividades(target,{lessons,assignments}){
  const list=makeCard("Atividades cadastradas");
  renderList(list,assignments,x=>[
   x.title,
-  (x.from_eduplay?"AnnA EduPlay · ":x.resource_source==="labpc"?"Central LabPC · ":x.resource_source==="projetos-escolares"?"Projetos Escolares · ":"")+x.lesson_title+(x.due_at?" · Prazo: "+new Date(x.due_at).toLocaleDateString("pt-BR",{timeZone:"America/Fortaleza"}):"")+" · "+(x.student_visible?"Disponível aos estudantes":"Rascunho / não disponibilizada"),
+  (x.from_eduplay?"AnnA EduPlay · ":x.resource_source==="labpc"?"Central LabPC · ":x.resource_source==="projetos-escolares"?"Projetos Escolares · ":"")+x.lesson_title+(x.due_at?" · Prazo: "+new Date(x.due_at).toLocaleString("pt-BR",{timeZone:"America/Fortaleza",dateStyle:"short",timeStyle:"short"}):"")+" · "+(x.student_visible?"Disponível aos estudantes":"Rascunho / não disponibilizada"),
   x.resource_url||null
  ],"Nenhuma atividade cadastrada.",activeRole==="institution_admin"?(row,a)=>{
   const button=element("button",a.student_visible?"Retirar dos estudantes":"Disponibilizar aos estudantes","classroom-refresh");button.type="button";
@@ -734,7 +734,7 @@ function renderLibrary(target,lists,stamp){
        const history=await apiRequest("/v1/materials/history?id="+encodeURIComponent(m.id));if(!current())return;
        const details=element("details");details.open=true;details.append(element("summary","Histórico preservado"));
        const labels={created:"Criado",edited:"Editado",submitted:"Enviado",returned:"Devolvido",published:"Publicado",withdrawn:"Retirado"};
-       for(const h of history.items)details.append(element("p",labels[h.action]+" · v"+h.version+" · "+new Date(h.occurred_at).toLocaleString("pt-BR")+" · "+h.title+" — "+h.description+(h.url?" · "+h.url:""),"material-text"));
+       for(const h of history.items)details.append(element("p",labels[h.action]+" · v"+h.version+" · "+new Date(h.occurred_at).toLocaleString("pt-BR",{timeZone:"America/Fortaleza"})+" · "+h.title+" — "+h.description+(h.url?" · "+h.url:""),"material-text"));
        row.append(details);
       }catch(e){if(current())addStatus(row,e.message);}finally{btn.disabled=false;}
      });
@@ -821,6 +821,7 @@ function display(key){
  document.querySelector("#page-title").textContent=d[0];
  document.querySelector("#page-description").textContent="Ambiente de ensino da AnnA One";
  document.querySelector("#section-title").textContent=view==="inicio"?"Áreas do módulo":view==="turmas"?"Gestão de turmas, alunos e matrículas":view==="atribuicoes"?"Turmas, disciplinas e histórico":view==="estudantes"?"Contas, matrículas e histórico":view==="minhas-atividades"?"Atividades publicadas para suas turmas":view==="minhas-entregas"?"Recibos e devolutivas oficiais":view==="telas"?"Avisos institucionais autorizados":view==="biblioteca"?"Gestão e liberação de materiais digitais":view==="meus-materiais"?"Materiais publicados para suas turmas":view==="aulas"?"Planejamento de aulas":view==="atividades"?"Atividades pedagógicas":"Áreas do módulo";
+ document.querySelector(".notice").hidden=activeRole==="student"||view!=="inicio";
  const target=document.querySelector("#module-cards");target.replaceChildren();
  if(["inicio","turmas","atribuicoes","estudantes","minhas-atividades","minhas-entregas","meus-materiais","biblioteca","telas","aulas","atividades","correcoes"].includes(view)){
   const toolbar=element("div",null,"classroom-view-actions");

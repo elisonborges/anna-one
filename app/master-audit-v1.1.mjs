@@ -5,7 +5,7 @@ export const formatDate=value=>{
 const display=value=>typeof value==='string'||typeof value==='number'?String(value):'';
 export function project(item){
  if(!item||typeof item.action!=='string'||!item.action||typeof item.entity_type!=='string'||!item.entity_type||typeof item.occurred_at!=='string'||!Number.isFinite(new Date(item.occurred_at).getTime()))throw Error('Resposta de auditoria inválida.');
- return [formatDate(item.occurred_at),display(item.actor_email)||'Sistema / usuário removido',display(item.institution_name)||'—',display(item.action),display(item.entity_type)+(item.entity_id?' · '+display(item.entity_id):'')];
+ return [formatDate(item.occurred_at),display(item.actor_email)||(item.entity_type==='module_event_reference'?'Ator central não confirmado':'Sistema / usuário removido'),display(item.institution_name)||'—',display(item.action),display(item.entity_type)+(item.entity_id?' · '+display(item.entity_id):'')];
 }
 export function csvRows(rows){
  const field=v=>{let s=String(v??'');if(/^[\s\uFEFF]*[=+\-@\t\r\n]/u.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};

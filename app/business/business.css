@@ -326,3 +326,18 @@ body:has(#painel:not([hidden])) .business-footer{padding:9px 12px;font-size:11px
 #painel :is(#view-fiscal-dashboard,#view-fiscal-registry,#view-fiscal-documents,#view-fiscal-agenda,#view-ged) .metrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));}
 #painel :is(#fiscal-form,#fdoc-form,#fagenda-form,#ged-form) textarea{width:100%;background:var(--ab-bg);color:var(--ab-ink);border:1px solid var(--ab-line);border-radius:9px;padding:8px;font:inherit;min-height:60px;}
 @media(max-width:800px){#painel :is(#view-fiscal-dashboard,#view-fiscal-registry,#view-fiscal-documents,#view-fiscal-agenda,#view-ged) .metrics{grid-template-columns:repeat(2,minmax(0,1fr));}}
+
+/* Controladoria: formulários e partidas compactos, sem rolagem da página. */
+#painel #ledger-panel{min-width:0;margin-top:12px}
+#painel #ledger-panel .ledger-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;align-items:end}
+#painel #ledger-panel .ledger-form>h4,#painel #ledger-panel .ledger-lines{grid-column:1/-1}
+#painel #ledger-panel .ledger-line{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:start;margin:0 0 5px;padding:8px}
+#painel #ledger-panel .ledger-line>.btn{align-self:end}
+#painel #ledger-panel .ledger-line label,#painel #ledger-panel .ledger-form label{min-width:0;font-size:12px}
+#painel #ledger-panel .ledger-line :is(input,select),#painel #ledger-panel .ledger-form :is(input,select){min-width:0;max-width:100%;box-sizing:border-box}
+#painel #ledger-panel .ledger-form>.btn{justify-self:start}
+#painel #mp-detail form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#painel #mp-detail form>label:has(textarea),#painel #mp-detail form>p{grid-column:1/-1}
+#painel #mp-detail form>button{justify-self:start}
+@media(max-width:800px){#painel #ledger-panel .ledger-form,#painel #ledger-panel .ledger-line{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){#painel #ledger-panel .ledger-form,#painel #ledger-panel .ledger-line,#painel #mp-detail form{grid-template-columns:minmax(0,1fr)}}

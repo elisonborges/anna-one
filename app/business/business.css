@@ -322,3 +322,7 @@ body:has(#painel:not([hidden])) .business-footer{padding:9px 12px;font-size:11px
 /* Tables antigos usam table-wrap, não table-scroll; conter a largura dentro da área. */
 #painel .table-wrap{max-width:100%;min-width:0;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:thin;border:1px solid var(--ab-line);border-radius:7px;}
 #painel .business-nav-group summary:focus-visible,#business-menu-toggle:focus-visible{outline:2px solid var(--ab-accent);outline-offset:-2px;}
+
+#painel :is(#view-fiscal-dashboard,#view-fiscal-registry,#view-fiscal-documents,#view-fiscal-agenda,#view-ged) .metrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));}
+#painel :is(#fiscal-form,#fdoc-form,#fagenda-form,#ged-form) textarea{width:100%;background:var(--ab-bg);color:var(--ab-ink);border:1px solid var(--ab-line);border-radius:9px;padding:8px;font:inherit;min-height:60px;}
+@media(max-width:800px){#painel :is(#view-fiscal-dashboard,#view-fiscal-registry,#view-fiscal-documents,#view-fiscal-agenda,#view-ged) .metrics{grid-template-columns:repeat(2,minmax(0,1fr));}}

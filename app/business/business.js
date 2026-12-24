@@ -19,7 +19,7 @@ const norm=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,
 const kind=item=>['matrix','branch','independent'].includes(item.organization_kind)?item.organization_kind:'unknown';
 const labels={matrix:'Matriz',branch:'Filial',independent:'Independente',unknown:'Não informada',active:'Ativa',suspended:'Suspensa'};
 const areas=['Estrutura corporativa','Comercial e marketing','Financeiro e tesouraria','Fiscal e tributário','Contabilidade e controladoria','RH e departamento pessoal','Suprimentos e operações','Patrimônio e infraestrutura','Serviços e projetos','Governança e qualidade','Processos e automação','Estratégia e inteligência'];
-for(const [i,name] of areas.entries()){const card=node('article',undefined,'business-card');card.append(node('h3',name),node('p',i===0?'Fundação em desenvolvimento':'Planejado','module-state'));$('module-list').append(card);}
+for(const [i,name] of areas.entries()){const card=node('article',undefined,'business-card');card.append(node('h3',name),node('p',i===0?'Cadastro e vínculos em homologação':i===1||i===2?'Recursos internos em homologação':'Capacidades em evolução','module-state'));$('module-list').append(card);}
 let authClient=null, institutions=[],groups=[],groupsAvailable=false,authorized=false,loading=false,revision=0,profileRevision=0;
 const themeButton=$('theme');
 function applyTheme(dark){document.documentElement.dataset.theme=dark?'dark':'light';themeButton.setAttribute('aria-pressed',String(dark));themeButton.textContent=dark?'Tema claro':'Tema escuro';}
@@ -62,7 +62,7 @@ function renderInstitutions(){
 }
 function renderGroups(){
  const box=$('group-list');box.replaceChildren();
- txt('groups-status',!groupsAvailable?'Consulta de grupos indisponível. Não é possível determinar a quantidade.':groups.length?'Vínculos diretos registrados no Master; não representam propriedade jurídica.':'Nenhum grupo cadastrado.');
+ txt('groups-status',!groupsAvailable?'Consulta de grupos indisponível. Não é possível determinar a quantidade.':groups.length?'Vínculos diretos registrados no Master; não representam propriedade jurídica.':'Nenhum grupo vinculado às instituições autorizadas.');
  if(!groupsAvailable)return;
  for(const g of groups){const card=node('article',undefined,'business-card');card.append(node('h3',g.name||'Grupo sem nome'));const members=institutions.filter(x=>x.group_id===g.id);card.append(node('p',members.length+' vínculo(s) direto(s).','muted'));if(members.length){const ul=node('ul');for(const m of members)ul.append(node('li',m.name||'—'));card.append(ul);}box.append(card);}
 }
@@ -80,8 +80,12 @@ async function load(){
  loading=true;const rev=++revision;resetWorkspace();$('retry').disabled=true;$('refresh').disabled=true;txt('auth-status','Verificando autorização e carregando cadastro…');
  try{
   const jwt=await getJwt();await authorize(jwt);
-  const source=items(await read('/v1/admin/institutions',jwt));
-  let gs=[],available=false;try{gs=items(await read('/v1/admin/institution-groups',jwt));available=true;}catch(e){if(e instanceof AccessError)throw e;}
+  const response=await fetch(REGISTRY_URL+'/v1/master-registry',{headers:{Authorization:'Bearer '+jwt},cache:'no-store'});
+  if([401,403].includes(response.status))throw new AccessError('Acesso exige Master e vínculo Business ativo. Entre pelo Portal.');
+  if(!response.ok)throw Error('Projeção institucional indisponível.');
+  const projection=await response.json();
+  if(projection?.scope_complete!==true||!['owner','registry_editor','registry_viewer'].includes(projection.role)||!Array.isArray(projection.items)||!Array.isArray(projection.groups))throw Error('Projeção institucional não confirmada.');
+  const source=items(projection),gs=items({items:projection.groups}),available=true;
   if(rev!==revision||location.hash!=='#painel')return;
   institutions=source;groups=gs;groupsAvailable=available;authorized=true;render();$('access').hidden=true;$('workspace').hidden=false;const selected=document.querySelector('[data-view][aria-pressed="true"]')?.dataset.view||'dashboard';if(selected!=='dashboard')showView(selected);txt('data-status','Consulta protegida concluída. Dados em memória, sem gravação no navegador ou no banco.');
  }catch(e){if(rev!==revision)return;resetWorkspace();txt('auth-status',e instanceof AccessError?e.message:'Não foi possível consultar o serviço existente. Verifique a conexão e tente novamente.');}
@@ -216,9 +220,9 @@ async function refreshLinks(){
  const [data,parties]=await Promise.all([registryRequest('/v1/institution-links'),registryRequest('/v1/parties')]);if(rev!==linksRevision||!authorized)return;
  if(!Array.isArray(data?.items)||!Array.isArray(parties?.items))throw Error('Resposta cadastral inválida.');
  const rows=$('links-rows');const linked=new Set(data.items.map(x=>x.institution_id.toLowerCase()));
- for(const l of data.items){const institution=institutions.find(x=>x.id===l.institution_id);const tr=node('tr');for(const value of [institution?[institution.name,institution.client_code].filter(Boolean).join(' · '):'Instituição do Master',l.party_name,l.establishment_name?[l.establishment_name,l.cnpj].filter(Boolean).join(' · '):'Não informado',String(l.valid_from||'').slice(0,10)])tr.append(node('td',value||'—'));rows.append(tr);}
+ for(const l of data.items){const institution=institutions.find(x=>x.id===l.institution_id);const tr=node('tr');for(const value of [institution?[institution.name,institution.client_code].filter(Boolean).join(' · '):'Instituição do Master',l.party_name,l.establishment_name?[l.establishment_name,l.cnpj].filter(Boolean).join(' · '):'Não informado',String(l.valid_from||'').slice(0,10).replace(/^(\d{4})-(\d{2})-(\d{2})$/,'$3/$2/$1')])tr.append(node('td',value||'—'));rows.append(tr);}
  if(!data.items.length){const tr=node('tr'),td=node('td','Nenhum vínculo registrado.');td.colSpan=4;tr.append(td);rows.append(tr);}
- options(linkField('institution_id'),institutions.filter(x=>!linked.has(x.id.toLowerCase())).map(x=>({id:x.id,label:[x.name,x.client_code].filter(Boolean).join(' · ')})),'Selecione a instituição');
+ options(linkField('institution_id'),institutions.filter(x=>x.status==='active'&&!linked.has(x.id.toLowerCase())).map(x=>({id:x.id,label:[x.name,x.client_code].filter(Boolean).join(' · ')})),'Selecione a instituição');
  options(linkField('party_id'),parties.items.filter(p=>p.kind==='PJ'&&p.status==='active').map(p=>({id:p.id,label:[p.legal_name,p.cnpj_root].filter(Boolean).join(' · ')})),'Selecione a pessoa jurídica');
  options(linkField('establishment_id'),[],'Selecione a pessoa jurídica primeiro');linkField('establishment_id').disabled=true;
  linksForm.hidden=context.role!=='owner';$('links-content').hidden=false;linkSubmitState();txt('links-status',data.items.length+' vínculo(s) vigente(s). '+(context.role==='owner'?'Cadastro autorizado.':'Somente consulta.'));

@@ -1,0 +1,55 @@
+    // AnnA Auditoria v1.6: scoped reports and explicit Master policy, no raw payloads.
+    if (["/v1/admin/audit-report-policy","/v1/audit/institution-report","/v1/audit/institution-report/access"].includes(url.pathname)) {
+      let identity;
+      try { identity = await verifyBearer(request, env); } catch { return json({ error: "Autenticacao necessaria" }, 401, cors); }
+      if (!env.DATABASE_URL) return json({ error: "Banco indisponivel" }, 503, cors);
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const date = /^\d{4}-\d{2}-\d{2}$/;
+      const categories = ["all","administration","modules","governance","collection"];
+      const policy = url.pathname === "/v1/admin/audit-report-policy",access = url.pathname === "/v1/audit/institution-report/access";
+      try {
+        const sql = ys(env.DATABASE_URL);
+        if (access) {
+          if (request.method !== "GET") return json({ error: "Metodo invalido" }, 405, cors);
+          const rows = await sql`SELECT * FROM anna_audit.report_institutions_v1(${identity.userId}::uuid)`;
+          return json({ institutions: rows }, 200, cors);
+        }
+        if (policy) {
+          const allowed=await sql`SELECT EXISTS(SELECT 1 FROM public.platform_admins WHERE user_id=${identity.userId}::uuid) AS ok`;
+          if (!allowed[0]?.ok) return json({ error: "Acesso Master negado" }, 403, cors);
+        }
+        if (request.method === "GET") {
+          const institution=url.searchParams.get("institution_id")||"";
+          if (!uuid.test(institution)) return json({ error: "Instituicao invalida" }, 422, cors);
+          if (policy) {
+            const rows=await sql`SELECT anna_audit.report_policy_status_v1(${identity.userId}::uuid,${institution}::uuid) AS data`;
+            return json(rows[0]?.data,200,cors);
+          }
+          const from=url.searchParams.get("from")||"",to=url.searchParams.get("to")||"",category=url.searchParams.get("category")||"all";
+          const before=url.searchParams.get("before"),limitRaw=url.searchParams.get("limit")||"50";
+          if (!date.test(from)||!date.test(to)||!categories.includes(category)||(before!==null&&!/^[1-9][0-9]{0,17}$/.test(before))||!/^\d{1,3}$/.test(limitRaw)||Number(limitRaw)<1||Number(limitRaw)>100) return json({error:"Filtro invalido"},422,cors);
+          const rows=await sql`SELECT anna_audit.report_page_v1(${identity.userId}::uuid,${institution}::uuid,${from}::date,${to}::date,${category},${before}::bigint,${Number(limitRaw)}::integer) AS data`;
+          return json(rows[0]?.data,200,cors);
+        }
+        if (request.method !== (policy?"PUT":"POST")) return json({error:"Metodo invalido"},405,cors);
+        if (!(request.headers.get("content-type")||"").toLowerCase().startsWith("application/json")) return json({error:"Envie JSON"},415,cors);
+        if (Number(request.headers.get("content-length")||0)>2048) return json({error:"Dados excedem o limite"},413,cors);
+        const raw=await request.text();if(raw.length>2048)return json({error:"Dados excedem o limite"},413,cors);
+        let data;try{data=JSON.parse(raw)}catch{return json({error:"JSON invalido"},400,cors)}
+        if(!data||typeof data!=="object"||Array.isArray(data)||!uuid.test(data.institution_id||"")||data.confirmed!==true)return json({error:"Operacao invalida ou nao confirmada"},422,cors);
+        if(policy){
+          if(Object.keys(data).some(k=>!["institution_id","enabled","revision","reason","confirmed"].includes(k))||typeof data.enabled!=="boolean"||!Number.isSafeInteger(data.revision)||data.revision<0||!["pilot_authorized","operational_release","operational_pause","security_review","pilot_closed","maintenance"].includes(data.reason))return json({error:"Politica invalida"},422,cors);
+          const rows=await sql`SELECT anna_audit.report_policy_set_v1(${identity.userId}::uuid,${data.institution_id}::uuid,${data.enabled},${data.revision}::bigint,${data.reason}) AS data`;
+          return json(rows[0]?.data,200,cors);
+        }
+        if(Object.keys(data).some(k=>!["institution_id","from","to","category","request_id","confirmed"].includes(k))||!date.test(data.from||"")||!date.test(data.to||"")||!categories.includes(data.category)||!uuid.test(data.request_id||""))return json({error:"Filtro de exportacao invalido"},422,cors);
+        const rows=await sql`SELECT anna_audit.report_export_v1(${identity.userId}::uuid,${data.institution_id}::uuid,${data.from}::date,${data.to}::date,${data.category},${data.request_id}::uuid) AS data`;
+        return json(rows[0]?.data,200,cors);
+      } catch(error) {
+        if(error?.code==="42501")return json({error:"Relatorio ou politica nao autorizada"},403,cors);
+        if(error?.code==="40001"||error?.code==="23505")return json({error:"Operacao ja registrada ou revisao alterada; consulte novamente."},409,cors);
+        if(["22023","22007","22008","22P02"].includes(error?.code))return json({error:"Filtro invalido ou exportacao acima de 500 eventos. Reduza o periodo."},422,cors);
+        console.error("institution audit report failed",error?.code||"db_error");
+        return json({error:"Relatorio indisponivel"},503,cors);
+      }
+    }

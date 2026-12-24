@@ -2,21 +2,8 @@
 import {randomUUID} from 'node:crypto';
 import {neon} from '@neondatabase/serverless';
 import {pathToFileURL} from 'node:url';
-const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ID=/^[1-9][0-9]{0,17}$/;
-const actions={flow:new Set(['portal_institution_projected','display_screen_link','display_screen_revoked','issue','call','finish']),display:new Set(['credential_created','paired','rebound','revoked'])};
-const allowedKeys=new Set(['source','source_id','action','occurred_at','institution_id','actor_id']);
-const integer=v=>{const s=String(v);if(!/^\d{1,18}$/.test(s))throw Error('invalid cursor');return BigInt(s)};
-export function normalizeBatch(rows,scope){
- if(!Array.isArray(rows)||rows.length>100)throw Error('invalid batch');
- let previous=integer(scope.cursor_id);previous=previous>50n?previous-50n:0n;
- return rows.map(r=>{
-  if(!r||typeof r!=='object'||Object.keys(r).some(k=>!allowedKeys.has(k))||r.source!==scope.source||r.institution_id!==scope.institution_id||!actions[r.source]?.has(r.action)||!ID.test(String(r.source_id))||(r.actor_id!==null&&!UUID.test(r.actor_id||'')))throw Error('invalid reference');
-  const id=BigInt(r.source_id);if(id<=previous)throw Error('invalid source order');previous=id;
-  const d=new Date(r.occurred_at);if(!Number.isFinite(d.getTime()))throw Error('invalid timestamp');
-  return {source:r.source,source_id:String(r.source_id),action:r.action,occurred_at:d.toISOString(),institution_id:r.institution_id,actor_id:r.actor_id};
- });
-}
+import {UUID,actions,integer,normalizeBatch} from './collector-contract.mjs';
+export {normalizeBatch} from './collector-contract.mjs';
 const codeOf=(e,fallback)=>e?.name==='TimeoutError'||e?.name==='AbortError'?'timeout':e?.code==='42501'?'authorization_changed':fallback;
 export async function collect({central,sources,logger=console.log,makeId=randomUUID}){
  let plan;try{plan=await central.plan()}catch{logger('Central: plano indisponível. Nenhuma origem consultada.');return {failed:1,ok:0,skipped:0}}

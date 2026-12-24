@@ -9,6 +9,7 @@ on:
       - '.github/workflows/anna-audit-collector.yml'
       - 'security/audit/collector.mjs'
       - 'security/audit/reconcile.mjs'
+      - 'security/audit/collector-contract.mjs'
 permissions:
   contents: read
 concurrency:

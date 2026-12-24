@@ -1,5 +1,5 @@
 // Separate, bounded historical reconciliation. It never changes the forward cursor.
-import {normalizeBatch} from './collector.mjs';
+import {normalizeBatch} from './collector-contract.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const id=v=>{if(!/^\d{1,18}$/.test(String(v)))throw Error('invalid reconciliation id');return BigInt(v)};
 const category=(e,fallback)=>e?.name==='TimeoutError'||e?.name==='AbortError'?'timeout':e?.code==='42501'?'authorization_changed':fallback;

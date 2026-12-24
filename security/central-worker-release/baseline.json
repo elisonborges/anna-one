@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "service": "anna-one-auditoria",
+  "active_version": "60c3d29e",
+  "verified_date_brt": "2026-12-24",
+  "source": "Cloudflare Quick Edit index.js; UTF-8 text, exact clipboard copy",
+  "sha256": "47163b7c1bab8ce2ae9eb1add0f1c13562ccc33de340181d67e073cd94bcd5d1",
+  "utf8_bytes": 550454,
+  "audit_version": "1.6",
+  "required_route_markers": [
+    "/health",
+    "/v1/admin/audit-logs",
+    "/v1/admin/audit-sources",
+    "/v1/admin/audit-collection",
+    "/v1/admin/audit-report-policy",
+    "/v1/audit/institution-report",
+    "/v1/audit/institution-report/access",
+    "/v1/flow/context",
+    "/v1/nexus/context",
+    "/v1/nexus/directory",
+    "/v1/health-monitor/context",
+    "/v1/connect/native-policy",
+    "/v1/agenda/access",
+    "/v1/admin/organization-users",
+    "/v1/admin/organization-audit",
+    "/v1/admin/anna-storage",
+    "/v1/admin/organization-invitations"
+  ],
+  "automatic_deploy": false
+}

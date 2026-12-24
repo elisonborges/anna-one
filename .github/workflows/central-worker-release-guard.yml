@@ -1,0 +1,27 @@
+name: AnnA One - Proteção da publicação central
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/deploy-worker-auditoria.yml'
+      - '.github/workflows/central-worker-release-guard.yml'
+      - 'security/central-worker-release/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/deploy-worker-auditoria.yml'
+      - '.github/workflows/central-worker-release-guard.yml'
+      - 'security/central-worker-release/**'
+permissions:
+  contents: read
+jobs:
+  regressao:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Validar bloqueio e integridade em casos isolados
+        run: node --test security/central-worker-release/guard.test.mjs

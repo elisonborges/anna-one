@@ -1,105 +1,16 @@
-name: Publicar Worker AnnA One
-# Publicação autorizada Gestão Central + Agenda P0–P10.2, PR 280.
+name: Publicar Worker AnnA One (legado bloqueado)
+# O artefato central em produção não pode ser substituído por uma revisão histórica.
+# Este arquivo foi mantido para impedir reativação acidental do procedimento legado.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/deploy-worker-auditoria.yml']
 permissions:
   contents: read
 jobs:
-  deploy:
+  guard:
     runs-on: ubuntu-latest
-    services:
-      agenda-test:
-        image: postgres:18
-        env:
-          POSTGRES_USER: agenda_test
-          POSTGRES_PASSWORD: agenda_test
-          POSTGRES_DB: agenda_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U agenda_test -d agenda_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    timeout-minutes: 1
     steps:
-      - name: Obter código corrigido do Worker
-        uses: actions/checkout@v4
-        with:
-          ref: 4f517c0576eba359f21fd622e1b3f192c24993eb
-      - name: Configurar Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Instalar dependência do banco Neon
-        working-directory: worker-auditoria
+      - name: Bloquear publicação de revisão antiga
         run: |
-          npm install --no-save --no-package-lock @neondatabase/serverless pg
-      - name: Validar código e autenticação antes do deploy
-        working-directory: worker-auditoria
-        env:
-          AGENDA_TEST_DATABASE_URL: postgresql://agenda_test:agenda_test@127.0.0.1:5432/agenda_test
-        run: |
-          npm run check
-          npm test
-      - name: Testar backup criptografado e restauração em PostgreSQL descartável
-        working-directory: worker-auditoria
-        env:
-          AGENDA_TEST_DATABASE_URL: postgresql://agenda_test:agenda_test@127.0.0.1:5432/agenda_test
-        run: |
-          python3 -m pip install cryptography
-          pg_dump --version
-          python3 ../tools/anna-storage/test-backup.py
-          python3 ../tools/anna-storage/test-objects-archive.py
-
-      - name: Publicar Worker no Cloudflare
-        working-directory: worker-auditoria
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          # O GitHub pode receber o token com espaços/quebras de linha ao copiar.
-          # Normaliza sem imprimir o segredo e interrompe se ainda estiver inválido.
-          CLEAN_TOKEN="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '\r\n\t ')"
-          CLEAN_ACCOUNT="$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | tr -d '\r\n\t ')"
-          if [ -z "$CLEAN_TOKEN" ] || [ -z "$CLEAN_ACCOUNT" ]; then
-            echo "::error::Credenciais Cloudflare não configuradas nos Secrets do GitHub."
-            exit 1
-          fi
-          if ! [[ "$CLEAN_ACCOUNT" =~ ^[a-fA-F0-9]{32}$ ]]; then
-            echo "::error::CLOUDFLARE_ACCOUNT_ID inválido: deve conter 32 caracteres hexadecimais."
-            exit 1
-          fi
-          export CLOUDFLARE_API_TOKEN="$CLEAN_TOKEN"
-          export CLOUDFLARE_ACCOUNT_ID="$CLEAN_ACCOUNT"
-          npx --yes wrangler@4 deploy
-
-      - name: Verificar rotas públicas e proteção da Agenda
-        run: |
-          set -euo pipefail
-          BASE='https://anna-one-auditoria.elisonborg.workers.dev'
-          curl --fail --silent --show-error --retry 3 "$BASE/health" >/dev/null
-          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$BASE/v1/admin/institutions/00000000-0000-4000-8000-000000000000/commercial-sources")
-          test "$status" = 401 || { echo "Master commercial-sources: HTTP $status (esperado 401)"; exit 1; }
-          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$BASE/v1/flow/context")
-          test "$status" = 401 || { echo "Flow context: HTTP $status (esperado 401)"; exit 1; }
-          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$BASE/v1/nexus/context")
-          test "$status" = 401 || { echo "Nexus context: HTTP $status (esperado 401)"; exit 1; }
-          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$BASE/v1/nexus/directory")
-          test "$status" = 401 || { echo "Nexus directory: HTTP $status (esperado 401)"; exit 1; }
-          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$BASE/v1/health-monitor/context")
-          test "$status" = 401 || { echo "Health Monitor context: HTTP $status (esperado 401)"; exit 1; }
-          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$BASE/v1/connect/native-policy")
-          test "$status" = 401 || { echo "Connect native-policy: HTTP $status (esperado 401)"; exit 1; }
-          for route in organization-users organization-audit anna-storage; do
-            status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$BASE/v1/admin/$route")
-            test "$status" = 401 || { echo "Rota $route: HTTP $status (esperado 401)"; exit 1; }
-          done
-          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$BASE/v1/admin/organization-invitations")
-          test "$status" = 401 || { echo "Convites: HTTP $status (esperado 401)"; exit 1; }
-          for route in access people display study-guides/my-assignments study-guides/editorial-distribution study-guides/editorial-inbox study-guides/archive-year study-guides/daily-entries/compile study-guides/assignment-import study-guides/pending-tasks study-guides/institutional-report study-guides/print-jobs study-guides/class-diary study-guides/class-diary/calendar study-guides/class-diary/replicate study-guides/class-diary/closure study-guides/class-diary/curriculum study-guides/class-diary/interoperability study-guides/reviewer study-guides/operations-status; do
-            status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -H 'Origin: https://agenda.annaone.com.br' "$BASE/v1/agenda/$route")
-            test "$status" = 401 || { echo "Rota $route: HTTP $status (esperado 401)"; exit 1; }
-          done
+          echo "::error::Publicação legada desativada. Use a validação de integridade e o procedimento documentado em security/central-worker-release."
+          exit 1

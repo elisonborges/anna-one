@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const must = (condition, error) => { if (!condition) throw new Error(error); };
 const asBuffer = value => Buffer.isBuffer(value) ? value : Buffer.from(value,'utf8');
-const hasAllRoutes = (source, manifest) => manifest.required_route_markers.every(route => source.includes(route));
+const hasAllRoutes = (source, manifest) => manifest.required_route_markers.every(route => source.includes(route)) && (manifest.required_private_rpc_markers||[]).every(marker=>source.includes(marker));
 
 export function validateManifest(manifest) {
   must(manifest?.schema_version===1 && manifest.service==='anna-one-auditoria','Manifesto inválido');
@@ -14,6 +14,8 @@ export function validateManifest(manifest) {
   must(/^[0-9a-f]{64}$/.test(manifest.sha256||'') && Number.isSafeInteger(manifest.utf8_bytes) && manifest.utf8_bytes>0,'Digest ou tamanho inválido');
   const routes=manifest.required_route_markers;
   must(Array.isArray(routes)&&routes.length>0&&routes.every(r=>typeof r==='string'&&r.startsWith('/'))&&new Set(routes).size===routes.length,'Marcadores de rotas inválidos');
+  const rpc=manifest.required_private_rpc_markers;
+  must(rpc===undefined||(Array.isArray(rpc)&&rpc.every(x=>typeof x==='string'&&/^async [A-Za-z][A-Za-z0-9_]*\(input\)$/.test(x))&&new Set(rpc).size===rpc.length),'Marcadores RPC inválidos');
   must(manifest.automatic_deploy===false,'Publicação automática permanece bloqueada');
   return true;
 }

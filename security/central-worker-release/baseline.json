@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "service": "anna-one-auditoria",
-  "active_version": "60c3d29e",
+  "active_version": "e048b9d7",
   "verified_date_brt": "2026-12-24",
   "source": "Cloudflare Quick Edit index.js; UTF-8 text, exact clipboard copy",
-  "sha256": "47163b7c1bab8ce2ae9eb1add0f1c13562ccc33de340181d67e073cd94bcd5d1",
-  "utf8_bytes": 550454,
+  "sha256": "27629b392e3fe7cfe983d467e28ac92e094a0a41018d0a7ad1fe7f555f089dc5",
+  "utf8_bytes": 553566,
   "audit_version": "1.6",
   "required_route_markers": [
     "/health",
@@ -26,5 +26,10 @@
     "/v1/admin/anna-storage",
     "/v1/admin/organization-invitations"
   ],
-  "automatic_deploy": false
+  "automatic_deploy": false,
+  "required_private_rpc_markers": [
+    "async analyticsInstitutionContextV1(input)",
+    "async displayScreenEntitlementV1(input)"
+  ],
+  "release_note": "Inserção isolada de autorização institucional Analytics v0.3.7; os 550454 bytes anteriores permanecem idênticos."
 }

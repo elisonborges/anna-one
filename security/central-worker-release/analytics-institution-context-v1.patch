@@ -1,0 +1,35 @@
+  // AnnA Analytics: private service-binding entitlement; never accepts client identity or an aggregate module list.
+  async analyticsInstitutionContextV1(input) {
+    const fail=(status,error)=>({status,authenticated:false,error});
+    const bearer=input?.authorization;
+    if (!input || typeof input!=="object" || Array.isArray(input) || Object.keys(input).length!==1 || typeof bearer!=="string" || bearer.length>8192 || !/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(bearer)) return fail(401,"portal_session_invalid");
+    if (!this.env.DATABASE_URL) return fail(503,"portal_unavailable");
+    let identity;
+    try {
+      identity=await verifyBearer(new Request("https://anna-one-auditoria.elisonborg.workers.dev/v1/auth/verify",{headers:{Authorization:bearer}}),this.env);
+    } catch { return fail(401,"portal_session_invalid"); }
+    if (!identity || typeof identity.userId!=="string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identity.userId)) return fail(401,"portal_session_invalid");
+    try {
+      const sql=ys(this.env.DATABASE_URL), userId=identity.userId;
+      const accounts=await sql`SELECT id,"emailVerified" AS verified,COALESCE(banned,false) AS banned FROM neon_auth."user" WHERE id=${userId}::uuid`;
+      if (!accounts[0] || accounts[0].verified!==true || accounts[0].banned!==false) return fail(403,"account_unavailable");
+      const admins=await sql`SELECT EXISTS(SELECT 1 FROM public.platform_admins WHERE user_id=${userId}::uuid) AS master`;
+      const master=admins[0]?.master===true;
+      const rows=master
+        ? await sql`SELECT id,'master'::text AS role FROM public.institutions WHERE status='active' ORDER BY id LIMIT 1000`
+        : await sql`SELECT DISTINCT i.id,CASE WHEN mb.role='institution_admin' THEN 'institution_admin' ELSE 'consultation' END AS role
+            FROM public.memberships mb
+            JOIN public.institutions i ON i.id=mb.institution_id
+            JOIN business.master_effective_institution_modules im ON im.institution_id=i.id AND im.enabled=true
+            JOIN public.modules mo ON mo.id=im.module_id AND mo.code='anna-analytics' AND mo.status='available'
+            JOIN public.user_module_permissions up ON up.institution_id=i.id AND up.user_id=mb.user_id AND up.module_id=mo.id AND up.enabled=true
+            WHERE mb.user_id=${userId}::uuid AND mb.active=true AND i.status='active'
+              AND mb.role IN ('institution_admin','manager','teacher','technician')
+              AND (i.parent_institution_id IS NULL OR EXISTS(
+                SELECT 1 FROM public.institutions parent
+                JOIN business.master_effective_institution_modules pim ON pim.institution_id=parent.id AND pim.module_id=mo.id AND pim.enabled=true
+                WHERE parent.id=i.parent_institution_id AND parent.status='active'))
+            ORDER BY i.id LIMIT 100`;
+      return {status:200,authenticated:true,master,user_id:userId,institutions:rows.map(r=>({id:String(r.id),role:r.role})),scope:"analytics-institution-context-v1"};
+    } catch { return fail(503,"portal_unavailable"); }
+  }

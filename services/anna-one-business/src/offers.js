@@ -1,3 +1,4 @@
+import {contractCommand} from './commercial-command.js';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const code=v=>typeof v==='string'&&/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(v);
 const text=(v,max)=>typeof v==='string'&&v.trim().length>0&&v.trim().length<=max;
@@ -15,6 +16,7 @@ export function validContract(b){return !!(base(b)&&typeof b.customer_id==='stri
 export async function offerRoute({path,request,env,sql,tenant,user,execute,body,fail,send,masterLicenseModules}){
  if(!path.startsWith('/v1/commercial-offers'))return null;
  const exec=(q,p=[],serial=false)=>execute(sql,tenant,user,q,p,serial);
+ const command=(kind,id,payload)=>contractCommand({execute,sql,tenant,user,fail,send},kind,id,payload,true);
  const owner=await exec('SELECT 1');if(owner.role!=='owner')fail(403,'Ofertas restritas ao proprietário.');
  if(path==='/v1/commercial-offers/modules'&&request.method==='GET')return send({items:await masterLicenseModules(request,env)});
  if(path==='/v1/commercial-offers'&&request.method==='GET'){
@@ -32,20 +34,17 @@ export async function offerRoute({path,request,env,sql,tenant,user,execute,body,
   const b=await body(request,16384);if(!validOffer(b))fail(400,'Confira oferta, vigência, quantidades e itens.');
   const modules=b.items.some(x=>x.module_id)?await masterLicenseModules(request,env):[];
   const items=b.items.map(x=>{const m=x.module_id?modules.find(m=>m.id.toLowerCase()===x.module_id.toLowerCase()):null;if(x.module_id&&!m)fail(400,'Módulo não disponível no Master.');return {item_id:x.item_id,price_from:x.price_from,quantity:x.quantity,module_id:m?.id??null,module_code:m?.code??null};});
-  const r=await exec('SELECT * FROM business.create_commercial_offer($1::uuid,$2::uuid,$3,$4,$5,$6,$7::int,$8::int,$9::date,$10::date,$11::int,$12::jsonb,$13::uuid)',[b.seller_id,b.list_id,b.code,b.name,b.kind,b.scope_unit,b.min_quantity,b.max_quantity,b.valid_from,b.valid_until,b.discount_bp,JSON.stringify(items),b.request_id],true);
-  if(r.role!=='owner')fail(403,'Ofertas restritas ao proprietário.');if(!r.rows.length)fail(409,'Oferta duplicada ou preços incompatíveis.');return send({item:r.rows[0]},201);
+  return command('offer_create',b.request_id,{seller_id:b.seller_id,list_id:b.list_id,code:b.code,name:b.name,kind:b.kind,scope_unit:b.scope_unit,min_quantity:b.min_quantity,max_quantity:b.max_quantity,valid_from:b.valid_from,valid_until:b.valid_until,discount_bp:b.discount_bp,items});
  }
  const contract=path.match(/^\/v1\/commercial-offers\/([^/]+)\/contract$/);
  if(contract&&uuid.test(contract[1])&&request.method==='POST'){
   const b=await body(request);if(!validContract(b))fail(400,'Confira cliente, quantidade e cupom.');
-  const r=await exec('SELECT proposal_id,proposal_code::text,total::text FROM business.create_offer_proposal($1::uuid,$2::uuid,$3::int,$4,$5::uuid)',[contract[1],b.customer_id,b.quantity,b.coupon||'',b.request_id],true);
-  if(r.role!=='owner')fail(403,'Contratação restrita ao proprietário.');if(!r.rows.length)fail(409,'Oferta, cupom, cliente ou preço indisponível.');return send({item:r.rows[0]},201);
+  return command('offer_propose',b.request_id,{id:contract[1],customer_id:b.customer_id,quantity:b.quantity,coupon:b.coupon||''});
  }
  const m=path.match(/^\/v1\/commercial-offers\/([^/]+)\/(promotions|revoke)$/);
  if(m&&uuid.test(m[1])&&request.method==='POST'){
   const b=await body(request),promo=m[2]==='promotions';if(!(promo?validPromotion(b):validRevocation(b)))fail(400,'Confira os dados.');
-  const r=await exec(promo?'SELECT * FROM business.add_offer_promotion($1::uuid,$2,$3,$4::int,$5::date,$6::date,$7,$8::uuid)':'SELECT * FROM business.revoke_commercial_offer($1::uuid,$2,$3::uuid)',promo?[m[1],b.code,b.kind,b.discount_bp,b.valid_from,b.valid_until,b.reason,b.request_id]:[m[1],b.reason,b.request_id],true);
-  if(r.role!=='owner')fail(403,'Ofertas restritas ao proprietário.');if(!r.rows.length)fail(409,'Oferta indisponível ou registro duplicado.');return send({item:r.rows[0]},201);
+  return promo?command('offer_promotion',b.request_id,{id:m[1],code:b.code,kind:b.kind,discount_bp:b.discount_bp,valid_from:b.valid_from,valid_until:b.valid_until,reason:b.reason}):command('offer_revoke',b.request_id,{id:m[1],reason:b.reason});
  }
  return send({error:'Rota não encontrada.'},404);
 }

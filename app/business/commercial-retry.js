@@ -1,7 +1,7 @@
 // Only pending commercial commands are remembered, in the active tab's memory.
 // SHA-256 of canonical payload avoids retaining customer text in the retry map.
 const ID='[0-9a-fA-F-]{36}';
-const PATH=new RegExp('^/v1/(?:catalog/categories|catalog/items(?:/'+ID+'/update)?|price-lists|price-entries(?:/'+ID+'/close)?|crm/opportunities(?:/'+ID+'/(?:update|interactions))?|proposals(?:/'+ID+'/advance)?)$');
+const PATH=new RegExp('^/v1/(?:catalog/categories|catalog/items(?:/'+ID+'/update)?|price-lists|price-entries(?:/'+ID+'/close)?|crm/opportunities(?:/'+ID+'/(?:update|interactions))?|proposals(?:/'+ID+'/advance)?|contracts(?:/'+ID+'/(?:advance|amendments))?|contract-amendments/'+ID+'/decide|license-rights(?:/'+ID+'/revoke)?|license-allocations(?:/'+ID+'/release)?|commercial-offers(?:/'+ID+'/(?:contract|promotions|revoke))?)$');
 function canonical(v){
  if(Array.isArray(v))return v.map(canonical);
  if(v&&typeof v==='object')return Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])]));

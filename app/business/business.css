@@ -341,3 +341,15 @@ body:has(#painel:not([hidden])) .business-footer{padding:9px 12px;font-size:11px
 #painel #mp-detail form>button{justify-self:start}
 @media(max-width:800px){#painel #ledger-panel .ledger-form,#painel #ledger-panel .ledger-line{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){#painel #ledger-panel .ledger-form,#painel #ledger-panel .ledger-line,#painel #mp-detail form{grid-template-columns:minmax(0,1fr)}}
+
+/* RH, DP e folha: mesma estrutura de campos, compacto e responsivo. */
+#painel :is(#hr-content,#dp-content,#payroll-content){min-width:0}
+#painel :is(#hr-content,#dp-content,#payroll-content) .corporate-box{margin-block:10px;padding:12px;min-width:0}
+#painel :is(#hr-content,#dp-content,#payroll-content) form.corporate-box .filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:8px}
+#painel :is(#hr-content,#dp-content,#payroll-content) form.corporate-box .filters>label{min-width:0;overflow-wrap:anywhere}
+#painel :is(#hr-content,#dp-content,#payroll-content) :is(input,select){min-width:0;max-width:100%;box-sizing:border-box}
+#painel #payroll-content :is(pre,p){overflow-wrap:anywhere;white-space:pre-wrap}
+#painel :is(#hr-content,#dp-content,#payroll-content) .business-card{overflow-wrap:anywhere}
+#painel :is(#hr-content,#dp-content,#payroll-content) form.corporate-box .filters>label:has(input[type=checkbox]){align-self:end}
+@media(max-width:800px){#painel :is(#hr-content,#dp-content,#payroll-content) form.corporate-box .filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){#painel :is(#hr-content,#dp-content,#payroll-content) form.corporate-box .filters{grid-template-columns:minmax(0,1fr)}}

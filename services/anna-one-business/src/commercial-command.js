@@ -39,3 +39,10 @@ export async function managementCommand({execute,sql,tenant,user,fail,send},kind
  if(!result?.item||typeof result.item!=='object'||Array.isArray(result.item)||typeof result.reused!=='boolean')fail(503,'Recibo gerencial não confirmado. Consulte os registros antes de repetir.');
  return send({item:result.item,reused:result.reused},result.reused||!created?200:201);
 }
+
+export async function personnelCommand({execute,sql,tenant,user,fail,send},kind,id,payload,created=false){
+ const r=await execute(sql,tenant,user,'SELECT item,reused FROM business.run_personnel_command($1,$2::uuid,$3::jsonb)',[kind,id,JSON.stringify(payload)],true);
+ const result=r.rows[0];
+ if(!result?.item||typeof result.item!=='object'||Array.isArray(result.item)||typeof result.reused!=='boolean')fail(503,'Recibo de RH ou folha não confirmado. Consulte os registros antes de repetir.');
+ return send({item:result.item,reused:result.reused},result.reused||!created?200:201);
+}

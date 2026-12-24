@@ -28,6 +28,10 @@ with sync_playwright() as p:
                     state['approved']=d['approved'];state['revision']+=1
                     state['history'].insert(0,{'revision':state['revision'],'approved':d['approved'],'reason':d['reason'],'actor_user_id':ACTOR,'reviewed':d['reviewed'],'disabled_properties':0,'occurred_at':'2026-12-24T04:00:00Z'})
                 return response({'organization':ORG,**state})
+            if u.path=='/v1/privacy/retention':
+                q=urllib.parse.parse_qs(u.query)
+                assert req.method=='GET' and q['organization']==[ORG]
+                return response({'organization':ORG,'preview_only':True,'automatic_deletion':False,'raw':{'total':10,'eligible':2},'usage':{'total':20,'eligible':3},'raw_cutoff':'2026-09-25T04:00:00Z','usage_cutoff':'2025-12-24'})
             if u.path=='/v1/properties': return response({'tenant':'Piloto fictício','collection_approved':state['approved'],'properties':[{'id':PROP,'name':'Site de teste','origin':'https://invalid.example','category':'web','enabled':False}]})
             if u.path=='/v1/report': return response({'tenant':'Piloto fictício','days':7,'property':None,'metrics':{'views':0,'sessions':0,'visitors':0,'active_seconds':0,'conversions':0},'properties':[],'daily':[],'usage':{'accepted':0,'rejected':0,'duplicates':0}})
             return route.fulfill(status=200,body='',content_type='text/css' if u.path.endswith('.css') else 'text/plain')
@@ -36,6 +40,15 @@ with sync_playwright() as p:
         page.goto('https://annaone.com.br/app/analytics-acesso.html')
         page.get_by_text('Coleta bloqueada',exact=True).wait_for()
         assert page.locator('#gov-action').is_disabled()
+        page.locator('#retention-preview').click()
+        page.get_by_text('Simulação concluída. Nenhum registro alterado.',exact=True).wait_for()
+        assert '2 elegível(is) de 10 registro(s)' in page.locator('#retention-result').inner_text()
+        assert '3 elegível(is) de 20 registro(s)' in page.locator('#retention-result').inner_text()
+        page.locator('#retention-raw').select_option('365')
+        page.locator('#retention-usage').select_option('90')
+        page.locator('#retention-preview').click()
+        page.get_by_text('O prazo dos contadores não pode ser menor que o dos eventos.',exact=True).wait_for()
+        assert len(posts)==0
         page.locator('#gov-reason').fill('Revisão fictícia autorizada')
         assert page.locator('#gov-action').is_disabled()
         page.locator('#gov-reviewed').check()
@@ -55,7 +68,9 @@ with sync_playwright() as p:
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         denied[0]=True; page.reload(); page.get_by_text('Piloto exclusivo Master. Acesso não liberado.',exact=True).wait_for()
         assert not page.locator('#collection-governance').is_visible()
+        assert not page.locator('#retention-panel').is_visible()
         assert not errors,errors
-        print(f'{width}x{height}: aprovação, revogação, justificativa, propriedade desativada, histórico, não Master e largura OK')
+        print(f'{width}x{height}: aprovação, revogação, justificativa, propriedade desativada, histórico, retenção somente leitura, não Master e largura OK')
         page.close()
     browser.close()
+

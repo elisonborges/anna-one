@@ -7,15 +7,15 @@ const homeCards=[...home.matchAll(H)].map(m=>m[0]),hubCards=[...hub.matchAll(D)]
 const title=c=>c.match(/<h3>(.*?)<\/h3>/)?.[1],code=c=>c.match(/data-module-code="([^"]+)"/)?.[1];
 const codes=hubCards.map(code).filter(Boolean);
 assert.equal(new Set(codes).size,codes.length,'unique canonical codes');
-const expected=["agenda","anna-display","anna-flow","anna-recepcao","avaliacoes","chat-em-sala","deploy","dispositivos","e-books","health-monitor","indicadores","inventario","labmanager","labpc","logs-e-auditoria","mensagens","monitoramento","nexus","nuvem","personalizacao","programacao","projetos-escolares","projetos-maker","relatorios","robotica","seguranca","service-desk","turmas-e-alunos","usuarios","visitantes"];
-assert.deepEqual([...codes].sort(),expected,'central catalog includes AnnA Recepção 2026-12-23');
+const expected=["agenda","anna-analytics","anna-display","anna-flow","anna-recepcao","avaliacoes","chat-em-sala","deploy","dispositivos","e-books","health-monitor","indicadores","inventario","labmanager","labpc","logs-e-auditoria","mensagens","monitoramento","nexus","nuvem","personalizacao","programacao","projetos-escolares","projetos-maker","relatorios","robotica","seguranca","service-desk","turmas-e-alunos","usuarios","visitantes"];
+assert.deepEqual([...codes].sort(),expected,'central catalog includes AnnA Analytics pilot 2026-12-24');
 for(const name of ['AnnA Inventory','AnnA Meet','AnnA Storage','AnnA Guia']){assert.equal(homeCards.filter(c=>title(c)===name).length,1);assert.equal(hubCards.filter(c=>title(c)===name).length,1);}
 for(const c of homeCards){const key=c.match(/modulo-preview\.html\?modulo=([\w-]+)/)?.[1];if(key)assert(preview.includes('"'+key+'":'),key+' presentation defined');}
 assert(!hub.includes('data.modules-authorized'));
 assert(master.includes("new DOMParser().parseFromString"));
 assert(master.includes("if(!user)throw Error"));
 assert(!master.includes("if(!user||!token)"));
-for(const n of ['AnnA Guia','AnnA Business','AnnA Media Network','AnnA Connect','AnnA Virtual','AnnA Flow','AnnA Classroom','AnnA Recepção'])assert(hubCards.find(c=>title(c)===n).includes('Acessar módulo'));
+for(const n of ['AnnA Guia','AnnA Business','AnnA Media Network','AnnA Connect','AnnA Virtual','AnnA Flow','AnnA Classroom','AnnA Recepção','AnnA Analytics'])assert(hubCards.find(c=>title(c)===n).includes('Acessar módulo'));
 for(const n of ['AnnA Meet','AnnA Storage','AnnA Guia','AnnA Display','AnnA Master'])assert(hubCards.find(c=>title(c)===n).includes('data-master-only="true"'));
 const fn=hub.match(/function moduleAuthorized\(tile\)\{[\s\S]*?\n\}/)[0];
 const tile=(module,moduleCode)=>({dataset:{module,moduleCode}});
@@ -29,6 +29,16 @@ assert(allowed([{code:'anna-recepcao',name:'AnnA Recepção'}],tile('AnnA Recep�
 assert(!allowed([{code:'visitantes',name:'Visitantes'}],tile('AnnA Recepção','anna-recepcao')));
 assert(!allowed([],tile('AnnA Recepção','anna-recepcao')));
 assert(allowed([{name:'AnnA Infra'}],tile('LabManager','labmanager')));
+const analytics=hubCards.find(c=>title(c)==='AnnA Analytics');
+assert(analytics.includes('data-module-code="anna-analytics"'));
+assert(analytics.includes('href="analytics-acesso.html"')&&analytics.includes('hidden'));
+assert(!analytics.includes('data-master-only="true"'));
+assert(!allowed([],tile('AnnA Analytics','anna-analytics')));
+assert(!allowed([{code:'anna-display',name:'AnnA Analytics'}],tile('AnnA Analytics','anna-analytics')));
+assert(allowed([{code:'anna-analytics',name:'AnnA Analytics'}],tile('AnnA Analytics','anna-analytics')));
+assert(hub.includes("anna-analytics.elisonborg.workers.dev/v1/portal/context")&&hub.includes("i.permissions?.report===true"));
+assert(homeCards.find(c=>title(c)==='AnnA Analytics').includes('app/analytics-apresentacao.html'));
+assert(preview.includes('["analytics","anna-analytics"].includes(requestedKey)'));
 const source=fs.readFileSync('assets/home-v2.js','utf8');
 const cards=homeCards.map(html=>({dataset:{area:html.match(/data-area="([^"]+)"/)?.[1]},textContent:html.replace(/<[^>]+>/g,' '),hidden:false}));
 const search={value:'',addEventListener:(e,fn)=>search.handle=fn};const count={textContent:''};const filters=['Todos','T.I.','Educação','Gestão','Utilidades'].map(f=>({dataset:{filter:f},addEventListener:(e,fn)=>{filters.find(x=>x.dataset.filter===f).handle=fn},setAttribute(){},matches(){return false}}));

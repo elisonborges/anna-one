@@ -1,4 +1,4 @@
-import {commercialCommand,contractCommand,financialCommand,supplyCommand} from './commercial-command.js';
+import {commercialCommand,contractCommand,financialCommand,supplyCommand,fiscalCommand} from './commercial-command.js';
 import {masterRegistryRoute} from './master-registry.js';
 import {liveness,cachedDatabaseHealth} from './health.js';
 import {displayConnectRoute} from './display-connect.js';
@@ -1201,7 +1201,7 @@ SELECT jsonb_build_object(
  profiles AS (SELECT f.id,f.establishment_id,f.company_id,f.effective_on FROM business.fiscal_profiles f WHERE f.tenant_id=$1::uuid),
  docs AS (SELECT d.id,d.company_id,d.category,d.expires_on,d.code,d.title FROM business.documents d WHERE d.tenant_id=$1::uuid),
  versions AS (SELECT v.document_id,v.size_bytes FROM business.document_versions v WHERE v.tenant_id=$1::uuid),
- fiscal AS (SELECT f.company_id,f.document_id,f.direction,f.declared_status,f.total FROM business.fiscal_documents f WHERE f.tenant_id=$1::uuid),
+ fiscal AS (SELECT f.company_id,f.document_id,f.direction,CASE WHEN v.id IS NOT NULL THEN 'cancelled' ELSE f.declared_status END AS declared_status,f.total FROM business.fiscal_documents f LEFT JOIN business.fiscal_document_cancellations v ON v.tenant_id=f.tenant_id AND v.fiscal_document_id=f.id WHERE f.tenant_id=$1::uuid),
  obligations AS (SELECT o.id,o.company_id,o.establishment_id,o.title,o.period,o.due_on,o.status,o.evidence_id FROM business.fiscal_obligations o WHERE o.tenant_id=$1::uuid),
  summaries AS (
  SELECT c.id,c.name,
@@ -1243,22 +1243,21 @@ SELECT jsonb_build_object(
    const b=await body(request),op=requestId(b),due=crmDate(b.due_on);
    const title=typeof b.title==='string'?b.title.trim():'',period=typeof b.period==='string'?b.period.trim():'',source=typeof b.source_reference==='string'?b.source_reference.trim():'';
    if(!UUID.test(b.establishment_id||'')||(b.document_id&&!UUID.test(b.document_id))||!due||!title||title.length>200||!period||period.length>60||!source||source.length>200||!['tax','declaration','certificate','registration','other'].includes(b.kind))fail(400,'Confira estabelecimento, tipo, período, vencimento e fonte.');
-   const r=await execute(sql,tenant,user,"SELECT obligation_id FROM business.create_fiscal_obligation($1::uuid,$2,$3,$4,$5::date,$6,$7::uuid,$8::uuid)",[b.establishment_id,title,b.kind,period,due,source,b.document_id||null,op],true);
-   if(r.role!=='owner')fail(403,'Agenda fiscal restrita ao proprietário.');if(!r.rows.length)fail(409,'Duplicidade, estabelecimento ou documento incompatível.');return send({item:r.rows[0]},201);
+   return await fiscalCommand({execute,sql,tenant,user,fail,send},'obligation_create',op,{establishment_id:b.establishment_id,title,kind:b.kind,period,due_on:due,source_reference:source,document_id:b.document_id||null},true);
   }
   const fiscalClose=path.match(/^\/v1\/fiscal-obligations\/([^/]+)\/close$/);
   if(fiscalClose&&UUID.test(fiscalClose[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),date=crmDate(b.closed_on),note=typeof b.note==='string'?b.note.trim():'';
-   if(!date||!note||note.length>1000||!['fulfilled','cancelled'].includes(b.status)||(b.evidence_id&&!UUID.test(b.evidence_id)))fail(400,'Informe situação, data e justificativa.');
-   const r=await execute(sql,tenant,user,"SELECT obligation_id FROM business.close_fiscal_obligation($1::uuid,$2,$3::date,$4,$5::uuid,$6::uuid)",[fiscalClose[1],b.status,date,note,b.evidence_id||null,op],true);
-   if(r.role!=='owner')fail(403,'Agenda fiscal restrita ao proprietário.');if(!r.rows.length)fail(409,'Obrigação encerrada, data futura ou comprovante incompatível.');return send({item:r.rows[0]});
+   if(!date||!note||note.length>1000||!['fulfilled','cancelled'].includes(b.status)||(b.evidence_id&&!UUID.test(b.evidence_id))||(b.status==='fulfilled'&&!b.evidence_id))fail(400,'Informe situação, data, justificativa e comprovante fiscal para cumprimento.');
+   return await fiscalCommand({execute,sql,tenant,user,fail,send},'obligation_close',op,{id:fiscalClose[1],status:b.status,closed_on:date,note,evidence_id:b.evidence_id||null},false);
   }
   if(path==='/v1/fiscal-documents'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`WITH establishments AS (SELECT e.id,e.party_id AS company_id,e.name,e.cnpj,p.legal_name AS company_name FROM core.establishments e JOIN business.companies c ON c.tenant_id=e.tenant_id AND c.party_id=e.party_id JOIN core.parties p ON p.tenant_id=c.tenant_id AND p.id=c.party_id WHERE e.tenant_id=$1::uuid),
    docs AS (SELECT d.id,d.company_id,d.party_id,d.code::text AS code,d.title,d.issued_on::text AS issued_on FROM business.documents d WHERE d.tenant_id=$1::uuid AND d.category='fiscal' AND NOT EXISTS(SELECT 1 FROM business.fiscal_documents f WHERE f.tenant_id=d.tenant_id AND f.document_id=d.id)),
    parties AS (SELECT id,legal_name AS name FROM core.parties WHERE tenant_id=$1::uuid AND status='active'),
-   items AS (SELECT f.id,f.company_id,f.establishment_id,f.fiscal_profile_id,f.document_id,f.counterparty_id,f.direction,f.kind,f.number,f.series,f.external_key,f.issued_on::text AS issued_on,f.total::text AS total,f.declared_status,f.source_reference,e.name AS establishment_name,e.cnpj,p.legal_name AS counterparty_name,d.code::text AS document_code,d.company_name,d.title AS document_title,fp.regime AS profile_regime,fp.effective_on::text AS profile_effective FROM business.fiscal_documents f JOIN core.establishments e ON e.tenant_id=f.tenant_id AND e.id=f.establishment_id JOIN core.parties p ON p.tenant_id=f.tenant_id AND p.id=f.counterparty_id JOIN business.documents d ON d.tenant_id=f.tenant_id AND d.id=f.document_id JOIN business.fiscal_profiles fp ON fp.tenant_id=f.tenant_id AND fp.id=f.fiscal_profile_id WHERE f.tenant_id=$1::uuid)
-   SELECT jsonb_build_object('establishments',COALESCE((SELECT jsonb_agg(to_jsonb(e) ORDER BY e.company_name,e.name) FROM establishments e),'[]'::jsonb),'documents',COALESCE((SELECT jsonb_agg(to_jsonb(d) ORDER BY d.code::bigint DESC) FROM docs d),'[]'::jsonb),'parties',COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.name) FROM parties p),'[]'::jsonb),'items',COALESCE((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.issued_on DESC,i.id) FROM items i),'[]'::jsonb)) AS data`,[tenant]);
+   evidence AS (SELECT id,company_id,code::text AS code,title FROM business.documents WHERE tenant_id=$1::uuid AND category='fiscal'),
+   items AS (SELECT f.id,f.company_id,f.establishment_id,f.fiscal_profile_id,f.document_id,f.counterparty_id,f.direction,f.kind,f.number,f.series,f.external_key,f.issued_on::text AS issued_on,f.total::text AS total,CASE WHEN v.id IS NOT NULL THEN 'cancelled' ELSE f.declared_status END AS declared_status,f.declared_status AS original_status,v.cancelled_on::text AS cancelled_on,v.source_reference AS cancellation_source,v.reason AS cancellation_reason,ev.code::text AS cancellation_evidence_code,f.source_reference,e.name AS establishment_name,e.cnpj,p.legal_name AS counterparty_name,d.code::text AS document_code,d.company_name,d.title AS document_title,fp.regime AS profile_regime,fp.effective_on::text AS profile_effective FROM business.fiscal_documents f JOIN core.establishments e ON e.tenant_id=f.tenant_id AND e.id=f.establishment_id JOIN core.parties p ON p.tenant_id=f.tenant_id AND p.id=f.counterparty_id JOIN business.documents d ON d.tenant_id=f.tenant_id AND d.id=f.document_id JOIN business.fiscal_profiles fp ON fp.tenant_id=f.tenant_id AND fp.id=f.fiscal_profile_id LEFT JOIN business.fiscal_document_cancellations v ON v.tenant_id=f.tenant_id AND v.fiscal_document_id=f.id LEFT JOIN evidence ev ON ev.id=v.evidence_id WHERE f.tenant_id=$1::uuid)
+   SELECT jsonb_build_object('establishments',COALESCE((SELECT jsonb_agg(to_jsonb(e) ORDER BY e.company_name,e.name) FROM establishments e),'[]'::jsonb),'documents',COALESCE((SELECT jsonb_agg(to_jsonb(d) ORDER BY d.code::bigint DESC) FROM docs d),'[]'::jsonb),'parties',COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.name) FROM parties p),'[]'::jsonb),'evidence',COALESCE((SELECT jsonb_agg(to_jsonb(e) ORDER BY e.code::bigint DESC) FROM evidence e),'[]'::jsonb),'items',COALESCE((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.issued_on DESC,i.id) FROM items i),'[]'::jsonb)) AS data`,[tenant]);
    if(r.role!=='owner')fail(403,'Documentos fiscais restritos ao proprietário.');return send(r.rows[0]?.data||{});
   }
   if(path==='/v1/fiscal-documents'&&request.method==='POST'){
@@ -1266,8 +1265,13 @@ SELECT jsonb_build_object(
    const clean=(key,max,required=true)=>{const v=b[key];if(v!=null&&typeof v!=='string')fail(400,'Campo fiscal inválido.');const x=(v||'').trim();if(x.length>max||(required&&!x))fail(400,'Campo obrigatório ou excede o limite.');return x||null;};
    const number=clean('number',60),series=clean('series',40),key=clean('external_key',120,false),source=clean('source_reference',200);
    if(![b.establishment_id,b.document_id,b.counterparty_id].every(x=>UUID.test(x||''))||!issued||!['incoming','outgoing'].includes(b.direction)||!['nfe','nfse','nfce','cte','other'].includes(b.kind)||!['issued','cancelled','other'].includes(b.declared_status)||typeof b.total!=='string'||!/^(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,2})?$/.test(b.total))fail(400,'Confira identificação, direção, data, situação e valor.');
-   const r=await execute(sql,tenant,user,"SELECT fiscal_document_id FROM business.create_fiscal_document($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7,$8,$9::date,$10::numeric,$11,$12,$13::uuid)",[b.establishment_id,b.document_id,b.counterparty_id,b.direction,b.kind,number,series,key,issued,b.total,b.declared_status,source,op],true);
-   if(r.role!=='owner')fail(403,'Documentos fiscais restritos ao proprietário.');if(!r.rows.length)fail(409,'Duplicidade, vínculo GED incompatível ou perfil fiscal ausente na emissão.');return send({item:r.rows[0]},201);
+   return await fiscalCommand({execute,sql,tenant,user,fail,send},'fiscal_create',op,{establishment_id:b.establishment_id,document_id:b.document_id,counterparty_id:b.counterparty_id,direction:b.direction,kind:b.kind,number,series,external_key:key,issued_on:issued,total:b.total,declared_status:b.declared_status,source_reference:source},true);
+  }
+  const fiscalCancellation=path.match(/^\/v1\/fiscal-documents\/([^/]+)\/cancel-record$/);
+  if(fiscalCancellation&&UUID.test(fiscalCancellation[1])&&request.method==='POST'){
+   const b=await body(request),op=requestId(b),date=crmDate(b.cancelled_on),reference=name(b.source_reference),reason=typeof b.reason==='string'?b.reason.trim():'';
+   if(b.confirmed!==true||!date||!UUID.test(b.evidence_id||'')||!reason||reason.length>500)fail(400,'Confirme cancelamento externo, data, comprovação GED e justificativa.');
+   return await fiscalCommand({execute,sql,tenant,user,fail,send},'fiscal_cancel',op,{id:fiscalCancellation[1],cancelled_on:date,evidence_id:b.evidence_id,reason,source_reference:reference},true);
   }
   if(path==='/v1/ledger'&&request.method==='GET'){
    const company=new URL(request.url).searchParams.get('company'),year=Number(new URL(request.url).searchParams.get('year'));if(!UUID.test(company||'')||!Number.isInteger(year)||year<2000||year>2100)fail(400,'Selecione empresa e ano.');
@@ -1325,8 +1329,7 @@ SELECT jsonb_build_object(
    const clean=(key,max,required=false)=>{const v=b[key];if(v!=null&&typeof v!=='string')fail(400,'Campo fiscal inválido.');const x=(v||'').trim();if(x.length>max||(required&&!x))fail(400,'Campo fiscal obrigatório ou excede o limite.');return x||null;};
    const regime=clean('regime',120,true),nature=clean('nature_code',4),cnae=clean('cnae',7),uf=clean('uf',2,true),municipality=clean('municipality_code',7,true),ie=clean('state_registration',40),im=clean('municipal_registration',40),address=clean('address',500),source=clean('source_reference',200,true);
    if(!UUID.test(b.company_id||'')||!UUID.test(b.establishment_id||'')||!effective||(nature&&!/^\d{4}$/.test(nature))||(cnae&&!/^\d{7}$/.test(cnae))||!/^\d{7}$/.test(municipality)||!['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'].includes(uf))fail(400,'Confira estabelecimento, vigência, códigos e UF.');
-   const r=await execute(sql,tenant,user,"SELECT profile_id FROM business.create_fiscal_profile($1::uuid,$2::uuid,$3::date,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::uuid)",[b.company_id,b.establishment_id,effective,regime,nature,cnae,uf,municipality,ie,im,address,source,op],true);
-   if(r.role!=='owner')fail(403,'Cadastro fiscal restrito ao proprietário.');if(!r.rows.length)fail(409,'Estabelecimento inválido ou vigência já registrada.');return send({item:r.rows[0]},201);
+   return await fiscalCommand({execute,sql,tenant,user,fail,send},'profile_create',op,{company_id:b.company_id,establishment_id:b.establishment_id,effective_on:effective,regime,nature_code:nature,cnae,uf,municipality_code:municipality,state_registration:ie,municipal_registration:im,address,source_reference:source},true);
   }
   const docVersions=path.match(/^\/v1\/documents\/([^/]+)\/versions$/);
   if(docVersions&&UUID.test(docVersions[1])){
@@ -1340,9 +1343,7 @@ SELECT jsonb_build_object(
     if(auth.role!=='owner')fail(403,'GED restrito ao proprietário.');if(!auth.rows.length)fail(404,'Documento não encontrado.');
     const b=await body(request,1405000),op=requestId(b),filename=typeof b.filename==='string'?b.filename.trim():'',note=typeof b.note==='string'?b.note.trim():'';
     if(filename.length<5||filename.length>180||!filename.toLowerCase().endsWith('.pdf')||/[\\/\x00-\x1f\x7f]/.test(filename)||!note||note.length>500||typeof b.content!=='string'||b.content.length>1398104||! /^[A-Za-z0-9+/]+={0,2}$/.test(b.content)||b.content.length%4!==0||!b.content.startsWith('JVBERi0'))fail(400,'Informe PDF de até 1 MiB, nome e descrição da versão.');
-    const r=await execute(sql,tenant,user,"SELECT * FROM business.create_document_version($1::uuid,$2,$3,$4,$5::uuid)",[doc,filename,b.content,note,op],true);
-    if(!r.rows.length)fail(409,'Arquivo repetido, limite atingido ou documento inválido.');
-    return send({item:r.rows[0]},201);
+    return await fiscalCommand({execute,sql,tenant,user,fail,send},'ged_upload',op,{id:doc,filename,content:b.content,note},true);
    }
   }
   const versionDownload=path.match(/^\/v1\/document-versions\/([^/]+)\/download$/);
@@ -1364,11 +1365,8 @@ SELECT jsonb_build_object(
   if(path==='/v1/documents'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),issued=crmDate(b.issued_on),expires=crmDate(b.expires_on);
    const title=typeof b.title==='string'?b.title.trim():'',ref=typeof b.reference==='string'?b.reference.trim():'',notes=typeof b.notes==='string'?b.notes.trim():'';
-   if(!UUID.test(b.company_id||'')||(b.party_id&&!UUID.test(b.party_id))||!['corporate','commercial','contract','financial','fiscal','operational','other'].includes(b.category)||!title||title.length>200||!ref||ref.length>200||notes.length>1000)fail(400,'Informe empresa, categoria, título e referência válidos.');
-   const r=await execute(sql,tenant,user,"SELECT document_id,document_code::text AS document_code FROM business.create_document($1::uuid,$2::uuid,$3,$4,$5,$6::date,$7::date,$8,$9::uuid)",[b.company_id,b.party_id||null,b.category,title,ref,issued,expires,notes||null,op],true);
-   if(r.role!=='owner')fail(403,'GED restrito ao proprietário.');
-   if(!r.rows.length)fail(409,'Cadastro duplicado, empresa ou parceiro inválido, ou datas inconsistentes.');
-   return send({item:r.rows[0]},201);
+   if(!UUID.test(b.company_id||'')||(b.party_id&&!UUID.test(b.party_id))||!['corporate','commercial','contract','financial','fiscal','operational','other'].includes(b.category)||!title||title.length>200||!ref||ref.length>200||notes.length>1000||(b.issued_on!=null&&b.issued_on!==''&&!issued)||(b.expires_on!=null&&b.expires_on!==''&&!expires)||(issued&&expires&&expires<issued))fail(400,'Informe empresa, categoria, título, referência e datas válidos.');
+   return await fiscalCommand({execute,sql,tenant,user,fail,send},'ged_create',op,{company_id:b.company_id,party_id:b.party_id||null,category:b.category,title,reference:ref,issued_on:issued,expires_on:expires,notes:notes||null},true);
   }
   if(path==='/v1/purchase-dashboard'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`WITH clock AS (SELECT (now() AT TIME ZONE 'America/Fortaleza')::date AS today),
@@ -2122,7 +2120,8 @@ SELECT COALESCE((SELECT jsonb_agg(to_jsonb(n) ORDER BY n.kind,n.label,n.id) FROM
   if(e?.code==='42501')return send({error:'Operação não autorizada.'},403);
   if(['40001','40P01'].includes(e?.code))return send({error:'Alteração concorrente. Atualize a estrutura antes de tentar novamente.'},409);
   if(e?.code==='23P01')return send({error:'Recurso indisponível ou competência encerrada. Atualize os registros antes de repetir.'},409);
-  if(e?.code==='P0841'||e?.code==='P0861'||e?.code==='P0871')return send({error:'Identificador já utilizado com dados diferentes. Confira e inicie uma nova operação.'},409);
+  if(e?.code==='P0841'||e?.code==='P0861'||e?.code==='P0871'||e?.code==='P0881')return send({error:'Identificador já utilizado com dados diferentes. Confira e inicie uma nova operação.'},409);
+  if(e?.code==='P0882')return send({error:'Operação incompatível com o documento, a evidência, a vigência ou o limite. Confira os registros.'},409);
   if(e?.code==='P0872')return send({error:'Operação incompatível com a revisão, o saldo, a quantidade ou a situação atual. Confira os registros.'},409);
   if(e?.code==='P0862')return send({error:'Operação incompatível com o saldo, a revisão, a referência ou a situação atual. Confira os registros.'},409);
   if(e?.code==='P0842')return send({error:'Comando não autorizado pelas regras comerciais ou revisão desatualizada. Confira os registros.'},409);

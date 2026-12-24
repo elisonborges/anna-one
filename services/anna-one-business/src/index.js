@@ -1,4 +1,4 @@
-import {commercialCommand,contractCommand,financialCommand,supplyCommand,fiscalCommand} from './commercial-command.js';
+import {commercialCommand,contractCommand,financialCommand,supplyCommand,fiscalCommand,managementCommand} from './commercial-command.js';
 import {masterRegistryRoute} from './master-registry.js';
 import {liveness,cachedDatabaseHealth} from './health.js';
 import {displayConnectRoute} from './display-connect.js';
@@ -1105,8 +1105,8 @@ SELECT jsonb_build_object(
    const b=await body(request),op=requestId(b),period=crmDate(b.period_on),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!UUID.test(b.company_id||'')||!period||!period.endsWith('-01')||!Number.isInteger(b.revision)||b.revision<0||b.revision>2147483646||!['closed','open'].includes(b.status)||!reason||reason.length>500)fail(400,'Confira empresa, período, revisão e justificativa.');
    if(b.status==='closed'&&(!b.checklist||!['documents','reconciliation','allocations','budget','exceptions'].every(k=>b.checklist[k]===true)||Object.keys(b.checklist).length!==5))fail(400,'Confirme todos os itens do checklist.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.change_management_period($1::uuid,$2::date,$3::integer,$4,$5::jsonb,$6,$7::uuid)",[b.company_id,period,b.revision,b.status,b.status==='closed'?JSON.stringify(b.checklist):null,reason,op],true);
-   if(r.role!=='owner')fail(403,'Fechamento gerencial restrito ao proprietário.');if(!r.rows.length)fail(409,'Período inválido, não encerrado, estado inalterado ou revisão desatualizada.');return send({item:r.rows[0]},201);
+   return await managementCommand({execute,sql,tenant,user,fail,send},'period_change',op,{company_id:b.company_id,period_on:period,revision:b.revision,status:b.status,checklist:b.status==='closed'?b.checklist:null,reason},true);
+
   }
   if(path==='/v1/management-results'&&request.method==='GET'){
    const year=Number(new URL(request.url).searchParams.get('year'));
@@ -1151,8 +1151,8 @@ SELECT jsonb_build_object(
   if(path==='/v1/management-budgets'&&request.method==='POST'){
    const b=await body(request,48000),op=requestId(b),reason=typeof b.justification==='string'?b.justification.trim():'';
    if(!UUID.test(b.company_id||'')||!Number.isInteger(b.year)||b.year<2000||b.year>2100||!Number.isInteger(b.revision)||b.revision<0||b.revision>2147483646||!reason||reason.length>500||!Array.isArray(b.lines)||b.lines.length<1||b.lines.length>120||b.lines.some(l=>!l||!UUID.test(l.category_id||'')||!Number.isInteger(l.month)||l.month<1||l.month>12||typeof l.amount!=='string'||!/^(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,2})?$/.test(l.amount)))fail(400,'Confira empresa, ano, revisão e linhas mensais.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.create_management_budget($1::uuid,$2::integer,$3::integer,$4::jsonb,$5,$6::uuid)",[b.company_id,b.year,b.revision,JSON.stringify(b.lines),reason,op],true);
-   if(r.role!=='owner')fail(403,'Controladoria restrita ao proprietário.');if(!r.rows.length)fail(409,'Categoria incompatível, linha duplicada ou revisão desatualizada.');return send({item:r.rows[0]},201);
+   return await managementCommand({execute,sql,tenant,user,fail,send},'budget_create',op,{company_id:b.company_id,year:b.year,revision:b.revision,lines:b.lines,reason},true);
+
   }
   if(path==='/v1/management-allocations'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`WITH dimensions AS (SELECT id,company_id,kind,code,name,direction,status FROM business.management_dimensions WHERE tenant_id=$1::uuid),
@@ -1169,8 +1169,8 @@ SELECT jsonb_build_object(
    if(request.method==='POST'){
     const b=await body(request,24000),op=requestId(b),date=crmDate(b.competence_on),reason=typeof b.justification==='string'?b.justification.trim():'';
     if(!Number.isInteger(b.revision)||b.revision<0||b.revision>2147483646||!date||!reason||reason.length>500||!Array.isArray(b.lines)||b.lines.length<1||b.lines.length>30||b.lines.some(l=>!l||!UUID.test(l.category_id||'')||(l.cost_center_id&&!UUID.test(l.cost_center_id))||(l.profit_center_id&&!UUID.test(l.profit_center_id))||typeof l.amount!=='string'||!/^(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,2})?$/.test(l.amount)))fail(400,'Confira competência, justificativa, revisão e linhas de rateio.');
-    const r=await execute(sql,tenant,user,"SELECT * FROM business.create_management_allocation($1::uuid,$2::integer,$3::date,$4::jsonb,$5,$6::uuid)",[maMatch[1],b.revision,date,JSON.stringify(b.lines),reason,op],true);
-    if(r.role!=='owner')fail(403,'Controladoria restrita ao proprietário.');if(!r.rows.length)fail(409,'Rateio incompleto, dimensão incompatível, duplicidade ou revisão desatualizada.');return send({item:r.rows[0]},201);
+    return await managementCommand({execute,sql,tenant,user,fail,send},'allocation_create',op,{id:maMatch[1],revision:b.revision,competence_on:date,lines:b.lines,reason},true);
+
    }
   }
   if(path==='/v1/management-dimensions'&&request.method==='GET'){
@@ -1184,15 +1184,15 @@ SELECT jsonb_build_object(
    const clean=(key,max,required=false)=>{const v=b[key];if(v!=null&&typeof v!=='string')fail(400,'Campo gerencial inválido.');const x=(v||'').trim();if(x.length>max||(required&&!x))fail(400,'Campo obrigatório ou excede o limite.');return x||null;};
    const code=clean('code',40,true).toUpperCase(),name=clean('name',200,true),direction=clean('direction',20),account=clean('accounting_reference',100),notes=clean('notes',500);
    if(!UUID.test(b.company_id||'')||!['financial_category','cost_center','profit_center'].includes(b.kind)||!/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(code)||(b.kind==='financial_category'?!['receivable','payable'].includes(direction):!!(direction||account)))fail(400,'Confira empresa, tipo, código e classificação.');
-   const r=await execute(sql,tenant,user,"SELECT dimension_id FROM business.create_management_dimension($1::uuid,$2,$3,$4,$5,$6,$7,$8::uuid)",[b.company_id,b.kind,code,name,direction,account,notes,op],true);
-   if(r.role!=='owner')fail(403,'Controladoria restrita ao proprietário.');if(!r.rows.length)fail(409,'Código ou solicitação duplicada, ou empresa inválida.');return send({item:r.rows[0]},201);
+   return await managementCommand({execute,sql,tenant,user,fail,send},'dimension_create',op,{company_id:b.company_id,kind:b.kind,code,name,direction,accounting_reference:account,notes},true);
+
   }
   const mdDeactivate=path.match(/^\/v1\/management-dimensions\/([^/]+)\/deactivate$/);
   if(mdDeactivate&&UUID.test(mdDeactivate[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!reason||reason.length>500)fail(400,'Informe a justificativa.');
-   const r=await execute(sql,tenant,user,"SELECT dimension_id FROM business.deactivate_management_dimension($1::uuid,$2,$3::uuid)",[mdDeactivate[1],reason,op],true);
-   if(r.role!=='owner')fail(403,'Controladoria restrita ao proprietário.');if(!r.rows.length)fail(409,'Dimensão inexistente ou já inativada.');return send({item:r.rows[0]});
+   return await managementCommand({execute,sql,tenant,user,fail,send},'dimension_deactivate',op,{id:mdDeactivate[1],reason},false);
+
   }
   if(path==='/v1/fiscal-dashboard'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`WITH clock AS (SELECT (now() AT TIME ZONE 'America/Fortaleza')::date AS today),
@@ -1280,19 +1280,19 @@ SELECT jsonb_build_object(
   if(path==='/v1/ledger/accounts'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),code=typeof b.code==='string'?b.code.trim():'',name=typeof b.name==='string'?b.name.trim():'';
    if(!UUID.test(b.company_id||'')||!/^[0-9A-Z][0-9A-Z._-]{0,39}$/.test(code)||!name||name.length>120||!['asset','liability','equity','revenue','expense'].includes(b.kind)||b.confirmed!==true)fail(400,'Confirme empresa, código, nome e natureza da conta.');
-   const r=await execute(sql,tenant,user,`INSERT INTO business.ledger_accounts(tenant_id,company_id,code,name,kind,operation_id,created_by) SELECT $1::uuid,$2::uuid,$3,$4,$5,$6::uuid,$7::uuid WHERE business.hr_admin($1::uuid) AND EXISTS(SELECT 1 FROM business.companies WHERE tenant_id=$1::uuid AND party_id=$2::uuid) ON CONFLICT DO NOTHING RETURNING id`,[tenant,b.company_id,code,name,b.kind,op,user],true);if(r.role!=='owner')fail(403,'Diário restrito ao proprietário.');if(!r.rows.length)fail(409,'Empresa indisponível, código ou operação já registrado.');return send({item:r.rows[0]},201);
+   return await managementCommand({execute,sql,tenant,user,fail,send},'ledger_account',op,{company_id:b.company_id,code,name,kind:b.kind},true);
   }
   if(path==='/v1/ledger/entries'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),date=crmDate(b.posted_on),description=typeof b.description==='string'?b.description.trim():'',source=typeof b.source_reference==='string'?b.source_reference.trim():'';
    if(!UUID.test(b.company_id||'')||!date||!description||description.length>300||!source||source.length>200||!Array.isArray(b.lines)||b.lines.length<2||b.lines.length>100||b.lines.some(l=>!l||!UUID.test(l.account_id||'')||!['debit','credit'].includes(l.side)||typeof l.amount!=='string'||!/^(0|[1-9][0-9]{0,13})([.][0-9]{1,2})?$/.test(l.amount))||b.confirmed!==true)fail(400,'Confirme empresa, data, documento e partidas.');
    const lines=JSON.stringify(b.lines.map(l=>({account_id:l.account_id,side:l.side,amount:l.amount})));
-   const r=await execute(sql,tenant,user,`INSERT INTO business.ledger_entries(tenant_id,company_id,posted_on,description,source_reference,lines,operation_id,created_by) SELECT $1::uuid,$2::uuid,$3::date,$4,$5,$6::jsonb,$7::uuid,$8::uuid WHERE business.ledger_entry_valid($1::uuid,$2::uuid,$3::date,$6::jsonb,NULL) ON CONFLICT DO NOTHING RETURNING id`,[tenant,b.company_id,date,description,source,lines,op,user],true);if(r.role!=='owner')fail(403,'Diário restrito ao proprietário.');if(!r.rows.length)fail(409,'Partidas desequilibradas, período fechado, data inválida ou operação duplicada.');return send({item:r.rows[0]},201);
+   return await managementCommand({execute,sql,tenant,user,fail,send},'ledger_entry',op,{company_id:b.company_id,posted_on:date,description,source_reference:source,lines:JSON.parse(lines)},true);
   }
   const ledgerReverse=path.match(/^\/v1\/ledger\/entries\/([^/]+)\/reverse$/);
   if(ledgerReverse&&UUID.test(ledgerReverse[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),date=crmDate(b.posted_on),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!date||!reason||reason.length>300||b.confirmed!==true)fail(400,'Confirme data e motivo do estorno.');
-   const r=await execute(sql,tenant,user,`INSERT INTO business.ledger_entries(tenant_id,company_id,posted_on,description,source_reference,lines,reversal_of,operation_id,created_by) SELECT e.tenant_id,e.company_id,$3::date,$4,e.source_reference,business.ledger_reverse_lines(e.lines),e.id,$5::uuid,$6::uuid FROM business.ledger_entries e WHERE e.tenant_id=$1::uuid AND e.id=$2::uuid AND business.ledger_entry_valid(e.tenant_id,e.company_id,$3::date,business.ledger_reverse_lines(e.lines),e.id) ON CONFLICT DO NOTHING RETURNING id`,[tenant,ledgerReverse[1],date,reason,op,user],true);if(r.role!=='owner')fail(403,'Diário restrito ao proprietário.');if(!r.rows.length)fail(409,'Estorno inválido, já registrado ou período fechado.');return send({item:r.rows[0]},201);
+   return await managementCommand({execute,sql,tenant,user,fail,send},'ledger_reverse',op,{id:ledgerReverse[1],posted_on:date,reason},true);
   }
   if(path==='/v1/tax/simulations'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`SELECT id,rule_id,rule_code,rule_effective_on::text,reference_on::text,base_amount::text,rate_percent::text,result_amount::text,formula_version,assumptions,rule_source,review_evidence,created_at FROM business.tax_simulations WHERE tenant_id=$1::uuid ORDER BY created_at DESC,id LIMIT 500`,[tenant]);if(r.role!=='owner')fail(403,'Tax Engine restrito ao proprietário.');return send({items:r.rows,official_calculation:false,limit:500});
@@ -2120,7 +2120,8 @@ SELECT COALESCE((SELECT jsonb_agg(to_jsonb(n) ORDER BY n.kind,n.label,n.id) FROM
   if(e?.code==='42501')return send({error:'Operação não autorizada.'},403);
   if(['40001','40P01'].includes(e?.code))return send({error:'Alteração concorrente. Atualize a estrutura antes de tentar novamente.'},409);
   if(e?.code==='23P01')return send({error:'Recurso indisponível ou competência encerrada. Atualize os registros antes de repetir.'},409);
-  if(e?.code==='P0841'||e?.code==='P0861'||e?.code==='P0871'||e?.code==='P0881')return send({error:'Identificador já utilizado com dados diferentes. Confira e inicie uma nova operação.'},409);
+  if(e?.code==='P0841'||e?.code==='P0861'||e?.code==='P0871'||e?.code==='P0881'||e?.code==='P0891')return send({error:'Identificador já utilizado com dados diferentes. Confira e inicie uma nova operação.'},409);
+  if(e?.code==='P0892')return send({error:'Operação gerencial incompatível com a revisão, competência, classificação ou partidas. Confira os registros.'},409);
   if(e?.code==='P0882')return send({error:'Operação incompatível com o documento, a evidência, a vigência ou o limite. Confira os registros.'},409);
   if(e?.code==='P0872')return send({error:'Operação incompatível com a revisão, o saldo, a quantidade ou a situação atual. Confira os registros.'},409);
   if(e?.code==='P0862')return send({error:'Operação incompatível com o saldo, a revisão, a referência ou a situação atual. Confira os registros.'},409);

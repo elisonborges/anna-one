@@ -16,3 +16,6 @@ Data de referência: 23/12/2026, horário de Brasília.
 - A inclusão é atômica, sem mutação de eventos anteriores; índice exclusivo parcial garante idempotência por fonte/ID. Repetição idêntica não duplica; divergência rejeita o lote em vez de sobrescrever histórico. Não forja identidade quando o ator nativo não está mapeado.
 - Piloto manual exclusivamente na organização aprovada. Não adiciona serviço pago, segredos, conexão de rede, role runtime, cron, ou captura contínua. Outras instituições e módulos não são habilitados automaticamente; eventos nativos permanecem disponíveis conforme seus próprios perfis.
 - Validação: 10 testes v1.1 e 6 testes v1.2 isolados; verificar igualdade do histórico prévio, idempotência real, tipos permitidos, proteção de execução e consulta Master por origem. A homologação de ingestão recorrente é etapa distinta.
+
+### v1.2.1
+Asset versionado para evitar reaproveitamento do módulo JavaScript anterior em cache. Referências sem ator central reconhecido recebem rótulo explícito (inclusive fallback legado da API), sem atribuir autoria falsa. 17 testes automatizados. Nenhuma alteração no banco.

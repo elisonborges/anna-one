@@ -3,12 +3,26 @@ on:
   pull_request:
     paths:
       - 'app/analytics-acesso.html'
+      - 'app/analytics-apresentacao.html'
+      - 'app/index.html'
+      - 'index.html'
+      - 'app/modulo-preview.html'
+      - 'security/analytics/release-exclusive-pilot-20261224.sql'
+      - 'security/analytics/release-exclusive-pilot.test.mjs'
+      - 'security/analytics/test_pilot_release_ui.py'
       - 'security/analytics/test_governance_ui.py'
       - '.github/workflows/analytics-pilot-ui.yml'
   push:
     branches: [main]
     paths:
       - 'app/analytics-acesso.html'
+      - 'app/analytics-apresentacao.html'
+      - 'app/index.html'
+      - 'index.html'
+      - 'app/modulo-preview.html'
+      - 'security/analytics/release-exclusive-pilot-20261224.sql'
+      - 'security/analytics/release-exclusive-pilot.test.mjs'
+      - 'security/analytics/test_pilot_release_ui.py'
       - 'security/analytics/test_governance_ui.py'
       - '.github/workflows/analytics-pilot-ui.yml'
 permissions:
@@ -27,4 +41,18 @@ jobs:
           python -m pip install playwright==1.51.0
           python -m playwright install --with-deps chromium
       - name: Testar perfis e roteiro sem dados reais
-        run: python security/analytics/test_governance_ui.py
+        run: |
+          python security/analytics/test_governance_ui.py
+          python security/analytics/test_pilot_release_ui.py
+  release-sql-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar PostgreSQL isolado
+        run: npm install --prefix security/analytics --no-save --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.6.4
+      - name: Validar liberação e rollback sem acessar produção
+        run: node --test security/analytics/release-exclusive-pilot.test.mjs

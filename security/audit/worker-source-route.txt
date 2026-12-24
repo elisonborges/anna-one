@@ -1,0 +1,38 @@
+    // AnnA Auditoria: source governance, only verified Master identities.
+    if (url.pathname === "/v1/admin/audit-sources") {
+      let identity;
+      try { identity = await verifyBearer(request, env); } catch { return json({ error: "Autenticacao necessaria" }, 401, cors); }
+      if (!env.DATABASE_URL) return json({ error: "Banco indisponivel" }, 503, cors);
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if (!["GET", "PUT"].includes(request.method)) return json({ error: "Metodo invalido" }, 405, cors);
+      try {
+        const sql = ys(env.DATABASE_URL);
+        const allowed = await sql`SELECT EXISTS(SELECT 1 FROM public.platform_admins WHERE user_id=${identity.userId}::uuid) AS ok`;
+        if (!allowed[0]?.ok) return json({ error: "Acesso Master negado" }, 403, cors);
+        if (request.method === "GET") {
+          const institution = url.searchParams.get("institution_id") || "";
+          if (!uuid.test(institution)) return json({ error: "Instituicao invalida" }, 422, cors);
+          const rows = await sql`SELECT * FROM anna_audit.audit_source_status_v1(${identity.userId}::uuid,${institution}::uuid)`;
+          return json({ items: rows }, 200, cors);
+        }
+        if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json")) return json({ error: "Envie JSON" }, 415, cors);
+        if (Number(request.headers.get("content-length") || 0) > 2048) return json({ error: "Dados excedem o limite" }, 413, cors);
+        const raw = await request.text();
+        if (raw.length > 2048) return json({ error: "Dados excedem o limite" }, 413, cors);
+        let data;
+        try { data = JSON.parse(raw); } catch { return json({ error: "JSON invalido" }, 400, cors); }
+        if (!data || typeof data !== "object" || Array.isArray(data) || Object.keys(data).some(k=>!["institution_id","source","enabled","revision","reason","confirmed"].includes(k)) ||
+            !uuid.test(data.institution_id || "") || !["flow","display","inventory","service-desk","reception","nexus"].includes(data.source) ||
+            typeof data.enabled !== "boolean" || !Number.isSafeInteger(data.revision) || data.revision < 0 ||
+            !["pilot_authorized","operational_release","operational_pause","security_review","pilot_closed","maintenance"].includes(data.reason) || data.confirmed !== true)
+          return json({ error: "Politica invalida ou nao confirmada" }, 422, cors);
+        const rows = await sql`SELECT * FROM anna_audit.audit_source_set_v1(${identity.userId}::uuid,${data.institution_id}::uuid,${data.source},${data.enabled},${data.revision}::bigint,${data.reason})`;
+        return json({ item: rows[0] }, 200, cors);
+      } catch (error) {
+        if (error?.code === "42501") return json({ error: "Fonte nao autorizada" }, 403, cors);
+        if (error?.code === "40001") return json({ error: "Politica alterada. Consulte novamente." }, 409, cors);
+        if (error?.code === "22023") return json({ error: "Politica invalida" }, 422, cors);
+        console.error("audit source governance failed", error?.code || "db_error");
+        return json({ error: "Governanca de auditoria indisponivel" }, 503, cors);
+      }
+    }

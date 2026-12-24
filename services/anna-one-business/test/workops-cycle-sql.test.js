@@ -26,9 +26,12 @@ try{
  for(const f of ['003-company-classifications.sql','004-institution-links.sql','010-crm.sql','011-catalog.sql','012-price-lists.sql','013-proposals.sql','014-proposal-workflow.sql','015-contracts.sql','016-contract-lifecycle.sql','017-contract-amendments.sql','020-finance-foundation.sql','021-financial-settlements.sql','022-treasury.sql','023-finance-recurring.sql','024-cashflow-reconciliation.sql'])await db.exec(readFileSync(path(f),'utf8'));
  const critical=readFileSync(path('069-critical-concurrency.sql'),'utf8').split('CREATE FUNCTION business.require_critical_serializable()')[1].split('CREATE TRIGGER stock_movement_serial')[0];
  await db.exec('CREATE FUNCTION business.require_critical_serializable()'+critical);
- for(const f of ['030-ged-foundation.sql','039-assets.sql','040-asset-lifecycle.sql','050-hr-foundation.sql','053-timeclock-access.sql','054-operations.sql','055-operations-resources-costs.sql','056-operations-integration.sql','057-projects.sql','058-project-resources-rentals.sql','059-fleet-facilities.sql','060-ops-asset-links.sql','061-project-finance-links.sql','064-resource-write-fences.sql'])await db.exec(readFileSync(path(f),'utf8'));
+ for(const f of ['030-ged-foundation.sql','031-ged-versions.sql','044-portal-grants.sql','045-portal-publications.sql','046-accounting-center.sql','047-connect-events.sql','039-assets.sql','040-asset-lifecycle.sql','050-hr-foundation.sql','053-timeclock-access.sql','054-operations.sql','055-operations-resources-costs.sql','056-operations-integration.sql','057-projects.sql','058-project-resources-rentals.sql','059-fleet-facilities.sql','060-ops-asset-links.sql','061-project-finance-links.sql','064-resource-write-fences.sql'])await db.exec(readFileSync(path(f),'utf8'));
  const guard=readFileSync(path('069-critical-concurrency.sql'),'utf8').split('CREATE OR REPLACE FUNCTION business.guard_resource_write()')[1].split('COMMIT;')[0];
  await db.exec('CREATE OR REPLACE FUNCTION business.guard_resource_write()'+guard);
+ const capture=readFileSync(path('065-connect-operational-outbox.sql'),'utf8').split('CREATE TRIGGER connect_asset_link')[0].replace('BEGIN;','');
+ await db.exec(capture+'CREATE TRIGGER connect_order_finance AFTER INSERT OR UPDATE OF revoked_at ON business.ops_finance_links FOR EACH ROW EXECUTE FUNCTION business.capture_connect_work_link();');
+ await db.exec(readFileSync(path('070-connect-local-processing.sql'),'utf8'));
  await db.exec(readFileSync(path('091-workops-command-receipts.sql'),'utf8'));
  await db.exec(`INSERT INTO business.tenants(id,code,name,kind) VALUES ('${ids.tenant}','TST_COM','Ambiente Comercial Fictício','internal'),('${ids.otherTenant}','TST_EXT','Outro contexto','customer');
  INSERT INTO business.tenant_memberships(tenant_id,user_id,role) VALUES ('${ids.tenant}','${ids.owner}','owner'),('${ids.tenant}','${ids.editor}','registry_editor'),('${ids.tenant}','${ids.viewer}','registry_viewer'),('${ids.otherTenant}','${ids.other}','owner');
@@ -110,8 +113,8 @@ try{
  await as(ids.owner);
  const financial=(await q('SELECT * FROM business.create_financial_obligation($1,$2::uuid,$3::uuid,$4::uuid,$5::integer,$6,$7,$8::numeric,$9::date,$10::date,$11::integer,$12::uuid)',['payable',ids.seller,ids.customer,null,null,'Despesa fictícia','DESPESA-TESTE','125.00',date.today,date.future,1,randomUUID()])).rows[0].obligation_id;
  const link=(await twice('ops_finance_link',{id:order,cost_id:cost,obligation_id:financial,reason:'Vínculo fictício'})).link_id;
- equal(await count('business.cost_obligation_claims'),1);equal(await count('business.financial_obligations'),1);
- await twice('ops_finance_unlink',{id:link,reason:'Desvinculação fictícia'});equal(await count('business.cost_obligation_claims'),0);equal(await count('business.financial_obligations'),1);
+ equal(await count('business.cost_obligation_claims'),1);equal(await count('business.financial_obligations'),1);equal(await count('business.connect_events'),1);
+ await twice('ops_finance_unlink',{id:link,reason:'Desvinculação fictícia'});equal(await count('business.cost_obligation_claims'),0);equal(await count('business.financial_obligations'),1);equal(await count('business.connect_events'),2);equal(await count('business.connect_event_actions'),2);equal(await count('business.connect_local_receipts'),2);
  await reject(run('ops_contract_link',{id:order,contract_id:randomUUID(),reason:'Inexistente'}),'P0912');
  // The commercial lifecycle was independently tested in stage 4; seed a synthetic active contract
  // with its actual price list, proposal and order FKs to test this stage's integration only.

@@ -363,3 +363,16 @@ body:has(#painel:not([hidden])) .business-footer{padding:9px 12px;font-size:11px
 #painel :is(#timeclock-content,#access-content,#operations-content,#ops-resources-content) .business-card{overflow-wrap:anywhere}
 @media(max-width:800px){#painel :is(#timeclock-content,#access-content,#operations-content,#ops-resources-content) form.corporate-box .filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){#painel :is(#timeclock-content,#access-content,#operations-content,#ops-resources-content) form.corporate-box .filters{grid-template-columns:minmax(0,1fr)}}
+
+/* Projetos, locações e campo: leitura compacta sem alterar a navegação global. */
+:is(#projects-content,#rentals-content,#field-operations-content) { min-width:0; overflow-wrap:anywhere; }
+:is(#projects-content,#rentals-content,#field-operations-content) .corporate-box {padding:12px;margin:8px 0;}
+:is(#projects-content,#rentals-content,#field-operations-content) .filters {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 12px;align-items:end;}
+:is(#projects-content,#rentals-content,#field-operations-content) .filters label {min-width:0;margin:0;}
+:is(#projects-content,#rentals-content,#field-operations-content) .filters :is(input:not([type=checkbox]),select) {width:100%;min-width:0;}
+:is(#projects-content,#rentals-content,#field-operations-content) > label {display:inline-grid;min-width:min(280px,100%);max-width:100%;margin:0 12px 8px 0;}
+:is(#projects-content,#rentals-content,#field-operations-content) .business-card {min-width:0;padding:12px;margin:8px 0;}
+#field-operations-content .business-grid {grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
+#field-operations-content .business-grid .business-card {margin:0;}
+@media(max-width:1050px){:is(#projects-content,#rentals-content,#field-operations-content) .filters,#field-operations-content .business-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media(max-width:600px){:is(#projects-content,#rentals-content,#field-operations-content) .filters{grid-template-columns:minmax(0,1fr);}#field-operations-content .business-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}

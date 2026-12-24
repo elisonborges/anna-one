@@ -1,4 +1,4 @@
-import {commercialCommand,contractCommand,financialCommand,supplyCommand,fiscalCommand,managementCommand,personnelCommand,workopsCommand} from './commercial-command.js';
+import {commercialCommand,contractCommand,financialCommand,supplyCommand,fiscalCommand,managementCommand,personnelCommand,workopsCommand,advancedCommand} from './commercial-command.js';
 import {masterRegistryRoute} from './master-registry.js';
 import {liveness,cachedDatabaseHealth} from './health.js';
 import {displayConnectRoute} from './display-connect.js';
@@ -378,13 +378,13 @@ SELECT jsonb_build_object(
   if(path==='/v1/operations/asset-links'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(![b.company_id,b.resource_id,b.asset_id].every(x=>typeof x==='string'&&UUID.test(x))||!reason||reason.length>300||b.confirmed!==true)fail(400,'Confirme equipamento, bem e justificativa.');
-   const r=await execute(sql,tenant,user,`INSERT INTO business.ops_asset_links(tenant_id,company_id,resource_id,asset_id,reason,operation_id,created_by) SELECT $1::uuid,$2::uuid,r.id,a.id,$5,$6::uuid,$7::uuid FROM business.ops_resources r JOIN business.assets a ON a.tenant_id=r.tenant_id AND a.company_id=r.company_id WHERE r.tenant_id=$1::uuid AND r.company_id=$2::uuid AND r.id=$3::uuid AND a.id=$4::uuid AND r.kind='equipment' AND a.ownership='owned' AND business.hr_admin($1::uuid) AND business.ops_allowed($1::uuid,$2::uuid) AND COALESCE((SELECT e.kind FROM business.asset_lifecycle_events e WHERE e.tenant_id=a.tenant_id AND e.asset_id=a.id AND e.kind<>'warranty' ORDER BY e.revision DESC LIMIT 1),'active') IN ('active','maintenance_finish') ON CONFLICT DO NOTHING RETURNING id`,[tenant,b.company_id,b.resource_id,b.asset_id,reason,op,user],true);if(!r.rows.length)fail(409,'Vínculo duplicado, bem indisponível ou acesso não autorizado.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},'asset_link',op,{company_id:b.company_id,resource_id:b.resource_id,asset_id:b.asset_id,reason:reason},true);
   }
   const assetLinkRevoke=path.match(/^\/v1\/operations\/asset-links\/([^/]+)\/revoke$/);
   if(assetLinkRevoke&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!UUID.test(assetLinkRevoke[1])||!reason||reason.length>300||b.confirmed!==true)fail(400,'Confirme a desvinculação e justificativa.');
-   const r=await execute(sql,tenant,user,"UPDATE business.ops_asset_links SET revoked_at=now(),revoked_by=$3::uuid,revoke_reason=$4,revoke_operation_id=$5::uuid WHERE tenant_id=$1::uuid AND id=$2::uuid AND revoked_at IS NULL AND business.hr_admin(tenant_id) AND business.ops_allowed(tenant_id,company_id) RETURNING id",[tenant,assetLinkRevoke[1],user,reason,op],true);if(!r.rows.length)fail(409,'Vínculo indisponível ou já encerrado.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},'asset_unlink',op,{id:assetLinkRevoke[1],reason:reason},true);
   }
   if(path==='/v1/operations/resources'&&request.method==='GET'){
    const company=new URL(request.url).searchParams.get('company');if(!UUID.test(company||''))fail(400,'Selecione empresa.');
@@ -471,13 +471,13 @@ SELECT jsonb_build_object(
      try{await verifyServiceDeskTicket(origin,request.headers.get('Authorization'),scope,ref,fetcher);verificationMethod='api';}catch(e){fail(e.status||503,e.message);}
     }
    }
-   const r=await execute(sql,tenant,user,`INSERT INTO business.external_work_links(tenant_id,company_id,project_id,order_id,provider,external_scope,external_ref,reason,operation_id,created_by,verification_method) SELECT $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6,$7,$8,$9::uuid,$10::uuid,$11 WHERE business.hr_admin($1::uuid) AND business.ops_allowed($1::uuid,$2::uuid) AND (($3::uuid IS NOT NULL AND EXISTS(SELECT 1 FROM business.projects WHERE tenant_id=$1::uuid AND company_id=$2::uuid AND id=$3::uuid)) OR ($4::uuid IS NOT NULL AND EXISTS(SELECT 1 FROM business.ops_orders WHERE tenant_id=$1::uuid AND company_id=$2::uuid AND id=$4::uuid)) ) ON CONFLICT DO NOTHING RETURNING id`,[tenant,b.company_id,project,order,b.provider,scope,ref,reason,op,user,verificationMethod],true);if(!r.rows.length)fail(409,'Referência duplicada, registro incompatível ou acesso indisponível.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},'external_link',op,{company_id:b.company_id,project_id:project,order_id:order,provider:b.provider,external_scope:scope,external_ref:ref,reason:reason,verification_method:verificationMethod},true);
   }
   const externalLinkRevoke=path.match(/^\/v1\/operations\/external-links\/([^/]+)\/revoke$/);
   if(externalLinkRevoke&&UUID.test(externalLinkRevoke[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!reason||reason.length>200||b.confirmed!==true)fail(400,'Confirme desvinculação.');
-   const r=await execute(sql,tenant,user,"UPDATE business.external_work_links SET revoked_at=now(),revoked_by=$3::uuid,revoke_reason=$4,revoke_op=$5::uuid WHERE tenant_id=$1::uuid AND id=$2::uuid AND revoked_at IS NULL AND business.hr_admin(tenant_id) AND business.ops_allowed(tenant_id,company_id) RETURNING id",[tenant,externalLinkRevoke[1],user,reason,op],true);if(!r.rows.length)fail(409,'Vínculo indisponível.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},'external_unlink',op,{id:externalLinkRevoke[1],reason:reason},true);
   }
   const projectFinance=path.match(/^\/v1\/projects\/([^/]+)\/finance$/);
   if(projectFinance&&UUID.test(projectFinance[1])&&request.method==='GET'){
@@ -486,13 +486,13 @@ SELECT jsonb_build_object(
   if(projectFinance&&UUID.test(projectFinance[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(![b.cost_id,b.obligation_id].every(x=>typeof x==='string'&&UUID.test(x))||!reason||reason.length>200||b.confirmed!==true)fail(400,'Confirme custo, obrigação e justificativa.');
-   const r=await execute(sql,tenant,user,`INSERT INTO business.project_finance_links(tenant_id,company_id,project_id,cost_id,obligation_id,amount,reason,operation_id,created_by) SELECT c.tenant_id,c.company_id,c.project_id,c.id,f.id,c.amount,$5,$6::uuid,$7::uuid FROM business.project_costs c JOIN business.financial_obligations f ON f.tenant_id=c.tenant_id AND f.company_id=c.company_id AND f.amount=c.amount WHERE c.tenant_id=$1::uuid AND c.project_id=$2::uuid AND c.id=$3::uuid AND f.id=$4::uuid AND c.kind='actual' AND c.voided_at IS NULL AND f.direction='payable' AND f.currency='BRL' AND business.hr_admin(c.tenant_id) AND business.ops_allowed(c.tenant_id,c.company_id) AND NOT EXISTS(SELECT 1 FROM business.cost_obligation_claims z WHERE z.tenant_id=f.tenant_id AND z.obligation_id=f.id) ON CONFLICT DO NOTHING RETURNING id`,[tenant,projectFinance[1],b.cost_id,b.obligation_id,reason,op,user],true);if(!r.rows.length)fail(409,'Custo ou obrigação incompatível, já vinculada ou sem autorização.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},'project_finance',op,{id:projectFinance[1],cost_id:b.cost_id,obligation_id:b.obligation_id,reason:reason},true);
   }
   const projectFinanceRevoke=path.match(/^\/v1\/projects\/finance-links\/([^/]+)\/revoke$/);
   if(projectFinanceRevoke&&UUID.test(projectFinanceRevoke[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!reason||reason.length>200||b.confirmed!==true)fail(400,'Confirme a desvinculação.');
-   const r=await execute(sql,tenant,user,"UPDATE business.project_finance_links SET revoked_at=now(),revoked_by=$3::uuid,revoke_reason=$4,revoke_op=$5::uuid WHERE tenant_id=$1::uuid AND id=$2::uuid AND revoked_at IS NULL AND business.hr_admin(tenant_id) AND business.ops_allowed(tenant_id,company_id) RETURNING id",[tenant,projectFinanceRevoke[1],user,reason,op],true);if(!r.rows.length)fail(409,'Vínculo indisponível.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},'project_finance_unlink',op,{id:projectFinanceRevoke[1],reason:reason},true);
   }
   const projectResources=path.match(/^\/v1\/projects\/([^/]+)\/resources$/);
   if(projectResources&&UUID.test(projectResources[1])&&request.method==='GET'){
@@ -500,19 +500,18 @@ SELECT jsonb_build_object(
   }
   if(path==='/v1/projects/allocations'&&request.method==='POST'){
    const b=await body(request),op=requestId(b);if(![b.item_id,b.resource_id].every(x=>typeof x==='string'&&UUID.test(x))||!validReportRange(b.start_on,b.end_on)||b.confirmed!==true)fail(400,'Confirme recurso, item e período.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.project_allocate($1::uuid,$2::uuid,$3::date,$4::date,$5::uuid)",[b.item_id,b.resource_id,b.start_on,b.end_on,op],true);if(!r.rows.length)fail(409,'Reserva incompatível, sobreposta ou acesso indisponível.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},'project_allocate',op,{id:b.item_id,resource_id:b.resource_id,start_on:b.start_on,end_on:b.end_on},true);
   }
   if(path==='/v1/projects/costs'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),ref=typeof b.reference==='string'?b.reference.trim():'';
    if(!UUID.test(b.project_id||'')||!['planned','actual'].includes(b.kind)||!['labor','materials','equipment','travel','third_party','other'].includes(b.category)||!ref||ref.length>120||typeof b.amount!=='string'||!/^(0|[1-9][0-9]{0,11})([.][0-9]{1,2})?$/.test(b.amount)||Number(b.amount)<=0||!validReportRange(b.incurred_on,b.incurred_on)||b.confirmed!==true)fail(400,'Confirme valor, categoria, data e referência.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.project_add_cost($1::uuid,$2,$3,$4,$5::numeric,$6::date,$7::uuid)",[b.project_id,b.kind,b.category,ref,b.amount,b.incurred_on,op],true);if(!r.rows.length)fail(409,'Custo duplicado, situação incompatível ou acesso indisponível.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},'project_cost',op,{id:b.project_id,kind:b.kind,category:b.category,reference:ref,amount:b.amount,incurred_on:b.incurred_on},true);
   }
   const projectVoid=path.match(/^\/v1\/projects\/(allocations|costs)\/([^/]+)\/void$/);
   if(projectVoid&&UUID.test(projectVoid[2])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!reason||reason.length>200||b.confirmed!==true)fail(400,'Confirme anulação e justificativa.');
-   const table=projectVoid[1]==='allocations'?'project_allocations':'project_costs';
-   const r=await execute(sql,tenant,user,"UPDATE business."+table+" SET voided_at=now(),voided_by=$3::uuid,void_reason=$4,void_op=$5::uuid WHERE tenant_id=$1::uuid AND id=$2::uuid AND voided_at IS NULL AND business.ops_allowed(tenant_id,company_id) RETURNING id",[tenant,projectVoid[2],user,reason,op],true);if(!r.rows.length)fail(409,'Registro indisponível.');return send({item:r.rows[0]});
+   return await advancedCommand({execute,sql,tenant,user,fail,send},projectVoid[1]==='allocations'?'project_void_allocation':'project_void_cost',op,{id:projectVoid[2],reason},false);
   }
   if(path==='/v1/rentals'&&request.method==='GET'){
    const company=new URL(request.url).searchParams.get('company');if(!UUID.test(company||''))fail(400,'Selecione empresa.');
@@ -521,7 +520,7 @@ SELECT jsonb_build_object(
   if(path==='/v1/rentals'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),ref=typeof b.reference==='string'?b.reference.trim():'';
    if(![b.company_id,b.resource_id,b.customer_id].every(x=>typeof x==='string'&&UUID.test(x))||!ref||ref.length>60||!validReportRange(b.start_on,b.end_on)||typeof b.agreed_amount!=='string'||!/^(0|[1-9][0-9]{0,11})([.][0-9]{1,2})?$/.test(b.agreed_amount)||b.confirmed!==true)fail(400,'Confirme equipamento, destinatário, período e valor acordado.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.rental_create($1::uuid,$2::uuid,$3::uuid,$4,$5::date,$6::date,$7::numeric,$8::uuid)",[b.company_id,b.resource_id,b.customer_id,ref,b.start_on,b.end_on,b.agreed_amount,op],true);if(!r.rows.length)fail(409,'Locação duplicada, período indisponível ou acesso inválido.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},'rental_create',op,{company_id:b.company_id,resource_id:b.resource_id,customer_id:b.customer_id,reference:ref,start_on:b.start_on,end_on:b.end_on,agreed_amount:b.agreed_amount},true);
   }
   const rentalBilling=path.match(/^\/v1\/rentals\/([^/]+)\/billing$/);
   if(rentalBilling&&UUID.test(rentalBilling[1])&&request.method==='GET'){
@@ -532,19 +531,19 @@ SELECT jsonb_build_object(
   if(rentalBilling&&UUID.test(rentalBilling[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'',ob=b.obligation_id||null;
    if(typeof b.contract_id!=='string'||!UUID.test(b.contract_id)||(ob!==null&&(typeof ob!=='string'||!UUID.test(ob)))||!Number.isInteger(b.contract_revision)||b.contract_revision<1||!reason||reason.length>200||b.confirmed!==true)fail(400,'Confirme contrato, revisão, obrigação opcional e justificativa.');
-   const r=await execute(sql,tenant,user,`INSERT INTO business.rental_billing_links(tenant_id,company_id,rental_id,contract_id,contract_revision,obligation_id,amount,reason,operation_id,created_by) SELECT r.tenant_id,r.company_id,r.id,c.id,c.revision,$4::uuid,r.agreed_amount,$6,$7::uuid,$8::uuid FROM business.rentals r JOIN business.contracts c ON c.tenant_id=r.tenant_id AND c.seller_id=r.company_id AND c.customer_id=r.customer_id WHERE r.tenant_id=$1::uuid AND r.id=$2::uuid AND c.id=$3::uuid AND c.revision=$5::integer AND c.status='active' AND c.signed_on IS NOT NULL AND c.contract_kind IN ('service','mixed') AND c.currency='BRL' AND c.valid_from<=r.start_on AND (c.valid_until IS NULL OR c.valid_until>=r.end_on) AND c.total=r.agreed_amount AND business.rental_status(r.id)<>'cancelled' AND business.hr_admin(r.tenant_id) AND business.ops_allowed(r.tenant_id,r.company_id) AND ($4::uuid IS NULL OR EXISTS(SELECT 1 FROM business.financial_obligations f WHERE f.tenant_id=r.tenant_id AND f.company_id=r.company_id AND f.id=$4::uuid AND f.direction='receivable' AND f.currency='BRL' AND f.contract_id=c.id AND f.contract_revision=c.revision AND f.counterparty_id=c.payer_id AND f.amount=r.agreed_amount)) ON CONFLICT DO NOTHING RETURNING id`,[tenant,rentalBilling[1],b.contract_id,ob,b.contract_revision,reason,op,user],true);if(!r.rows.length)fail(409,'Locação, contrato ou obrigação incompatível, já vinculada ou sem autorização.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},'rental_billing',op,{id:rentalBilling[1],contract_id:b.contract_id,obligation_id:ob,contract_revision:b.contract_revision,reason:reason},true);
   }
   const rentalBillingRevoke=path.match(/^\/v1\/rentals\/billing-links\/([^/]+)\/revoke$/);
   if(rentalBillingRevoke&&UUID.test(rentalBillingRevoke[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!reason||reason.length>200||b.confirmed!==true)fail(400,'Confirme a desvinculação.');
-   const r=await execute(sql,tenant,user,"UPDATE business.rental_billing_links SET revoked_at=now(),revoked_by=$3::uuid,revoke_reason=$4,revoke_op=$5::uuid WHERE tenant_id=$1::uuid AND id=$2::uuid AND revoked_at IS NULL AND business.hr_admin(tenant_id) AND business.ops_allowed(tenant_id,company_id) RETURNING id",[tenant,rentalBillingRevoke[1],user,reason,op],true);if(!r.rows.length)fail(409,'Vínculo indisponível.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},'rental_billing_unlink',op,{id:rentalBillingRevoke[1],reason:reason},true);
   }
   const rentalEvent=path.match(/^\/v1\/rentals\/([^/]+)\/events$/);
   if(rentalEvent&&UUID.test(rentalEvent[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!['delivered','returned','cancelled'].includes(b.status)||!reason||reason.length>300||b.confirmed!==true)fail(400,'Confirme situação e justificativa.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.rental_change($1::uuid,$2,$3,$4::uuid)",[rentalEvent[1],b.status,reason,op],true);if(!r.rows.length)fail(409,'Transição inválida, equipamento ainda entregue ou acesso indisponível.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},'rental_event',op,{id:rentalEvent[1],status:b.status,reason:reason},true);
   }
   if(path==='/v1/field-operations'&&request.method==='GET'){
    const company=new URL(request.url).searchParams.get('company');if(!UUID.test(company||''))fail(400,'Selecione empresa.');
@@ -557,23 +556,23 @@ SELECT jsonb_build_object(
   if(path==='/v1/field-operations/vehicles'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),ref=typeof b.vehicle_ref==='string'?b.vehicle_ref.trim():'';
    if(![b.company_id,b.resource_id].every(x=>typeof x==='string'&&UUID.test(x))||!ref||ref.length>60||b.confirmed!==true)fail(400,'Confirme equipamento e identificação do veículo.');
-   const r=await execute(sql,tenant,user,"INSERT INTO business.fleet_vehicles(tenant_id,company_id,resource_id,vehicle_ref,operation_id,created_by) SELECT tenant_id,company_id,id,$4,$5::uuid,$6::uuid FROM business.ops_resources WHERE tenant_id=$1::uuid AND company_id=$2::uuid AND id=$3::uuid AND kind='equipment' AND business.ops_allowed(tenant_id,company_id) ON CONFLICT DO NOTHING RETURNING id",[tenant,b.company_id,b.resource_id,ref,op,user],true);if(!r.rows.length)fail(409,'Veículo duplicado, equipamento inválido ou acesso indisponível.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},'fleet_vehicle',op,{company_id:b.company_id,resource_id:b.resource_id,vehicle_ref:ref},true);
   }
   if(path==='/v1/field-operations/sites'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),code=typeof b.code==='string'?b.code.trim().toUpperCase():'',label=typeof b.label==='string'?b.label.trim():'',ref=typeof b.location_ref==='string'?b.location_ref.trim():'';
    if(!UUID.test(b.company_id||'')||!/^[A-Z0-9_-]{1,30}$/.test(code)||!label||label.length>120||!ref||ref.length>200)fail(400,'Confira código, nome e localização administrativa.');
-   const r=await execute(sql,tenant,user,"INSERT INTO business.facility_sites(tenant_id,company_id,code,label,location_ref,operation_id,created_by) SELECT $1::uuid,$2::uuid,$3,$4,$5,$6::uuid,$7::uuid WHERE business.ops_allowed($1::uuid,$2::uuid) ON CONFLICT DO NOTHING RETURNING id",[tenant,b.company_id,code,label,ref,op,user],true);if(!r.rows.length)fail(409,'Instalação duplicada ou acesso indisponível.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},'facility_site',op,{company_id:b.company_id,code:code,label:label,location_ref:ref},true);
   }
   if(path==='/v1/field-operations/jobs'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),ref=typeof b.reference==='string'?b.reference.trim():'',title=typeof b.title==='string'?b.title.trim():'',details=typeof b.details==='string'?b.details.trim():'',ids=['vehicle_id','site_id','resource_id','project_id','order_id'].map(k=>b[k]||null);
    if(!UUID.test(b.company_id||'')||!['trip','maintenance'].includes(b.kind)||!ref||ref.length>60||!title||title.length>120||!details||details.length>500||ids.some(x=>x!==null&&(typeof x!=='string'||!UUID.test(x)))||!validReportRange(b.start_on,b.end_on)||b.confirmed!==true)fail(400,'Confirme atividade, referência, recursos e período.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.field_create_job($1::uuid,$2,$3,$4,$5,$6::uuid,$7::uuid,$8::uuid,$9::uuid,$10::uuid,$11::date,$12::date,$13::uuid)",[b.company_id,b.kind,ref,title,details,...ids,b.start_on,b.end_on,op],true);if(!r.rows.length)fail(409,'Atividade incompatível, recurso indisponível ou vínculo inválido.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},'field_job',op,{company_id:b.company_id,kind:b.kind,reference:ref,title:title,details:details,vehicle_id:ids[0],site_id:ids[1],resource_id:ids[2],project_id:ids[3],order_id:ids[4],start_on:b.start_on,end_on:b.end_on},true);
   }
   const fieldEvent=path.match(/^\/v1\/field-operations\/jobs\/([^/]+)\/events$/);
   if(fieldEvent&&UUID.test(fieldEvent[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!['in_progress','completed','cancelled'].includes(b.status)||!reason||reason.length>300||b.confirmed!==true)fail(400,'Confirme situação e justificativa.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.field_change_job($1::uuid,$2,$3,$4::uuid)",[fieldEvent[1],b.status,reason,op],true);if(!r.rows.length)fail(409,'Transição inválida, vínculo ou equipamento indisponível.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},'field_event',op,{id:fieldEvent[1],status:b.status,reason:reason},true);
   }
   if(path==='/v1/projects'&&request.method==='GET'){
    const company=new URL(request.url).searchParams.get('company');if(!UUID.test(company||''))fail(400,'Selecione empresa.');
@@ -582,7 +581,7 @@ SELECT jsonb_build_object(
   if(path==='/v1/projects'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),code=typeof b.code==='string'?b.code.trim().toUpperCase():'',title=typeof b.title==='string'?b.title.trim():'',description=typeof b.description==='string'?b.description.trim():'';
    if(!UUID.test(b.company_id||'')||!/^[A-Z0-9_-]{1,30}$/.test(code)||!title||title.length>120||!description||description.length>1000||!validReportRange(b.planned_on,b.planned_on)||!validReportRange(b.due_on,b.due_on)||b.due_on<b.planned_on||Date.parse(b.due_on)-Date.parse(b.planned_on)>1095*86400000||b.confirmed!==true)fail(400,'Confirme os dados e o período do projeto (até 1095 dias de diferença).');
-   const r=await execute(sql,tenant,user,"INSERT INTO business.projects(tenant_id,company_id,code,title,description,planned_on,due_on,operation_id,created_by) SELECT $1::uuid,$2::uuid,$3,$4,$5,$6::date,$7::date,$8::uuid,$9::uuid WHERE business.ops_allowed($1::uuid,$2::uuid) ON CONFLICT DO NOTHING RETURNING id",[tenant,b.company_id,code,title,description,b.planned_on,b.due_on,op,user],true);if(!r.rows.length)fail(409,'Projeto duplicado ou acesso indisponível.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},'project_create',op,{company_id:b.company_id,code:code,title:title,description:description,planned_on:b.planned_on,due_on:b.due_on},true);
   }
   const projectDetail=path.match(/^\/v1\/projects\/([^/]+)$/);
   if(projectDetail&&UUID.test(projectDetail[1])&&request.method==='GET'){
@@ -592,18 +591,18 @@ SELECT jsonb_build_object(
   if(projectItem&&UUID.test(projectItem[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),title=typeof b.title==='string'?b.title.trim():'',phase=b.phase_id||null;
    if(!['phase','task','deliverable','milestone'].includes(b.kind)||(b.kind==='phase'?phase!==null:!UUID.test(phase||''))||!title||title.length>120||!validReportRange(b.planned_on,b.planned_on)||!validReportRange(b.due_on,b.due_on)||b.due_on<b.planned_on)fail(400,'Confira etapa, tipo, título e datas.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.project_add_item($1::uuid,$2::uuid,$3,$4,$5::date,$6::date,$7::uuid)",[projectItem[1],phase,b.kind,title,b.planned_on,b.due_on,op],true);if(!r.rows.length)fail(409,'Planejamento encerrado, datas ou etapa incompatíveis.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},'project_item',op,{id:projectItem[1],phase_id:phase,kind:b.kind,title:title,planned_on:b.planned_on,due_on:b.due_on},true);
   }
   const projectDep=path.match(/^\/v1\/projects\/([^/]+)\/dependencies$/);
   if(projectDep&&UUID.test(projectDep[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b);if(![b.predecessor_id,b.successor_id].every(x=>typeof x==='string'&&UUID.test(x))||b.confirmed!==true)fail(400,'Confirme predecessora e sucessora.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.project_add_dependency($1::uuid,$2::uuid,$3::uuid,$4::uuid)",[projectDep[1],b.predecessor_id,b.successor_id,op],true);if(!r.rows.length)fail(409,'Dependência inválida, duplicada ou datas incompatíveis.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},'project_dependency',op,{id:projectDep[1],predecessor_id:b.predecessor_id,successor_id:b.successor_id},true);
   }
   const projectEvent=path.match(/^\/v1\/(projects|project-items)\/([^/]+)\/events$/);
   if(projectEvent&&UUID.test(projectEvent[2])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!['active','in_progress','completed','cancelled'].includes(b.status)||!reason||reason.length>300||b.confirmed!==true)fail(400,'Confirme situação e justificativa.');
-   const r=await execute(sql,tenant,user,projectEvent[1]==='projects'?"SELECT * FROM business.project_change($1::uuid,$2,$3,$4::uuid)":"SELECT * FROM business.project_change_item($1::uuid,$2,$3,$4::uuid)",[projectEvent[2],b.status,reason,op],true);if(!r.rows.length)fail(409,'Transição inválida, dependência ou item pendente.');return send({item:r.rows[0]},201);
+   return await advancedCommand({execute,sql,tenant,user,fail,send},projectEvent[1]==='projects'?'project_event':'project_item_event',op,{id:projectEvent[2],status:b.status,reason},true);
   }
   if(path==='/v1/operations'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`SELECT jsonb_build_object('admin',business.hr_admin($1::uuid),'actor_id',$2::uuid,'companies',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',c.party_id,'name',p.legal_name,'allowed',business.ops_allowed(c.tenant_id,c.party_id)) ORDER BY p.legal_name) FROM business.companies c JOIN core.parties p ON p.tenant_id=c.tenant_id AND p.id=c.party_id WHERE c.tenant_id=$1::uuid AND (business.hr_admin(c.tenant_id) OR business.ops_allowed(c.tenant_id,c.party_id))),'[]'::jsonb),'grants',COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC) FROM (SELECT id,company_id,user_id,reason,created_at,revoked_at FROM business.ops_grants WHERE tenant_id=$1::uuid AND business.hr_admin(tenant_id) ORDER BY created_at DESC LIMIT 500)x),'[]'::jsonb)) AS data`,[tenant,user]);return send(r.rows[0]?.data||{});
@@ -2115,8 +2114,8 @@ SELECT COALESCE((SELECT jsonb_agg(to_jsonb(n) ORDER BY n.kind,n.label,n.id) FROM
   if(e?.code==='42501')return send({error:'Operação não autorizada.'},403);
   if(['40001','40P01'].includes(e?.code))return send({error:'Alteração concorrente. Atualize a estrutura antes de tentar novamente.'},409);
   if(e?.code==='23P01')return send({error:'Recurso indisponível ou competência encerrada. Atualize os registros antes de repetir.'},409);
-  if(e?.code==='P0841'||e?.code==='P0861'||e?.code==='P0871'||e?.code==='P0881'||e?.code==='P0891'||e?.code==='P0901'||e?.code==='P0911')return send({error:'Identificador já utilizado com dados diferentes. Confira e inicie uma nova operação.'},409);
-  if(e?.code==='P0912')return send({error:'Operação incompatível com concessão, situação, vigência, recurso ou intervalo. Consulte os registros.'},409);
+  if(e?.code==='P0841'||e?.code==='P0861'||e?.code==='P0871'||e?.code==='P0881'||e?.code==='P0891'||e?.code==='P0901'||e?.code==='P0911'||e?.code==='P0921')return send({error:'Identificador já utilizado com dados diferentes. Confira e inicie uma nova operação.'},409);
+  if(e?.code==='P0912'||e?.code==='P0922')return send({error:'Operação incompatível com concessão, situação, vigência, recurso ou intervalo. Consulte os registros.'},409);
   if(e?.code==='P0902')return send({error:'Operação de RH ou folha incompatível com a concessão, etapa, vínculo ou dados agregados. Consulte os registros.'},409);
   if(e?.code==='P0892')return send({error:'Operação gerencial incompatível com a revisão, competência, classificação ou partidas. Confira os registros.'},409);
   if(e?.code==='P0882')return send({error:'Operação incompatível com o documento, a evidência, a vigência ou o limite. Confira os registros.'},409);

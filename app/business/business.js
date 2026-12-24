@@ -1,15 +1,15 @@
-import {createCommercialRetry,commercialDateBr,commercialToday} from './commercial-retry.js?v=119-r10';
+import {createCommercialRetry,commercialDateBr,commercialToday} from './commercial-retry.js?v=119-r11';
 import {createOffersPanel} from './commercial-offers.js';
 import { createMarketingPanel } from './marketing.js';
-import { createFieldPanel } from './field-operations.js';
-import { createRentalsPanel } from './rentals.js';
-import { createProjectsPanel } from './projects.js';
-import { createOpsResourcesPanel } from './ops-resources.js?v=119-r10';
-import { createOperationsPanel } from './operations.js?v=119-r10';
-import { createWorkPanel } from './work-access.js?v=119-r10';
-import { createPayrollPanel } from './payroll.js?v=119-r10';
-import { createDpPanel } from './dp.js?v=119-r10';
-import { createHrPanel } from './hr.js?v=119-r10';
+import { createFieldPanel } from './field-operations.js?v=119-r11';
+import { createRentalsPanel } from './rentals.js?v=119-r11';
+import { createProjectsPanel } from './projects.js?v=119-r11';
+import { createOpsResourcesPanel } from './ops-resources.js?v=119-r11';
+import { createOperationsPanel } from './operations.js?v=119-r11';
+import { createWorkPanel } from './work-access.js?v=119-r11';
+import { createPayrollPanel } from './payroll.js?v=119-r11';
+import { createDpPanel } from './dp.js?v=119-r11';
+import { createHrPanel } from './hr.js?v=119-r11';
 // AnnA Business — incremento 01: consultas protegidas, sem escrita.
 const commercialRetry=createCommercialRetry();
 const WORKER='https://anna-one-auditoria.elisonborg.workers.dev';

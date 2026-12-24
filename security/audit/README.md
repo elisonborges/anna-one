@@ -19,3 +19,10 @@ Data de referência: 23/12/2026, horário de Brasília.
 
 ### v1.2.1
 Asset versionado para evitar reaproveitamento do módulo JavaScript anterior em cache. Referências sem ator central reconhecido recebem rótulo explícito (inclusive fallback legado da API), sem atribuir autoria falsa. 17 testes automatizados. Nenhuma alteração no banco.
+
+## Etapa 3 — v1.3
+- Política explícita por instituição e fonte. Todas desativadas ao instalar. O Master autorizado pode liberar e revogar por UI, com confirmação, motivo enumerado e revisão esperada. A liberação de fonte não concede módulo ou permissão institucional; exige módulo já efetivamente liberado, instituição ativa e adaptador homologado. Administradores sem acesso global não alteram governança Master. Revogação preserva referências anteriores.
+- O Worker central continua usando autenticação e conexão restrita já existentes. Nova rota GET/PUT /v1/admin/audit-sources; não altera endpoints anteriores. A identidade vem exclusivamente do JWT verificado; a função PostgreSQL reconfirma Master. Runtime recebe somente EXECUTE dos dois RPCs de governança; não recebe acesso direto à política nem ao importador owner-operated.
+- O importador revalida política e liberação por registro, trava a mesma chave da alteração administrativa e preserva idempotência/versionamento da etapa anterior. Inventory e Service Desk têm projeção mínima preparada, mas não ficam ativos por padrão. Recepção e Nexus exibem contrato pendente. Sem novos serviços pagos.
+- Testes isolados: 17 anteriores e 8 novos. Fluxos reais de liberação somente no piloto autorizado; registrar autorização e estado da fonte, sem apagar registros.
+- O arquivo worker-source-route.txt é o bloco de rota versionado para o Worker existente, inserido antes de /v1/admin/audit-logs sem alterar outras rotas. O teste executa o mesmo bloco com simulação de conexão e identidade.

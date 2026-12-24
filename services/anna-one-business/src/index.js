@@ -1,4 +1,4 @@
-import {commercialCommand} from './commercial-command.js';
+import {commercialCommand,contractCommand} from './commercial-command.js';
 import {masterRegistryRoute} from './master-registry.js';
 import {liveness,cachedDatabaseHealth} from './health.js';
 import {displayConnectRoute} from './display-connect.js';
@@ -1755,18 +1755,14 @@ SELECT jsonb_build_object(
    const identified=['institution','establishment','person'].includes(kind);
    if(typeof right!=='string'||!UUID.test(right)||!['institution','establishment','person','device','external_unit'].includes(kind)||(identified?(typeof target!=='string'||!UUID.test(target)||!!ref):(!!target||!ref))||!Number.isInteger(quantity)||quantity<1||quantity>999999)fail(400,'Informe direito, beneficiário, quantidade e referência de autorização.');
    const scope=kind==='institution'?[...await masterInstitutions(request,env)]:[];
-   const r=await execute(sql,tenant,user,"SELECT allocation_id,allocation_code::text AS allocation_code FROM business.allocate_license($1::uuid,$2,$3::uuid,$4,$5::integer,$6,$7::uuid[],$8::uuid)",[right,kind,target,ref,quantity,authorization,scope,id],true);
-   if(!r.rows.length)fail(409,'Capacidade insuficiente, direito indisponível, beneficiário incompatível ou já alocado.');
-   return send({item:r.rows[0]},201);
+   return await contractCommand({execute,sql,tenant,user,fail,send},'allocation_create',id,{right_id:right,kind,target_id:target,ref,quantity,authorization,scope:scope.sort()},true);
   }
   const allocationMatch=path.match(/^\/v1\/license-allocations\/([^/]+)\/release$/);
   if(allocationMatch&&UUID.test(allocationMatch[1])&&request.method==='POST'){
    const b=await body(request),id=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!reason||reason.length>300)fail(400,'Informe o motivo da liberação.');
    const scope=[...await masterInstitutions(request,env)];
-   const r=await execute(sql,tenant,user,"SELECT allocation_id FROM business.release_license_allocation($1::uuid,$2,$3::uuid[],$4::uuid)",[allocationMatch[1],reason,scope,id],true);
-   if(!r.rows.length)fail(409,'Alocação indisponível, fora do escopo ou já liberada.');
-   return send({item:r.rows[0]});
+   return await contractCommand({execute,sql,tenant,user,fail,send},'allocation_release',id,{id:allocationMatch[1],reason,scope:scope.sort()},false);
   }
   if(path==='/v1/license-rights'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`WITH clock AS (SELECT (now() AT TIME ZONE 'America/Fortaleza')::date AS today),
@@ -1775,8 +1771,8 @@ SELECT jsonb_build_object(
  CASE WHEN r.status='revoked' THEN 'revoked' WHEN c.status IN ('terminated','expired') OR (LEAST(r.valid_until,c.valid_until)<clock.today) THEN 'expired' WHEN c.status='suspended' THEN 'suspended' WHEN c.status<>'active' OR r.valid_from>LEAST(r.valid_until,c.valid_until) THEN 'blocked' WHEN r.valid_from>clock.today OR c.valid_from>clock.today THEN 'scheduled' ELSE 'effective' END AS validity
  FROM business.license_rights r JOIN business.contracts c ON c.tenant_id=r.tenant_id AND c.id=r.contract_id CROSS JOIN clock WHERE r.tenant_id=$1::uuid
  ), eligible AS (
- SELECT c.id AS contract_id,c.code::text AS contract_code,c.title AS contract_title,c.customer_name,c.valid_until::text AS contract_until,l.id AS line_id,l.item_name,l.item_code::text AS item_code,l.unit,l.quantity::text AS quantity,CASE WHEN l.unit IN ('seat','device','institution','unit') THEN l.quantity::integer END AS capacity
- FROM business.contracts c JOIN business.commercial_orders o ON o.tenant_id=c.tenant_id AND o.id=c.order_id JOIN business.proposal_lines l ON l.tenant_id=o.tenant_id AND l.proposal_id=o.proposal_id JOIN business.catalog_items i ON i.tenant_id=l.tenant_id AND i.id=l.item_id CROSS JOIN clock
+ SELECT c.id AS contract_id,c.code::text AS contract_code,c.title AS contract_title,c.customer_name,c.valid_until::text AS contract_until,l.id AS line_id,l.item_name,l.item_code::text AS item_code,l.unit,l.quantity::text AS quantity,CASE WHEN l.unit IN ('seat','device','institution','unit') THEN l.quantity::integer END AS capacity,ol.proposal_id IS NOT NULL AS frozen_offer,(SELECT x->>'module_id' FROM jsonb_array_elements(CASE WHEN jsonb_typeof(ol.offer_snapshot->'items')='array' THEN ol.offer_snapshot->'items' ELSE '[]'::jsonb END) x WHERE x->>'item_id'=l.item_id::text LIMIT 1) AS frozen_module_id,(SELECT x->>'module_code' FROM jsonb_array_elements(CASE WHEN jsonb_typeof(ol.offer_snapshot->'items')='array' THEN ol.offer_snapshot->'items' ELSE '[]'::jsonb END) x WHERE x->>'item_id'=l.item_id::text LIMIT 1) AS frozen_module_code
+ FROM business.contracts c JOIN business.commercial_orders o ON o.tenant_id=c.tenant_id AND o.id=c.order_id JOIN business.proposal_lines l ON l.tenant_id=o.tenant_id AND l.proposal_id=o.proposal_id JOIN business.catalog_items i ON i.tenant_id=l.tenant_id AND i.id=l.item_id LEFT JOIN business.offer_proposal_links ol ON ol.tenant_id=o.tenant_id AND ol.proposal_id=o.proposal_id CROSS JOIN clock
  WHERE c.tenant_id=$1::uuid AND c.status='active' AND c.signed_on IS NOT NULL AND c.valid_from<=clock.today AND (c.valid_until IS NULL OR c.valid_until>=clock.today) AND c.contract_kind IN ('license','mixed') AND i.kind='license' AND (l.unit IN ('month','year') OR (l.unit IN ('seat','device','institution','unit') AND l.quantity=trunc(l.quantity))) AND NOT EXISTS (SELECT 1 FROM business.license_rights r WHERE r.tenant_id=c.tenant_id AND r.contract_id=c.id AND r.proposal_line_id=l.id)
  )
  SELECT COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.created_at DESC,r.id) FROM rights r),'[]'::jsonb) AS rights,COALESCE((SELECT jsonb_agg(to_jsonb(e) ORDER BY e.contract_code,e.item_name,e.line_id) FROM eligible e),'[]'::jsonb) AS eligible`,[tenant]);
@@ -1790,19 +1786,15 @@ SELECT jsonb_build_object(
   }
   if(path==='/v1/license-rights'&&request.method==='POST'){
    const b=await body(request),id=requestId(b),contract=b.contract_id,line=b.proposal_line_id,module=b.module_id||null,scope=name(b.scope_label,false),reference=name(b.instrument_ref),from=crmDate(b.valid_from),until=crmDate(b.valid_until);
-   if(typeof contract!=='string'||!UUID.test(contract)||typeof line!=='string'||!UUID.test(line)||(module!==null&&(typeof module!=='string'||!UUID.test(module)))||(!module&&!scope)||!from||(until&&until<from))fail(400,'Informe contrato, item, módulo ou escopo, referência e vigência.');
+   if(typeof contract!=='string'||!UUID.test(contract)||typeof line!=='string'||!UUID.test(line)||(module!==null&&(typeof module!=='string'||!UUID.test(module)))||(!module&&!scope)||!from||(b.valid_until!=null&&b.valid_until!==''&&!until)||(until&&until<from))fail(400,'Informe contrato, item, módulo ou escopo, referência e vigência.');
    let code=null;if(module){const m=(await masterLicenseModules(request,env)).find(m=>m.id.toLowerCase()===module.toLowerCase());if(!m)fail(409,'Módulo não disponível no Master.');code=m.code;}
-   const r=await execute(sql,tenant,user,"SELECT right_id,right_code::text AS right_code FROM business.create_license_right($1::uuid,$2::uuid,$3::uuid,$4,$5,$6::date,$7::date,$8,$9::uuid)",[contract,line,module,code,scope,from,until,reference,id],true);
-   if(!r.rows.length)fail(409,'Item não elegível, direito já registrado ou vigência incompatível.');
-   return send({item:r.rows[0]},201);
+   return await contractCommand({execute,sql,tenant,user,fail,send},'right_create',id,{contract_id:contract,line_id:line,module_id:module,module_code:code,scope_label:scope,valid_from:from,valid_until:until,reference},true);
   }
   const rightMatch=path.match(/^\/v1\/license-rights\/([^/]+)\/revoke$/);
   if(rightMatch&&UUID.test(rightMatch[1])&&request.method==='POST'){
    const b=await body(request),id=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!reason||reason.length>300)fail(400,'Informe o motivo da revogação.');
-   const r=await execute(sql,tenant,user,"SELECT right_id FROM business.revoke_license_right($1::uuid,$2,$3::uuid)",[rightMatch[1],reason,id],true);
-   if(!r.rows.length)fail(409,'Direito não encontrado, já revogado ou acesso restrito.');
-   return send({item:r.rows[0]});
+   return await contractCommand({execute,sql,tenant,user,fail,send},'right_revoke',id,{id:rightMatch[1],reason},false);
   }
   if(path==='/v1/contracts'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,"SELECT c.id,c.code::text AS code,c.order_id,o.code::text AS order_code,p.code::text AS proposal_code,c.customer_id,c.seller_id,c.payer_id,c.title,c.contract_kind,c.customer_name,c.seller_name,c.payer_name,c.total::text AS total,c.currency,c.valid_from::text AS valid_from,c.valid_until::text AS valid_until,c.payment_terms,c.instrument_ref,c.notes,c.status,c.revision,c.signed_on::text AS signed_on,c.signature_ref,c.activated_at,c.ended_on::text AS ended_on,CASE WHEN c.status IN ('signed','active','suspended') AND c.valid_until<(now() AT TIME ZONE 'America/Fortaleza')::date THEN 'expired' WHEN c.valid_from>(now() AT TIME ZONE 'America/Fortaleza')::date THEN 'scheduled' ELSE 'current' END AS validity,c.created_at,COALESCE((SELECT jsonb_agg(jsonb_build_object('item_code',l.item_code::text,'item_name',l.item_name,'unit',l.unit,'quantity',l.quantity::text,'unit_price',l.unit_price::text,'discount_pct',l.discount_pct::text,'net',l.net::text) ORDER BY l.item_code) FROM business.proposal_lines l WHERE l.tenant_id=c.tenant_id AND l.proposal_id=o.proposal_id),'[]'::jsonb) AS lines FROM business.contracts c JOIN business.commercial_orders o ON o.tenant_id=c.tenant_id AND o.id=c.order_id JOIN business.proposals p ON p.tenant_id=o.tenant_id AND p.id=o.proposal_id WHERE c.tenant_id=$1::uuid ORDER BY c.code DESC",[tenant]);
@@ -1819,10 +1811,8 @@ SELECT jsonb_build_object(
    }
    if(operation==='advance'&&request.method==='POST'){
     const b=await body(request),id=requestId(b),next=b.status,reference=typeof b.reference==='string'?b.reference.trim():'',signed=crmDate(b.signed_on);
-    if(!Number.isInteger(b.revision)||b.revision<1||b.revision>2147483646||!['submitted','approved','rejected','signed','active','suspended','terminated','expired'].includes(next)||reference.length>(next==='signed'?200:300)||(['rejected','signed','suspended','terminated'].includes(next)&&!reference)||(next==='signed'?!signed:!!signed))fail(400,'Informe etapa, revisão, motivo ou referência e data de assinatura quando exigidos.');
-    const r=await execute(sql,tenant,user,"SELECT contract_id,new_status,new_revision FROM business.advance_contract($1::uuid,$2::integer,$3,$4,$5::date,$6::uuid)",[contract,b.revision,next,reference||null,signed,id],true);
-    if(!r.rows.length)fail(409,'Transição não autorizada, revisão desatualizada ou data incompatível com a vigência.');
-    return send({item:r.rows[0]});
+    if(!Number.isInteger(b.revision)||b.revision<1||b.revision>2147483646||!['submitted','approved','rejected','signed','active','suspended','terminated','expired'].includes(next)||reference.length>(next==='signed'?200:300)||(['rejected','signed','suspended','terminated'].includes(next)&&!reference)||(next==='signed'?!signed:b.signed_on!=null&&b.signed_on!==''))fail(400,'Informe etapa, revisão, motivo ou referência e data de assinatura quando exigidos.');
+    return await contractCommand({execute,sql,tenant,user,fail,send},'contract_advance',id,{id:contract,revision:b.revision,status:next,reference:reference||null,signed_on:signed},false);
    }
   }
   const amendmentMatch=path.match(/^\/v1\/contracts\/([^/]+)\/amendments$/);
@@ -1835,27 +1825,21 @@ SELECT jsonb_build_object(
    }
    if(request.method==='POST'){
     const b=await body(request),id=requestId(b),kind=b.kind,total=b.new_total,until=crmDate(b.new_until),terms=typeof b.new_terms==='string'?b.new_terms.trim():'',reason=typeof b.reason==='string'?b.reason.trim():'';
-    if(!Number.isInteger(b.revision)||b.revision<1||b.revision>2147483646||!['amendment','renewal'].includes(kind)||typeof total!=='string'||!/^(?:0|[1-9][0-9]{0,23})(?:\.[0-9]{1,2})?$/.test(total)||terms.length>300||!reason||reason.length>300)fail(400,'Informe tipo, revisão, valor total revisado e motivo válidos.');
-    const r=await execute(sql,tenant,user,"SELECT amendment_id,amendment_code::text AS amendment_code FROM business.create_contract_amendment($1::uuid,$2::integer,$3,$4::numeric,$5,$6::date,$7,$8::uuid)",[contract,b.revision,kind,total,terms||null,until,reason,id],true);
-    if(!r.rows.length)fail(409,'Contrato indisponível, revisão desatualizada, alteração inválida ou aditivo em aberto.');
-    return send({item:r.rows[0]},201);
+    if(!Number.isInteger(b.revision)||b.revision<1||b.revision>2147483646||!['amendment','renewal'].includes(kind)||typeof total!=='string'||!/^(?:0|[1-9][0-9]{0,23})(?:\.[0-9]{1,2})?$/.test(total)||(b.new_until!=null&&b.new_until!==''&&!until)||terms.length>300||!reason||reason.length>300)fail(400,'Informe tipo, revisão, valor total revisado e motivo válidos.');
+    return await contractCommand({execute,sql,tenant,user,fail,send},'amendment_create',id,{id:contract,revision:b.revision,kind,total,terms:terms||null,until,reason},true);
    }
   }
   const decisionMatch=path.match(/^\/v1\/contract-amendments\/([^/]+)\/decide$/);
   if(decisionMatch&&UUID.test(decisionMatch[1])&&request.method==='POST'){
    const b=await body(request),id=requestId(b),decision=b.decision,reference=typeof b.reference==='string'?b.reference.trim():'',signed=crmDate(b.signed_on);
-   if(!['applied','rejected'].includes(decision)||!reference||reference.length>(decision==='applied'?200:300)||(decision==='applied'?!signed:!!signed))fail(400,'Informe decisão, referência ou motivo e data de assinatura quando aplicável.');
-   const r=await execute(sql,tenant,user,"SELECT amendment_id,new_status,contract_id FROM business.decide_contract_amendment($1::uuid,$2,$3,$4::date,$5::uuid)",[decisionMatch[1],decision,reference,signed,id],true);
-   if(!r.rows.length)fail(409,'Decisão não autorizada, aditivo encerrado ou contrato alterado. Confira os registros.');
-   return send({item:r.rows[0]});
+   if(!['applied','rejected'].includes(decision)||!reference||reference.length>(decision==='applied'?200:300)||(decision==='applied'?!signed:b.signed_on!=null&&b.signed_on!==''))fail(400,'Informe decisão, referência ou motivo e data de assinatura quando aplicável.');
+   return await contractCommand({execute,sql,tenant,user,fail,send},'amendment_decide',id,{id:decisionMatch[1],decision,reference,signed_on:signed},false);
   }
   if(path==='/v1/contracts'&&request.method==='POST'){
    const b=await body(request),id=requestId(b),order=b.order_id,payer=b.payer_id||null,title=name(b.title),kind=b.contract_kind,from=crmDate(b.valid_from),until=crmDate(b.valid_until);
    const terms=typeof b.payment_terms==='string'?b.payment_terms.trim():'',ref=name(b.instrument_ref,false),notes=typeof b.notes==='string'?b.notes.trim():'';
-   if(typeof order!=='string'||!UUID.test(order)||(payer!==null&&(typeof payer!=='string'||!UUID.test(payer)))||!['sale','service','license','mixed'].includes(kind)||!from||(until&&until<from)||terms.length>300||notes.length>1000)fail(400,'Informe pedido, tipo de contrato, pagador e vigência válidos.');
-   const r=await execute(sql,tenant,user,"SELECT contract_id,contract_code::text AS contract_code FROM business.create_contract($1::uuid,$2::uuid,$3,$4,$5::date,$6::date,$7,$8,$9,$10::uuid)",[order,payer,title,kind,from,until,terms||null,ref,notes||null,id],true);
-   if(!r.rows.length)fail(409,'Pedido indisponível, já vinculado ou partes incompatíveis.');
-   return send({item:r.rows[0]},201);
+   if(typeof order!=='string'||!UUID.test(order)||(payer!==null&&(typeof payer!=='string'||!UUID.test(payer)))||!['sale','service','license','mixed'].includes(kind)||!from||(b.valid_until!=null&&b.valid_until!==''&&!until)||(until&&until<from)||terms.length>300||notes.length>1000)fail(400,'Informe pedido, tipo de contrato, pagador e vigência válidos.');
+   return await contractCommand({execute,sql,tenant,user,fail,send},'contract_create',id,{order_id:order,payer_id:payer,title,contract_kind:kind,valid_from:from,valid_until:until,payment_terms:terms||null,instrument_ref:ref,notes:notes||null},true);
   }
   if(path==='/v1/commercial-orders'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,"SELECT o.id,o.code::text AS code,o.proposal_id,p.code::text AS proposal_code,p.title,p.customer_name,p.seller_name,o.total::text AS total,o.currency,o.status,o.created_at FROM business.commercial_orders o JOIN business.proposals p ON p.tenant_id=o.tenant_id AND p.id=o.proposal_id WHERE o.tenant_id=$1::uuid ORDER BY o.code DESC",[tenant]);

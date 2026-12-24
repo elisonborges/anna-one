@@ -1,6 +1,6 @@
 {
   "name": "anna-one-business",
-  "version": "1.2.0-dev.119-r1",
+  "version": "1.2.0-dev.119-r2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,6 +12,7 @@
     "@neondatabase/serverless": "^1.0.0"
   },
   "devDependencies": {
-    "wrangler": "^4.0.0"
+    "wrangler": "^4.0.0",
+    "@electric-sql/pglite": "0.6.4"
   }
 }

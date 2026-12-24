@@ -1,0 +1,38 @@
+name: AnnA Auditoria - Regressão Isolada
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/anna-audit-regression.yml'
+      - 'security/audit/**'
+      - 'app/audit-*.mjs'
+      - 'app/auditoria-institucional.html'
+      - 'app/admin-master-preview.html'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/anna-audit-regression.yml'
+      - 'security/audit/**'
+      - 'app/audit-*.mjs'
+      - 'app/auditoria-institucional.html'
+      - 'app/admin-master-preview.html'
+permissions:
+  contents: read
+concurrency:
+  group: anna-audit-regression-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Instalar dependências bloqueadas
+        run: npm ci --prefix security/audit --ignore-scripts --no-audit --no-fund
+      - name: Executar testes de regressão sem banco de produção
+        run: npm test --prefix security/audit
+      - name: Conferir dependências de produção
+        run: npm audit --prefix security/audit --omit=dev --audit-level=high

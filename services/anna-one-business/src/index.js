@@ -1,3 +1,4 @@
+import {masterRegistryRoute} from './master-registry.js';
 import {liveness,cachedDatabaseHealth} from './health.js';
 import {displayConnectRoute} from './display-connect.js';
 import {entitlementRoute} from './commercial-entitlements.js';
@@ -41,8 +42,8 @@ async function masterInstitutions(request,env){
  let response;try{response=await env.MASTER_AUTH.fetch(new Request(url,{method:'GET',headers:{Authorization:request.headers.get('Authorization'),Origin:ORIGIN},redirect:'manual'}));}catch{fail(503,'Cadastro operacional indisponível.');}
  if(!response.ok)fail(response.status===401?401:response.status===403?403:503,'Consulta ao Master não autorizada ou indisponível.');
  let data;try{data=await response.json();}catch{fail(503,'Resposta inválida do Master.');}
- if(!Array.isArray(data?.items))fail(503,'Lista de instituições não confirmada.');
- return new Set(data.items.filter(i=>typeof i?.id==='string'&&UUID.test(i.id)).map(i=>i.id.toLowerCase()));
+ if(!Array.isArray(data?.items)||data.items.length>1000||data.items.some(i=>typeof i?.id!=='string'||!UUID.test(i.id)))fail(503,'Lista de instituições não confirmada.');
+ const ids=new Set(data.items.map(i=>i.id.toLowerCase()));if(ids.size!==data.items.length)fail(503,'Lista de instituições ambígua.');return ids;
 }
 async function masterLicenseModules(request,env){
  const url=new URL('/v1/admin/modules',AUTHZ);
@@ -116,6 +117,7 @@ export default {async fetch(request,env){
   }
   const user=await actor(request,env),tenant=env.INTERNAL_TENANT_ID;
   const sql=neon(env.DATABASE_URL);
+  if(path==='/v1/master-registry')return await masterRegistryRoute({request,env,sql,tenant,user,execute,fail,send,masterInstitutions});
   if(path==='/v1/context'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,"SELECT id,name FROM business.tenants WHERE id=$1::uuid AND kind='internal' AND status='active'",[tenant]);
    return send({tenant:r.rows[0],role:r.role,can_write:['owner','registry_editor'].includes(r.role),classifications:true,institution_links:true,corporate_structure:true,ownership:true,brands_franchises:true,organogram:true,maintenance:true,proposal_workflow:true,contract_lifecycle:true,contract_amendments:true,finance:r.role==='owner',financial_settlements:r.role==='owner',treasury:r.role==='owner',finance_recurring:r.role==='owner',cashflow:r.role==='owner',finance_dashboard:r.role==='owner',ged:r.role==='owner',fiscal_registry:r.role==='owner',fiscal_documents:r.role==='owner',fiscal_agenda:r.role==='owner',fiscal_dashboard:r.role==='owner',management_dimensions:r.role==='owner',management_allocations:r.role==='owner',management_budgets:r.role==='owner',management_results:r.role==='owner',management_periods:r.role==='owner',management_dashboard:r.role==='owner',assets:r.role==='owner',asset_lifecycle:r.role==='owner',stock_foundation:r.role==='owner',stock_movements:r.role==='owner',stock_controls:r.role==='owner',patrimony_dashboard:r.role==='owner',portal_grants:r.role==='owner',portal_publications:r.role==='owner',connect_events:r.role==='owner',service_portal:r.role==='owner',executive_dashboard:r.role==='owner',management_indicators:r.role==='owner',marketing:r.role==='owner',commercial_channels:r.role==='owner',commercial_offers:r.role==='owner',business_integrity:r.role==='owner',business_flows:r.role==='owner',business_settings:r.role==='owner',purchase_dashboard:['owner','registry_editor'].includes(r.role),purchase_requests:['owner','registry_editor'].includes(r.role),contract_dashboard:['owner','registry_editor'].includes(r.role),license_allocations:['owner','registry_editor'].includes(r.role),license_rights:['owner','registry_editor'].includes(r.role),contracts:['owner','registry_editor'].includes(r.role),commercial_dashboard:['owner','registry_editor'].includes(r.role),proposals:['owner','registry_editor'].includes(r.role),price_lists:['owner','registry_editor'].includes(r.role),catalog:['owner','registry_editor'].includes(r.role),crm:['owner','registry_editor'].includes(r.role),audit:r.role==='owner',company_contacts:['owner','registry_editor'].includes(r.role)});
@@ -2130,15 +2132,17 @@ SELECT COALESCE((SELECT jsonb_agg(to_jsonb(n) ORDER BY n.kind,n.label,n.id) FROM
   }
   if(path==='/v1/institution-links'&&request.method==='GET'){
    const scope=await masterInstitutions(request,env);
-   const r=await execute(sql,tenant,user,"SELECT l.id,l.institution_id,l.party_id,l.establishment_id,l.valid_from,p.legal_name AS party_name,e.name AS establishment_name,e.cnpj FROM core.institution_links l JOIN core.parties p ON p.tenant_id=l.tenant_id AND p.id=l.party_id LEFT JOIN core.establishments e ON e.tenant_id=l.tenant_id AND e.id=l.establishment_id WHERE l.tenant_id=$1::uuid AND l.valid_from<=CURRENT_DATE AND (l.valid_until IS NULL OR l.valid_until>CURRENT_DATE) ORDER BY l.valid_from DESC",[tenant]);
-   return send({items:r.rows.filter(l=>scope.has(l.institution_id.toLowerCase()))});
+   const r=await execute(sql,tenant,user,"SELECT l.id,l.institution_id,l.party_id,l.establishment_id,l.valid_from,p.legal_name AS party_name,e.name AS establishment_name,e.cnpj FROM core.institution_links l JOIN core.parties p ON p.tenant_id=l.tenant_id AND p.id=l.party_id LEFT JOIN core.establishments e ON e.tenant_id=l.tenant_id AND e.id=l.establishment_id WHERE l.tenant_id=$1::uuid AND l.institution_id=ANY($2::uuid[]) AND l.valid_from<=CURRENT_DATE AND (l.valid_until IS NULL OR l.valid_until>CURRENT_DATE) ORDER BY l.valid_from DESC",[tenant,[...scope]]);
+   return send({items:r.rows});
   }
   if(path==='/v1/institution-links'&&request.method==='POST'){
    const b=await body(request),id=requestId(b),institution=b.institution_id,party=b.party_id,establishment=b.establishment_id||null;
    if(typeof institution!=='string'||!UUID.test(institution)||typeof party!=='string'||!UUID.test(party)||(establishment!==null&&(typeof establishment!=='string'||!UUID.test(establishment))))fail(400,'Selecione instituição, pessoa jurídica e estabelecimento válido, quando aplicável.');
    const scope=await masterInstitutions(request,env);
    if(!scope.has(institution.toLowerCase()))fail(403,'Instituição fora do escopo autorizado do Master.');
-   const r=await execute(sql,tenant,user,"SELECT link_id FROM business.link_institution($1::uuid,$2::uuid,$3::uuid,$4::uuid)",[institution,party,establishment,id]);
+   const check=await execute(sql,tenant,user,'SELECT business.institution_link_allowed($1::uuid) AS allowed',[institution]);
+   if(check.role!=='owner'||check.rows[0]?.allowed!==true)fail(403,'Vínculo exige proprietário Business, Master e instituição ativa.');
+   const r=await execute(sql,tenant,user,"SELECT link_id FROM business.link_institution($1::uuid,$2::uuid,$3::uuid,$4::uuid)",[institution,party,establishment,id],true);
    if(!r.rows.length)fail(409,'Já existe vínculo vigente ou futuro. Consulte o cadastro.');
    return send({item:r.rows[0]},201);
   }

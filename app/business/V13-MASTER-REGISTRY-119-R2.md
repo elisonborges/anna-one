@@ -1,0 +1,10 @@
+# Etapa 2 — base cadastral e autorização Business
+
+Versão candidata 1.2.0-dev.119-r2. A conexão dedicada foi recuperada na etapa 1 e confirmada novamente na sonda read-only. O Master central possuía quatro instituições: uma matriz, duas filiais e uma independente. A projeção anterior retornava apenas campos mínimos e apresentava 0 matrizes; a busca por grupos indisponível não era prova de inexistência.
+
+- Migração aditiva 083: funções restritas SECURITY DEFINER com search_path pg_catalog, EXECUTE somente para a role Business, verificação de Master, associação Business ativa e escopo expresso do tenant interno. Projeta somente dados de cadastro operacional dos IDs previamente autorizados pelo Master, com grupos vinculados e pai dentro do escopo. Nenhum SELECT direto em public é concedido ao Business; nenhuma instituição, empresa, parceiro ou permissão é criada.
+- API GET /v1/master-registry: exige sessão central e vínculo interno; escopo inconsistente ou parcial recusa a consulta. O painel deixa de apresentar uma lista apenas com login Master sem associação Business. O Portal externo continua independente, por concessões individuais.
+- Novos vínculos jurídicos: apenas proprietário Business e Master, instituição ativa, validação API e política RLS restritiva no INSERT. Consulta filtrada diretamente pelo escopo do Master; vínculo não concede licença, usuário ou acesso. Os existentes permanecem preservados; não confundir hierarquia operacional com personalidade jurídica ou empresa.
+- Login central com retorno autorizado ao Business interno ou portal externo; cabeçalho e rodapé coerentes com a versão. Não há conta local.
+- Testar 083 com fixtures fictícias em PGlite, migrações 001–004 e concessões de runtime de exemplo; nenhuma cobrança, emissão fiscal ou dado real de teste.
+- Pendência: homologar cadastro próprio da AnnA One com documentação jurídica legítima, sem pressupor CNPJ; validar permissão real de usuário não-Master (sem concessão automática), portal Contador/Cliente e integrações comerciais em fases próprias. Contratos, pedidos e recebíveis não foram criados.

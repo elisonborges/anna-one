@@ -9,7 +9,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE'),headless=True,args=['--no-sandbox'])
     for width,height in [(1280,800),(390,844)]:
         page=browser.new_page(viewport={'width':width,'height':height})
-        state={'approved':False,'revision':0,'history':[]}; posts=[]; denied=[False]; errors=[]
+        state={'approved':False,'revision':0,'history':[]}; posts=[]; denied=[False]; mode=['master']; errors=[]
         page.on('pageerror',lambda e:errors.append(str(e)))
         def handler(route):
             req=route.request; u=urllib.parse.urlparse(req.url)
@@ -19,7 +19,9 @@ with sync_playwright() as p:
             if req.method=='OPTIONS': return route.fulfill(status=204,headers=headers,body='')
             if u.path=='/app/analytics-acesso.html': return route.fulfill(status=200,content_type='text/html',body=html)
             if u.path.endswith('/auth/token'): return response({'token':'abc.def.ghi'})
-            if u.path=='/v1/portal/context': return response({'authenticated':True,'master':True,'institutions':[{'id':ORG,'name':'Piloto fictício','collection_approved':state['approved']}]}) if not denied[0] else response({'error':'master_pilot_only'},403)
+            if u.path=='/v1/portal/context':
+                role=mode[0]
+                return response({'authenticated':True,'master':role=='master','institutions':[{'id':ORG,'name':'Piloto fictício','collection_approved':state['approved'],'role':role,'permissions':{'report':True,'properties':role in ('master','institution_admin'),'governance':role=='master','retention':role in ('master','institution_admin')}}]}) if not denied[0] else response({'error':'module_not_released'},403)
             if u.path=='/v1/collection/governance':
                 assert urllib.parse.parse_qs(u.query)['organization']==[ORG]
                 if req.method=='POST':
@@ -66,11 +68,18 @@ with sync_playwright() as p:
         assert posts[1]['approved']==False and posts[1]['expected_revision']==1
         assert page.locator('#gov-history article').count()==2
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-        denied[0]=True; page.reload(); page.get_by_text('Piloto exclusivo Master. Acesso não liberado.',exact=True).wait_for()
+        mode[0]='institution_admin';page.reload();page.get_by_text('Administrador institucional autorizado · 1 organização(ões) vinculada(s).',exact=True).wait_for()
+        assert not page.locator('#collection-governance').is_visible() and page.locator('#property-admin').is_visible() and page.locator('#retention-panel').is_visible()
+        mode[0]='consultation';page.reload();page.get_by_text('Consulta autorizada',exact=False).wait_for()
+        assert not page.locator('#collection-governance').is_visible() and not page.locator('#property-admin').is_visible() and not page.locator('#retention-panel').is_visible()
+        page.locator('#load').click();page.get_by_text('Piloto fictício · Consolidado',exact=False).wait_for()
+        denied[0]=True;page.evaluate("document.dispatchEvent(new Event('visibilitychange'))");page.get_by_text('Acesso não liberado ou sessão encerrada.',exact=True).wait_for()
+        assert not page.locator('#portal-controls').is_visible()
+        page.reload();page.get_by_text('Acesso institucional não liberado.',exact=True).wait_for()
         assert not page.locator('#collection-governance').is_visible()
         assert not page.locator('#retention-panel').is_visible()
         assert not errors,errors
-        print(f'{width}x{height}: aprovação, revogação, justificativa, propriedade desativada, histórico, retenção somente leitura, não Master e largura OK')
+        print(f'{width}x{height}: aprovação, revogação, justificativa, propriedade desativada, histórico, retenção, três perfis, revogação e largura OK')
         page.close()
     browser.close()
 

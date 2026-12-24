@@ -1,0 +1,28 @@
+// Only pending commercial commands are remembered, in the active tab's memory.
+// SHA-256 of canonical payload avoids retaining customer text in the retry map.
+const ID='[0-9a-fA-F-]{36}';
+const PATH=new RegExp('^/v1/(?:catalog/categories|catalog/items(?:/'+ID+'/update)?|price-lists|price-entries(?:/'+ID+'/close)?|crm/opportunities(?:/'+ID+'/(?:update|interactions))?|proposals(?:/'+ID+'/advance)?)$');
+function canonical(v){
+ if(Array.isArray(v))return v.map(canonical);
+ if(v&&typeof v==='object')return Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])]));
+ return v;
+}
+export function createCommercialRetry({limit=64,randomId=()=>crypto.randomUUID(),digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),x=>x.toString(16).padStart(2,'0')).join('')}={}){
+ const pending=new Map();let generation=0;
+ return {
+  async prepare(path,method,payload){
+   if(method!=='POST'||!PATH.test(path)||!payload||typeof payload!=='object')return null;
+   const {request_id,...content}=payload;const epoch=generation;const key=await digest(path+'\0'+JSON.stringify(canonical(content)));if(epoch!==generation)throw Error('Sessão substituída. Consulte os registros novamente.');
+   let id=pending.get(key);
+   if(!id){if(pending.size>=limit)throw Error('Há operações comerciais pendentes. Confira os registros antes de reiniciar a sessão.');id=typeof request_id==='string'&&/^[0-9a-f-]{36}$/i.test(request_id)?request_id:randomId();pending.set(key,id);}
+   return {key,id,payload:{...content,request_id:id}};
+  },
+  confirm(handle){if(handle&&pending.get(handle.key)===handle.id)pending.delete(handle.key);},
+  clear(){generation++;pending.clear();}
+ };
+}
+export function commercialDateBr(value){return typeof value==='string'?value.replace(/^(\d{4})-(\d{2})-(\d{2})$/,'$3/$2/$1'):value??'—';}
+export function commercialToday(now=new Date()){
+ const fields=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Fortaleza',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now).map(p=>[p.type,p.value]));
+ return [fields.year,fields.month,fields.day].join('-');
+}

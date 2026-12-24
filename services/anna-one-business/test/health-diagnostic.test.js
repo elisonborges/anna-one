@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {liveness,databaseHealth,businessRoleQuery} from '../src/health.js';
+const env={DATABASE_URL:'postgresql://fiction:secret@example.invalid/fixture',INTERNAL_TENANT_ID:'00000000-0000-4000-8000-000000000001',MASTER_AUTH:{fetch(){throw Error('not called');}}};
+const valid={role:'anna_business_runtime',rolbypassrls:false,rolsuper:false,tenant_read:true,membership_read:true};
+const fake=row=>(url,opts)=>{assert.equal(url,env.DATABASE_URL);assert.ok(opts.fetchOptions.signal);return{query:async q=>{assert.equal(q,businessRoleQuery);assert.match(q,/^SELECT /);return [row]}}};
+test('liveness explicitly does not claim database health',()=>assert.equal(liveness().database,'not_checked'));
+test('deep probe checks only dedicated role and minimal privileges',async()=>{const r=await databaseHealth(env,fake(valid));assert.equal(r.status,'online');assert.equal(r.database,'reachable');assert.equal(r.portal_binding,'configured');assert.equal(JSON.stringify(r).includes('fiction'),false);});
+test('missing config fails closed without opening database',async()=>{const r=await databaseHealth({},()=>{throw Error('must not open')});assert.equal(r.status,'degraded');assert.equal(r.database,'unconfigured');});
+test('owner or bypass role cannot be healthy',async()=>{for(const row of [{...valid,role:'neondb_owner'},{...valid,rolbypassrls:true},{...valid,rolsuper:true}])assert.equal((await databaseHealth(env,fake(row))).database,'credential_invalid');});
+test('missing minimal table privileges and portal binding fail closed',async()=>{assert.equal((await databaseHealth(env,fake({...valid,membership_read:false}))).database,'schema_or_permissions_invalid');const r=await databaseHealth({...env,MASTER_AUTH:undefined},fake(valid));assert.equal(r.database,'reachable');assert.equal(r.status,'degraded');});
+test('errors classified without exposing credentials, URL, SQL, or stack',async()=>{for(const [code,status] of [['28P01','authentication_failed'],['28000','authentication_failed'],['42501','schema_or_permissions_invalid'],['42P01','schema_or_permissions_invalid'],['OTHER','unavailable']]){const e=Object.assign(Error('secret credentials and SQL'),{code});const r=await databaseHealth(env,()=>({query:async()=>{throw e}}));assert.equal(r.database,status);assert.equal(r.status,'degraded');assert.equal(JSON.stringify(r).includes('secret'),false);}});

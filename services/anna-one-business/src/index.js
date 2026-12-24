@@ -1,3 +1,4 @@
+import {liveness,cachedDatabaseHealth} from './health.js';
 import {displayConnectRoute} from './display-connect.js';
 import {entitlementRoute} from './commercial-entitlements.js';
 import {checkoutRoute} from './infinitepay.js';
@@ -76,7 +77,10 @@ export default {async fetch(request,env){
  if(origin&&origin!==ORIGIN)return send({error:'Origem não permitida.'},403);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'600'}});
  const path=new URL(request.url).pathname;
- if(path==='/health'&&request.method==='GET')return send({service:'anna-one-business',version:'1.2.0-dev.119',status:'online'});
+ if(path==='/health'&&request.method==='GET'){
+  if(new URL(request.url).searchParams.get('check')!=='database')return send(liveness());
+  const result=await cachedDatabaseHealth(env,neon);return send(result,result.status==='online'?200:503);
+ }
  try{
   if(!env.DATABASE_URL||!UUID.test(env.INTERNAL_TENANT_ID||''))fail(503,'Serviço cadastral ainda não configurado.');
   const portalDownload=path.match(/^\/v1\/portal\/publications\/([^/]+)\/download$/);

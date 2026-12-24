@@ -1,0 +1,30 @@
+name: Analytics - homologação consultiva
+on:
+  pull_request:
+    paths:
+      - 'app/analytics-acesso.html'
+      - 'security/analytics/test_governance_ui.py'
+      - '.github/workflows/analytics-pilot-ui.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'app/analytics-acesso.html'
+      - 'security/analytics/test_governance_ui.py'
+      - '.github/workflows/analytics-pilot-ui.yml'
+permissions:
+  contents: read
+jobs:
+  browser-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar navegador de teste isolado
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+      - name: Testar perfis e roteiro sem dados reais
+        run: python security/analytics/test_governance_ui.py

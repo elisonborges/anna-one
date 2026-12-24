@@ -29,8 +29,8 @@ test('diário gerencial rendered through actual UI function at five resolutions'
    const registryRequest=async()=>({official_accounting:false,accounts:[{id:'a',code:'1',name:'Caixa da empresa fictícia',kind:'asset',debit:'100.01',credit:'0.00',net:'100.01'},{id:'b',code:'2',name:'Receita fictícia',kind:'revenue',debit:'0.00',credit:'100.01',net:'-100.01'}],entries:[{id:'x',posted_on:'2026-11-01',description:'Lançamento fictício',source_reference:'DOC-01',lines:[{account_id:'a',side:'debit',amount:'100.01'},{account_id:'b',side:'credit',amount:'100.01'}],reversed:false}]});`;
    await page.addScriptTag({content:pre+ledger+';renderLedger();'});
    await page.getByText('Registrar lançamento',{exact:true}).first().waitFor();
-   const size=await page.evaluate(()=>{const x=document.querySelector('.ledger-line'),r=[...x.querySelectorAll('label')].map(e=>Math.round(e.getBoundingClientRect().top));return {width:innerWidth,document:document.documentElement.scrollWidth,columns:new Set(r).size,form:document.querySelector('.ledger-form').offsetWidth,ledger:document.querySelector('#ledger-panel').offsetWidth};});
-   assert.ok(size.document<=width+2,JSON.stringify(size));if(width>=1024)assert.equal(size.columns,1,JSON.stringify(size));
+   const size=await page.evaluate(()=>{const x=document.querySelector('.ledger-line'),r=[...x.querySelectorAll('label')].map(e=>Math.round(e.getBoundingClientRect().left));return {width:innerWidth,document:document.documentElement.scrollWidth,columns:new Set(r).size,form:document.querySelector('.ledger-form').offsetWidth,ledger:document.querySelector('#ledger-panel').offsetWidth};});
+   assert.ok(size.document<=width+2,JSON.stringify(size));if(width>=1024)assert.equal(size.columns,3,JSON.stringify(size));
    assert.equal(await page.locator('#ledger-panel tbody tr').count(),2);
    assert.ok((await page.locator('#ledger-panel').innerText()).includes('01/11/2026'));
    assert.deepEqual(errors,[]);console.log('Layout Controladoria',width,JSON.stringify(size));await page.close();

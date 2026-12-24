@@ -1,4 +1,4 @@
-import {commercialCommand,contractCommand,financialCommand} from './commercial-command.js';
+import {commercialCommand,contractCommand,financialCommand,supplyCommand} from './commercial-command.js';
 import {masterRegistryRoute} from './master-registry.js';
 import {liveness,cachedDatabaseHealth} from './health.js';
 import {displayConnectRoute} from './display-connect.js';
@@ -819,7 +819,7 @@ SELECT jsonb_build_object(
   }
   if(path==='/v1/business-flows'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`SELECT jsonb_build_object('commercial',COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.order_code DESC) FROM (SELECT o.code AS order_code,p.code AS proposal_code,c.code AS contract_code,c.status AS contract_status,o.total::text AS order_total,(SELECT count(*) FROM business.financial_obligations f WHERE f.tenant_id=c.tenant_id AND f.contract_id=c.id) AS obligations,(SELECT count(*) FROM business.license_rights l WHERE l.tenant_id=c.tenant_id AND l.contract_id=c.id) AS rights FROM business.commercial_orders o JOIN business.proposals p ON p.tenant_id=o.tenant_id AND p.id=o.proposal_id LEFT JOIN business.contracts c ON c.tenant_id=o.tenant_id AND c.order_id=o.id WHERE o.tenant_id=$1::uuid ORDER BY o.code DESC LIMIT 100) x),'[]'::jsonb),
- 'purchases',COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.receipt_code DESC) FROM (SELECT r.code AS receipt_code,o.code AS order_code,q.code AS request_code,r.status AS receipt_status,r.expected_total::text AS expected_total,(SELECT count(*) FROM business.financial_obligations f WHERE f.tenant_id=r.tenant_id AND f.purchase_receipt_id=r.id) AS obligations FROM business.purchase_receipts r JOIN business.purchase_orders o ON o.tenant_id=r.tenant_id AND o.id=r.order_id JOIN business.purchase_requests q ON q.tenant_id=o.tenant_id AND q.id=o.request_id WHERE r.tenant_id=$1::uuid ORDER BY r.code DESC LIMIT 100) x),'[]'::jsonb)) AS data`,[tenant]);if(r.role!=='owner')fail(403,'Fluxos restritos ao proprietário.');return send(r.rows[0]?.data||{});
+ 'purchases',COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.receipt_code DESC) FROM (SELECT r.code AS receipt_code,o.code AS order_code,q.code AS request_code,r.status AS receipt_status,r.expected_total::text AS expected_total,(SELECT count(*) FROM business.financial_obligations f WHERE f.tenant_id=r.tenant_id AND f.purchase_receipt_id=r.id) AS obligations FROM business.purchase_receipts_effective r JOIN business.purchase_orders o ON o.tenant_id=r.tenant_id AND o.id=r.order_id JOIN business.purchase_requests q ON q.tenant_id=o.tenant_id AND q.id=o.request_id WHERE r.tenant_id=$1::uuid ORDER BY r.code DESC LIMIT 100) x),'[]'::jsonb)) AS data`,[tenant]);if(r.role!=='owner')fail(403,'Fluxos restritos ao proprietário.');return send(r.rows[0]?.data||{});
   }
   if(path==='/v1/business-settings'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`SELECT jsonb_build_object('tenant',(SELECT jsonb_build_object('name',t.name,'code',t.code,'status',t.status) FROM business.tenants t WHERE t.id=$1::uuid),'roles',COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.role) FROM (SELECT role,count(*) FILTER(WHERE active) AS active,count(*) FILTER(WHERE NOT active) AS inactive FROM business.tenant_memberships WHERE tenant_id=$1::uuid GROUP BY role) x),'[]'::jsonb)) AS data`,[tenant]);if(r.role!=='owner')fail(403,'Administração restrita ao proprietário.');return send(r.rows[0]?.data||{});
@@ -951,7 +951,7 @@ SELECT jsonb_build_object(
  warehouse_rows AS (SELECT w.company_id,w.id,w.code,w.name,w.establishment_status,count(DISTINCT b.product_id) FILTER(WHERE b.quantity>0) AS skus,count(*) FILTER(WHERE b.quantity<>0) AS positions FROM warehouses w LEFT JOIN balances b ON b.warehouse_id=w.id GROUP BY w.company_id,w.id,w.code,w.name,w.establishment_status),
  serial_conflicts AS (SELECT p.company_id,p.id,b.trace_key FROM balances b JOIN products p ON p.id=b.product_id WHERE p.tracking='serial' GROUP BY p.company_id,p.id,b.trace_key HAVING sum(b.quantity)>1 OR count(*) FILTER(WHERE b.quantity>0)>1),
  receipt_lines AS (SELECT o.company_id,r.id AS receipt_id,r.code::text AS receipt_code,r.reference,r.received_on::text AS received_on,r.status,rl.item_name,rl.unit,p.sku,(l->>'quantity')::numeric AS physical,COALESCE((SELECT sum(c.actual_quantity) FROM business.stock_controls c WHERE c.tenant_id=r.tenant_id AND c.receipt_id=r.id AND c.receipt_line_id=(l->>'line_id')::uuid),0) AS integrated
- FROM business.purchase_receipts r JOIN business.purchase_orders o ON o.tenant_id=r.tenant_id AND o.id=r.order_id CROSS JOIN LATERAL jsonb_array_elements(r.lines) l JOIN business.purchase_request_lines rl ON rl.tenant_id=o.tenant_id AND rl.request_id=o.request_id AND rl.id=(l->>'line_id')::uuid JOIN business.catalog_items ci ON ci.tenant_id=rl.tenant_id AND ci.id=rl.item_id AND ci.kind='product' LEFT JOIN business.stock_products p ON p.tenant_id=o.tenant_id AND p.company_id=o.company_id AND p.catalog_item_id=rl.item_id AND p.unit=rl.unit WHERE r.tenant_id=$1::uuid AND (l->>'quantity')::numeric>0),
+ FROM business.purchase_receipts_effective r JOIN business.purchase_orders o ON o.tenant_id=r.tenant_id AND o.id=r.order_id CROSS JOIN LATERAL jsonb_array_elements(r.lines) l JOIN business.purchase_request_lines rl ON rl.tenant_id=o.tenant_id AND rl.request_id=o.request_id AND rl.id=(l->>'line_id')::uuid JOIN business.catalog_items ci ON ci.tenant_id=rl.tenant_id AND ci.id=rl.item_id AND ci.kind='product' LEFT JOIN business.stock_products p ON p.tenant_id=o.tenant_id AND p.company_id=o.company_id AND p.catalog_item_id=rl.item_id AND p.unit=rl.unit WHERE r.tenant_id=$1::uuid AND (l->>'quantity')::numeric>0),
  receipt_alerts AS (SELECT company_id,receipt_id,receipt_code,reference,received_on,item_name,unit,sku,physical::text AS physical,integrated::text AS integrated,(physical-integrated)::text AS remaining,CASE WHEN status<>'matched' THEN 'divergent' WHEN sku IS NULL THEN 'missing_sku' ELSE 'pending' END AS reason FROM receipt_lines WHERE physical>integrated),
  control_counts AS (SELECT c.company_id,count(*) FILTER(WHERE c.kind='inventory') AS counts,count(*) FILTER(WHERE c.kind='inventory' AND c.expected_quantity<>c.actual_quantity) AS adjustments,count(*) FILTER(WHERE c.kind='receipt') AS receipts FROM business.stock_controls c WHERE c.tenant_id=$1::uuid GROUP BY c.company_id),
  summaries AS (SELECT c.id,c.name,(SELECT count(*) FROM assets a WHERE a.company_id=c.id AND a.state='active') AS active_assets,(SELECT count(*) FROM assets a WHERE a.company_id=c.id AND a.state='maintenance') AS maintenance_assets,(SELECT count(*) FROM assets a WHERE a.company_id=c.id AND a.state IN ('retired','returned')) AS closed_assets,(SELECT count(*) FROM assets a WHERE a.company_id=c.id AND a.state IN ('active','maintenance') AND a.ownership='custody') AS custody_assets,(SELECT count(*) FROM assets a WHERE a.company_id=c.id AND a.state IN ('active','maintenance') AND a.condition='damaged') AS damaged_assets,COALESCE((SELECT sum(a.acquisition_value) FROM assets a WHERE a.company_id=c.id AND a.state IN ('active','maintenance') AND a.ownership='owned'),0)::text AS declared_value,(SELECT count(*) FROM warranties w WHERE w.company_id=c.id) AS warranty_due,(SELECT count(*) FROM products p WHERE p.company_id=c.id) AS skus,(SELECT count(*) FROM warehouses w WHERE w.company_id=c.id) AS warehouses,(SELECT count(*) FROM stock_rows s WHERE s.company_id=c.id AND s.quantity::numeric=0) AS zero_skus,(SELECT count(*) FROM serial_conflicts s WHERE s.company_id=c.id) AS serial_conflicts,(SELECT count(*) FROM receipt_alerts r WHERE r.company_id=c.id AND r.reason='pending') AS pending_receipts,(SELECT count(*) FROM receipt_alerts r WHERE r.company_id=c.id AND r.reason='divergent') AS divergent_receipts,(SELECT count(*) FROM receipt_alerts r WHERE r.company_id=c.id AND r.reason='missing_sku') AS missing_sku_receipts,COALESCE(cc.counts,0) AS inventory_counts,COALESCE(cc.adjustments,0) AS inventory_adjustments,COALESCE(cc.receipts,0) AS receipt_entries FROM companies c LEFT JOIN control_counts cc ON cc.company_id=c.id)
@@ -963,15 +963,14 @@ SELECT jsonb_build_object(
    warehouses AS (SELECT w.id,w.company_id,w.code,w.name FROM business.warehouses w WHERE w.tenant_id=$1::uuid),
    legs AS (SELECT product_id,destination_warehouse_id AS warehouse_id,trace_key,quantity FROM business.stock_movements WHERE tenant_id=$1::uuid AND destination_warehouse_id IS NOT NULL UNION ALL SELECT product_id,source_warehouse_id,trace_key,-quantity FROM business.stock_movements WHERE tenant_id=$1::uuid AND source_warehouse_id IS NOT NULL),
    balances AS (SELECT product_id,warehouse_id,trace_key,sum(quantity)::text AS quantity FROM legs GROUP BY product_id,warehouse_id,trace_key HAVING sum(quantity)<>0),
-   receipts AS (SELECT r.id AS receipt_id,r.code::text AS receipt_code,r.reference,r.received_on::text AS received_on,(l->>'line_id')::uuid AS line_id,p.id AS product_id,p.company_id,(l->>'quantity') AS quantity,((l->>'quantity')::numeric-COALESCE((SELECT sum(c.actual_quantity) FROM business.stock_controls c WHERE c.tenant_id=r.tenant_id AND c.receipt_id=r.id AND c.receipt_line_id=(l->>'line_id')::uuid),0))::text AS remaining FROM business.purchase_receipts r JOIN business.purchase_orders o ON o.tenant_id=r.tenant_id AND o.id=r.order_id AND o.status='approved' CROSS JOIN LATERAL jsonb_array_elements(r.lines) l JOIN business.purchase_request_lines rl ON rl.tenant_id=o.tenant_id AND rl.request_id=o.request_id AND rl.id=(l->>'line_id')::uuid JOIN business.stock_products p ON p.tenant_id=o.tenant_id AND p.company_id=o.company_id AND p.catalog_item_id=rl.item_id AND p.unit=rl.unit WHERE r.tenant_id=$1::uuid AND r.status='matched' AND (l->>'quantity')::numeric>0),
+   receipts AS (SELECT r.id AS receipt_id,r.code::text AS receipt_code,r.reference,r.received_on::text AS received_on,(l->>'line_id')::uuid AS line_id,p.id AS product_id,p.company_id,(l->>'quantity') AS quantity,((l->>'quantity')::numeric-COALESCE((SELECT sum(c.actual_quantity) FROM business.stock_controls c WHERE c.tenant_id=r.tenant_id AND c.receipt_id=r.id AND c.receipt_line_id=(l->>'line_id')::uuid),0))::text AS remaining FROM business.purchase_receipts_effective r JOIN business.purchase_orders o ON o.tenant_id=r.tenant_id AND o.id=r.order_id AND o.status='approved' CROSS JOIN LATERAL jsonb_array_elements(r.lines) l JOIN business.purchase_request_lines rl ON rl.tenant_id=o.tenant_id AND rl.request_id=o.request_id AND rl.id=(l->>'line_id')::uuid JOIN business.stock_products p ON p.tenant_id=o.tenant_id AND p.company_id=o.company_id AND p.catalog_item_id=rl.item_id AND p.unit=rl.unit WHERE r.tenant_id=$1::uuid AND r.status='matched' AND (l->>'quantity')::numeric>0),
    history AS (SELECT c.id,c.kind,c.checked_on::text AS checked_on,c.product_id,c.warehouse_id,c.trace_key,c.expected_quantity::text AS expected_quantity,c.actual_quantity::text AS actual_quantity,c.receipt_id,c.receipt_line_id,c.movement_id,c.reason,c.created_at FROM business.stock_controls c WHERE c.tenant_id=$1::uuid ORDER BY c.created_at DESC LIMIT 200)
    SELECT jsonb_build_object('as_of',(SELECT today::text FROM clock),'products',COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.company_name,p.sku) FROM products p),'[]'::jsonb),'warehouses',COALESCE((SELECT jsonb_agg(to_jsonb(w) ORDER BY w.code,w.id) FROM warehouses w),'[]'::jsonb),'balances',COALESCE((SELECT jsonb_agg(to_jsonb(b)) FROM balances b),'[]'::jsonb),'receipts',COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.received_on,r.receipt_code,r.line_id) FROM receipts r WHERE r.remaining::numeric>0),'[]'::jsonb),'history',COALESCE((SELECT jsonb_agg(to_jsonb(h) ORDER BY h.created_at DESC) FROM history h),'[]'::jsonb)) AS data`,[tenant]);if(r.role!=='owner')fail(403,'Inventário restrito ao proprietário.');return send(r.rows[0]?.data||{});
   }
   if(path==='/v1/stock-controls'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),date=crmDate(b.checked_on),trace=typeof b.trace_key==='string'?b.trace_key.trim():'',reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!UUID.test(b.product_id||'')||!UUID.test(b.warehouse_id||'')||!Number.isInteger(b.revision)||b.revision<0||b.revision>2147483646||!date||!['inventory','receipt'].includes(b.kind)||trace.length>100||!reason||reason.length>500||typeof b.quantity!=='string'||!/^(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,3})?$/.test(b.quantity)||(b.kind==='receipt'?(!UUID.test(b.receipt_id||'')||!UUID.test(b.receipt_line_id||'')||Number(b.quantity)<=0):!!(b.receipt_id||b.receipt_line_id)))fail(400,'Confira produto, depósito, contagem ou recebimento e justificativa.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.record_stock_control($1::uuid,$2::integer,$3::uuid,$4,$5::date,$6,$7::numeric,$8::uuid,$9::uuid,$10,$11::uuid)",[b.product_id,b.revision,b.warehouse_id,b.kind,date,trace,b.quantity,b.receipt_id||null,b.receipt_line_id||null,reason,op],true);
-   if(r.role!=='owner')fail(403,'Inventário restrito ao proprietário.');if(!r.rows.length)fail(409,'Conferência incompatível, revisão desatualizada, quantidade indisponível ou operação duplicada.');return send({item:r.rows[0]},201);
+   return await supplyCommand({execute,sql,tenant,user,fail,send},'stock_control',op,{product_id:b.product_id,revision:b.revision,warehouse_id:b.warehouse_id,kind:b.kind,checked_on:date,trace_key:trace,quantity:b.quantity,receipt_id:b.receipt_id||null,receipt_line_id:b.receipt_line_id||null,reason},true);
   }
   if(path==='/v1/stock-movements'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`WITH clock AS (SELECT (now() AT TIME ZONE 'America/Fortaleza')::date AS today),
@@ -990,8 +989,7 @@ SELECT jsonb_build_object(
    if(request.method==='POST'){
     const b=await body(request),op=requestId(b),date=crmDate(b.moved_on),trace=typeof b.trace_key==='string'?b.trace_key.trim():'',reference=typeof b.reference==='string'?b.reference.trim():'',reason=typeof b.reason==='string'?b.reason.trim():'';
     if(!Number.isInteger(b.revision)||b.revision<0||b.revision>2147483646||!date||!['entry','exit','transfer'].includes(b.kind)||[b.source_warehouse_id,b.destination_warehouse_id,b.document_id].some(v=>v&&!UUID.test(v))||trace.length>100||!reference||reference.length>200||!reason||reason.length>500||typeof b.quantity!=='string'||!/^(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,3})?$/.test(b.quantity)||Number(b.quantity)<=0)fail(400,'Confira movimento, quantidade, rastreabilidade, data e referência.');
-    const r=await execute(sql,tenant,user,"SELECT * FROM business.create_stock_movement($1::uuid,$2::integer,$3,$4::date,$5::uuid,$6::uuid,$7,$8::numeric,$9,$10,$11::uuid,$12::uuid)",[stockMatch[1],b.revision,b.kind,date,b.source_warehouse_id||null,b.destination_warehouse_id||null,trace,b.quantity,reference,reason,b.document_id||null,op],true);
-    if(r.role!=='owner')fail(403,'Estoque restrito ao proprietário.');if(!r.rows.length)fail(409,'Saldo insuficiente, série duplicada, vínculo incompatível, data ou revisão desatualizada.');return send({item:r.rows[0]},201);
+    return await supplyCommand({execute,sql,tenant,user,fail,send},'stock_movement',op,{id:stockMatch[1],revision:b.revision,kind:b.kind,moved_on:date,source_warehouse_id:b.source_warehouse_id||null,destination_warehouse_id:b.destination_warehouse_id||null,trace_key:trace,quantity:b.quantity,reference,reason,document_id:b.document_id||null},true);
    }
   }
   if(path==='/v1/stock-foundation'&&request.method==='GET'){
@@ -1009,13 +1007,11 @@ SELECT jsonb_build_object(
    if(path==='/v1/stock-products'){
     const sku=clean('sku',40).toUpperCase(),barcode=clean('barcode',100,false);
     if(!UUID.test(b.catalog_item_id||'')||!/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(sku)||!['none','lot','serial'].includes(b.tracking))fail(400,'Confira produto, SKU e rastreabilidade.');
-    const r=await execute(sql,tenant,user,"SELECT product_id FROM business.create_stock_product($1::uuid,$2::uuid,$3,$4,$5,$6::uuid)",[b.company_id,b.catalog_item_id,sku,b.tracking,barcode,op],true);
-    if(r.role!=='owner')fail(403,'Estoque restrito ao proprietário.');if(!r.rows.length)fail(409,'SKU, produto ou código de barras duplicado, ou vínculo/rastreabilidade incompatível.');return send({item:r.rows[0]},201);
+    return await supplyCommand({execute,sql,tenant,user,fail,send},'stock_product',op,{company_id:b.company_id,catalog_item_id:b.catalog_item_id,sku,tracking:b.tracking,barcode},true);
    }
    const code=clean('code',40).toUpperCase(),name=clean('name',200),location=clean('location',200),responsible=clean('responsible',120);
    if(!UUID.test(b.establishment_id||'')||!/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(code))fail(400,'Confira código e estabelecimento.');
-   const r=await execute(sql,tenant,user,"SELECT warehouse_id FROM business.create_warehouse($1::uuid,$2::uuid,$3,$4,$5,$6,$7::uuid)",[b.company_id,b.establishment_id,code,name,location,responsible,op],true);
-   if(r.role!=='owner')fail(403,'Estoque restrito ao proprietário.');if(!r.rows.length)fail(409,'Código duplicado ou estabelecimento incompatível.');return send({item:r.rows[0]},201);
+   return await supplyCommand({execute,sql,tenant,user,fail,send},'warehouse_create',op,{company_id:b.company_id,establishment_id:b.establishment_id,code,name,location,responsible},true);
   }
   if(path==='/v1/asset-lifecycle'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`WITH clock AS (SELECT (now() AT TIME ZONE 'America/Fortaleza')::date AS today), items AS (
@@ -1041,7 +1037,7 @@ SELECT jsonb_build_object(
     const clean=(key,max,required=false)=>{const v=b[key];if(v!=null&&typeof v!=='string')fail(400,'Campo inválido.');const x=(v||'').trim();if(x.length>max||(required&&!x))fail(400,'Campo obrigatório ou excede o limite.');return x||null;};
     const desc=clean('description',500,true),provider=clean('provider',200),ref=clean('reference',200),cost=b.maintenance_cost===''||b.maintenance_cost==null?null:b.maintenance_cost;
     if(!Number.isInteger(b.revision)||b.revision<0||b.revision>2147483646||!date||!['warranty','maintenance_start','maintenance_finish','retired','returned'].includes(b.kind)||(b.document_id&&!UUID.test(b.document_id))||(b.kind==='warranty'?(!from||!until||until<from||!provider||!ref):!!(from||until))||(cost!==null&&(b.kind!=='maintenance_finish'||typeof cost!=='string'||!/^(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,2})?$/.test(cost))))fail(400,'Confira tipo, data, garantia, valor e revisão.');
-    const r=await execute(sql,tenant,user,"SELECT * FROM business.record_asset_event($1::uuid,$2::integer,$3,$4::date,$5,$6,$7::date,$8::date,$9,$10::numeric,$11::uuid,$12::uuid)",[assetLifecycleMatch[1],b.revision,b.kind,date,desc,provider,from,until,ref,cost,b.document_id||null,op],true);if(r.role!=='owner')fail(403,'Patrimônio restrito ao proprietário.');if(!r.rows.length)fail(409,'Evento incompatível, bem encerrado, data inválida ou revisão desatualizada.');return send({item:r.rows[0]},201);
+    return await supplyCommand({execute,sql,tenant,user,fail,send},'asset_event',op,{id:assetLifecycleMatch[1],revision:b.revision,kind:b.kind,event_on:date,description:desc,provider,warranty_from:from,warranty_until:until,reference:ref,cost,document_id:b.document_id||null},true);
    }
   }
   if(path==='/v1/assets'&&request.method==='GET'){
@@ -1057,7 +1053,7 @@ SELECT jsonb_build_object(
    const clean=(key,max,required=true)=>{const v=b[key];if(v!=null&&typeof v!=='string')fail(400,'Campo patrimonial inválido.');const x=(v||'').trim();if(x.length>max||(required&&!x))fail(400,'Campo obrigatório ou excede o limite.');return x||null;};
    const tag=clean('tag',40).toUpperCase(),title=clean('title',200),category=clean('category',100),serial=clean('serial_number',100,false),location=clean('location',200),responsible=clean('responsible',120),source=clean('source_reference',200),value=b.acquisition_value||null;
    if(!UUID.test(b.company_id||'')||!UUID.test(b.establishment_id||'')||(b.owner_party_id&&!UUID.test(b.owner_party_id))||(b.document_id&&!UUID.test(b.document_id))||!date||!/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(tag)||!['owned','custody'].includes(b.ownership)||!['good','fair','damaged','unknown'].includes(b.condition)||(value!==null&&(typeof value!=='string'||!/^(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,2})?$/.test(value)))||(b.ownership==='owned'?!!b.owner_party_id:!b.owner_party_id||value!==null))fail(400,'Confira identificação, titularidade, estabelecimento, data e valor.');
-   const r=await execute(sql,tenant,user,"SELECT asset_id FROM business.create_asset($1::uuid,$2,$3,$4,$5,$6::uuid,$7,$8::date,$9::numeric,$10::uuid,$11::uuid,$12,$13,$14,$15,$16::uuid)",[b.company_id,tag,title,category,b.ownership,b.owner_party_id||null,serial,date,value,b.document_id||null,b.establishment_id,location,responsible,b.condition,source,op],true);if(r.role!=='owner')fail(403,'Patrimônio restrito ao proprietário.');if(!r.rows.length)fail(409,'Identificação duplicada ou vínculo incompatível.');return send({item:r.rows[0]},201);
+   return await supplyCommand({execute,sql,tenant,user,fail,send},'asset_create',op,{company_id:b.company_id,tag,title,category,ownership:b.ownership,owner_party_id:b.owner_party_id||null,serial,registered_on:date,acquisition_value:value,document_id:b.document_id||null,establishment_id:b.establishment_id,location,responsible,condition:b.condition,source_reference:source},true);
   }
   const assetMatch=path.match(/^\/v1\/assets\/([^/]+)\/movements$/);
   if(assetMatch&&UUID.test(assetMatch[1])){
@@ -1067,7 +1063,7 @@ SELECT jsonb_build_object(
    if(request.method==='POST'){
     const b=await body(request),op=requestId(b),date=crmDate(b.moved_on),location=typeof b.location==='string'?b.location.trim():'',responsible=typeof b.responsible==='string'?b.responsible.trim():'',reason=typeof b.reason==='string'?b.reason.trim():'';
     if(!Number.isInteger(b.revision)||b.revision<0||b.revision>2147483646||!date||!UUID.test(b.establishment_id||'')||!location||location.length>200||!responsible||responsible.length>120||!reason||reason.length>500||!['good','fair','damaged','unknown'].includes(b.condition))fail(400,'Confira data, localização, responsável, condição e justificativa.');
-    const r=await execute(sql,tenant,user,"SELECT * FROM business.move_asset($1::uuid,$2::integer,$3::date,$4::uuid,$5,$6,$7,$8,$9::uuid)",[assetMatch[1],b.revision,date,b.establishment_id,location,responsible,b.condition,reason,op],true);if(r.role!=='owner')fail(403,'Patrimônio restrito ao proprietário.');if(!r.rows.length)fail(409,'Revisão desatualizada, data inválida ou estabelecimento incompatível.');return send({item:r.rows[0]},201);
+    return await supplyCommand({execute,sql,tenant,user,fail,send},'asset_move',op,{id:assetMatch[1],revision:b.revision,moved_on:date,establishment_id:b.establishment_id,location,responsible,condition:b.condition,reason},true);
    }
   }
   if(path==='/v1/management-dashboard'&&request.method==='GET'){
@@ -1380,7 +1376,7 @@ SELECT jsonb_build_object(
  requests AS (SELECT r.*,COALESCE((SELECT sum(l.estimated_total) FROM business.purchase_request_lines l WHERE l.tenant_id=r.tenant_id AND l.request_id=r.id),0) AS estimate FROM business.purchase_requests r WHERE r.tenant_id=$1::uuid),
  quotes AS (SELECT q.*,r.company_id FROM business.purchase_quotes q JOIN requests r ON r.id=q.request_id WHERE q.tenant_id=$1::uuid),
  orders AS (SELECT o.* FROM business.purchase_orders o WHERE o.tenant_id=$1::uuid),
- receipts AS (SELECT r.*,o.company_id FROM business.purchase_receipts r JOIN orders o ON o.id=r.order_id WHERE r.tenant_id=$1::uuid),
+ receipts AS (SELECT r.*,o.company_id FROM business.purchase_receipts_effective r JOIN orders o ON o.id=r.order_id WHERE r.tenant_id=$1::uuid),
  balances AS (SELECT o.id,o.company_id,COALESCE(bool_and(COALESCE(x.received,0)>=(l->>'quantity')::numeric),false) AS complete FROM orders o CROSS JOIN LATERAL jsonb_array_elements(o.lines) l LEFT JOIN LATERAL (SELECT sum((rl->>'quantity')::numeric) AS received FROM receipts r CROSS JOIN LATERAL jsonb_array_elements(r.lines) rl WHERE r.order_id=o.id AND rl->>'line_id'=l->>'line_id') x ON true WHERE o.status='approved' GROUP BY o.id,o.company_id),
  suppliers AS (SELECT o.company_id,o.supplier_id,max(o.supplier_name) AS name,count(*) AS orders,sum(o.total)::text AS total FROM orders o WHERE o.status='approved' GROUP BY o.company_id,o.supplier_id),
  summaries AS (SELECT c.id,c.name,
@@ -1419,25 +1415,26 @@ SELECT jsonb_build_object(
    if(request.method==='POST'){
     const b=await body(request),op=requestId(b),why=typeof b.justification==='string'?b.justification.trim():'';
     if(!UUID.test(b.quote_id||'')||!why||why.length>1000)fail(400,'Informe cotação e justificativa.');
-    const r=await execute(sql,tenant,user,"SELECT order_id FROM business.create_purchase_order($1::uuid,$2::uuid,$3,$4::uuid)",[rid,b.quote_id,why,op],true);
-    if(!r.rows.length)fail(409,'Cotação inválida ou vencida, requisição não aprovada ou pedido já existente.');
-    return send({item:r.rows[0]},201);
+    return await supplyCommand({execute,sql,tenant,user,fail,send},'order_create',op,{id:rid,quote_id:b.quote_id,justification:why},true);
    }
+  }
+  const receiptReview=path.match(/^\/v1\/purchase-receipts\/([^/]+)\/review$/);
+  if(receiptReview&&UUID.test(receiptReview[1])&&request.method==='POST'){
+   const b=await body(request),op=requestId(b),reference=name(b.reference),reason=typeof b.reason==='string'?b.reason.trim():'';
+   if(b.confirmed!==true||typeof b.corrected_total!=='string'||!/^(?:0|[1-9][0-9]{0,21})(?:\.[0-9]{1,2})?$/.test(b.corrected_total)||!reason||reason.length>500)fail(400,'Confirme documento corrigido, total e justificativa.');
+   return await supplyCommand({execute,sql,tenant,user,fail,send},'receipt_review',op,{id:receiptReview[1],corrected_total:b.corrected_total,reference,reason},true);
   }
   const purchasePayableMatch=path.match(/^\/v1\/purchase-receipts\/([^/]+)\/payable$/);
   if(purchasePayableMatch&&UUID.test(purchasePayableMatch[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),due=crmDate(b.first_due);
    if(!due||!Number.isInteger(b.installment_count)||b.installment_count<1||b.installment_count>24)fail(400,'Informe vencimento e quantidade de parcelas entre 1 e 24.');
-   const r=await execute(sql,tenant,user,"SELECT obligation_id,obligation_code::text AS obligation_code FROM business.create_purchase_payable($1::uuid,$2::date,$3::integer,$4::uuid)",[purchasePayableMatch[1],due,b.installment_count,op],true);
-   if(r.role!=='owner')fail(403,'Integração financeira restrita ao proprietário.');
-   if(!r.rows.length)fail(409,'Recebimento divergente, já integrado, sem valor positivo ou condições inválidas.');
-   return send({item:r.rows[0]},201);
+   return await supplyCommand({execute,sql,tenant,user,fail,send},'purchase_payable',op,{id:purchasePayableMatch[1],first_due:due,count:b.installment_count},true);
   }
   const receiptMatch=path.match(/^\/v1\/purchase-orders\/([^/]+)\/receipts$/);
   if(receiptMatch&&UUID.test(receiptMatch[1])){
    const oid=receiptMatch[1];
    if(request.method==='GET'){
-    const r=await execute(sql,tenant,user,"SELECT r.id,r.code::text AS code,r.reference,r.received_on::text AS received_on,r.notes,r.lines,r.document_total::text AS document_total,r.expected_total::text AS expected_total,r.status,r.created_at,(SELECT o.code::text FROM business.financial_obligations o WHERE o.tenant_id=r.tenant_id AND o.purchase_receipt_id=r.id) AS payable_code FROM business.purchase_receipts r WHERE r.tenant_id=$1::uuid AND r.order_id=$2::uuid ORDER BY r.code",[tenant,oid]);
+    const r=await execute(sql,tenant,user,"SELECT r.id,r.code::text AS code,r.reference,r.received_on::text AS received_on,r.notes,r.lines,r.document_total::text AS document_total,r.expected_total::text AS expected_total,r.status,r.original_status,r.original_document_total::text AS original_document_total,r.review_reference,r.review_reason,r.reviewed_at,r.created_at,(SELECT o.code::text FROM business.financial_obligations o WHERE o.tenant_id=r.tenant_id AND o.purchase_receipt_id=r.id) AS payable_code FROM business.purchase_receipts_effective r WHERE r.tenant_id=$1::uuid AND r.order_id=$2::uuid ORDER BY r.code",[tenant,oid]);
     if(!['owner','registry_editor'].includes(r.role))fail(403,'Recebimentos restritos à equipe de compras.');
     return send({items:r.rows,can_integrate:r.role==='owner'});
    }
@@ -1446,19 +1443,14 @@ SELECT jsonb_build_object(
     const qty=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,5})(?:\.[0-9]{1,3})?$/.test(v);
     const price=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(v);
     if(!ref||ref.length>200||!notes||notes.length>1000||!date||typeof b.document_total!=='string'||!/^(?:0|[1-9][0-9]{0,21})(?:\.[0-9]{1,2})?$/.test(b.document_total)||!Array.isArray(b.lines)||b.lines.length<1||b.lines.length>20||b.lines.some(l=>!l||!UUID.test(l.line_id||'')||!qty(l.quantity)||!qty(l.document_quantity)||!price(l.document_unit_price)))fail(400,'Informe documento, data, observação, quantidades e preços válidos.');
-    const r=await execute(sql,tenant,user,"SELECT receipt_id FROM business.create_purchase_receipt($1::uuid,$2,$3::date,$4,$5::jsonb,$6::numeric,$7::uuid)",[oid,ref,date,notes,JSON.stringify(b.lines),b.document_total,op],true);
-    if(!r.rows.length)fail(409,'Pedido inválido, saldo insuficiente, data inválida ou documento duplicado.');
-    return send({item:r.rows[0]},201);
+    return await supplyCommand({execute,sql,tenant,user,fail,send},'receipt_create',op,{id:oid,reference:ref,received_on:date,notes,lines:b.lines,document_total:b.document_total},true);
    }
   }
   const orderDecision=path.match(/^\/v1\/purchase-orders\/([^/]+)\/decide$/);
   if(orderDecision&&UUID.test(orderDecision[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!['approved','rejected'].includes(b.status)||b.revision!==1||!reason||reason.length>1000)fail(400,'Informe decisão, revisão e justificativa.');
-   const r=await execute(sql,tenant,user,"SELECT order_id FROM business.decide_purchase_order($1::uuid,$2::integer,$3,$4,$5::uuid)",[orderDecision[1],b.revision,b.status,reason,op],true);
-   if(r.role!=='owner')fail(403,'Aprovação restrita ao proprietário.');
-   if(!r.rows.length)fail(409,'Decisão não autorizada, revisão desatualizada ou cotação vencida.');
-   return send({item:r.rows[0]});
+   return await supplyCommand({execute,sql,tenant,user,fail,send},'order_decide',op,{id:orderDecision[1],revision:b.revision,status:b.status,reason},false);
   }
   const quoteMatch=path.match(/^\/v1\/purchase-requests\/([^/]+)\/quotes$/);
   if(quoteMatch&&UUID.test(quoteMatch[1])){
@@ -1471,9 +1463,7 @@ SELECT jsonb_build_object(
    if(request.method==='POST'){
     const b=await body(request),op=requestId(b),ref=typeof b.reference==='string'?b.reference.trim():'',terms=typeof b.payment_terms==='string'?b.payment_terms.trim():'',valid=crmDate(b.valid_until);
     if(!UUID.test(b.supplier_id||'')||!ref||ref.length>200||!terms||terms.length>300||!valid||!Number.isInteger(b.delivery_days)||b.delivery_days<0||b.delivery_days>3650||!Array.isArray(b.lines)||b.lines.length<1||b.lines.length>20||b.lines.some(l=>!l||!UUID.test(l.line_id||'')||typeof l.unit_price!=='string'||! /^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(l.unit_price)))fail(400,'Informe fornecedor, referência, validade, prazo, pagamento e todos os preços.');
-    const r=await execute(sql,tenant,user,"SELECT quote_id FROM business.create_purchase_quote($1::uuid,$2::uuid,$3,$4::date,$5::integer,$6,$7::jsonb,$8::uuid)",[rid,b.supplier_id,ref,valid,b.delivery_days,terms,JSON.stringify(b.lines),op],true);
-    if(!r.rows.length)fail(409,'Cotação duplicada, fornecedor inválido, validade vencida ou requisição não aprovada/completa.');
-    return send({item:r.rows[0]},201);
+    return await supplyCommand({execute,sql,tenant,user,fail,send},'quote_create',op,{id:rid,supplier_id:b.supplier_id,reference:ref,valid_until:valid,delivery_days:b.delivery_days,payment_terms:terms,lines:b.lines},true);
    }
   }
   if(path==='/v1/purchase-requests'&&request.method==='GET'){
@@ -1488,8 +1478,7 @@ SELECT jsonb_build_object(
    const b=await body(request),id=requestId(b),company=b.company_id,supplier=b.supplier_id||null,title=name(b.title),justification=typeof b.justification==='string'?b.justification.trim():'',needed=crmDate(b.needed_on),priority=b.priority,lines=b.lines;
    const uuid=v=>typeof v==='string'&&UUID.test(v),quantity=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,5})(?:\.[0-9]{1,3})?$/.test(v)&&Number(v)>0,price=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(v);
    if(!uuid(company)||(supplier!==null&&!uuid(supplier))||!justification||justification.length>1000||!['normal','urgent'].includes(priority)||!Array.isArray(lines)||lines.length<1||lines.length>20||lines.some(l=>!l||!uuid(l.item_id)||!quantity(l.quantity)||!price(l.estimated_unit_price)))fail(400,'Informe empresa, justificativa, prioridade e até 20 itens com quantidade e estimativa válidas.');
-   const r=await execute(sql,tenant,user,"SELECT purchase_id,purchase_code::text AS purchase_code FROM business.create_purchase_request($1::uuid,$2::uuid,$3,$4,$5::date,$6,$7::jsonb,$8::uuid)",[company,supplier,title,justification,needed,priority,JSON.stringify(lines.map(l=>({item_id:l.item_id,quantity:l.quantity,estimated_unit_price:l.estimated_unit_price}))),id],true);
-   if(!r.rows.length)fail(409,'Requisição duplicada, fornecedor, empresa, item ou data incompatível.');return send({item:r.rows[0]},201);
+   return await supplyCommand({execute,sql,tenant,user,fail,send},'purchase_create',id,{company_id:company,supplier_id:supplier,title,justification,needed_on:needed,priority,lines:lines.map(l=>({item_id:l.item_id,quantity:l.quantity,estimated_unit_price:l.estimated_unit_price}))},true);
   }
   const purchaseMatch=path.match(/^\/v1\/purchase-requests\/([^/]+)\/(history|advance)$/);
   if(purchaseMatch&&UUID.test(purchaseMatch[1])){
@@ -1501,8 +1490,7 @@ SELECT jsonb_build_object(
    if(purchaseMatch[2]==='advance'&&request.method==='POST'){
     const b=await body(request),id=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
     if(!Number.isInteger(b.revision)||b.revision<1||b.revision>2147483646||!['submitted','approved','rejected','cancelled'].includes(b.status)||reason.length>300||(['rejected','cancelled'].includes(b.status)&&!reason))fail(400,'Informe revisão, decisão e motivo quando obrigatório.');
-    const r=await execute(sql,tenant,user,"SELECT * FROM business.advance_purchase_request($1::uuid,$2::integer,$3,$4,$5::uuid)",[purchase,b.revision,b.status,reason||null,id],true);
-    if(!r.rows.length)fail(409,'Transição não autorizada ou revisão desatualizada.');return send({item:r.rows[0]});
+    return await supplyCommand({execute,sql,tenant,user,fail,send},'purchase_advance',id,{id:purchase,revision:b.revision,status:b.status,reason:reason||null},false);
    }
   }
   if(path==='/v1/finance-dashboard'&&request.method==='GET'){
@@ -2134,7 +2122,8 @@ SELECT COALESCE((SELECT jsonb_agg(to_jsonb(n) ORDER BY n.kind,n.label,n.id) FROM
   if(e?.code==='42501')return send({error:'Operação não autorizada.'},403);
   if(['40001','40P01'].includes(e?.code))return send({error:'Alteração concorrente. Atualize a estrutura antes de tentar novamente.'},409);
   if(e?.code==='23P01')return send({error:'Recurso indisponível ou competência encerrada. Atualize os registros antes de repetir.'},409);
-  if(e?.code==='P0841'||e?.code==='P0861')return send({error:'Identificador já utilizado com dados diferentes. Confira e inicie uma nova operação.'},409);
+  if(e?.code==='P0841'||e?.code==='P0861'||e?.code==='P0871')return send({error:'Identificador já utilizado com dados diferentes. Confira e inicie uma nova operação.'},409);
+  if(e?.code==='P0872')return send({error:'Operação incompatível com a revisão, o saldo, a quantidade ou a situação atual. Confira os registros.'},409);
   if(e?.code==='P0862')return send({error:'Operação incompatível com o saldo, a revisão, a referência ou a situação atual. Confira os registros.'},409);
   if(e?.code==='P0842')return send({error:'Comando não autorizado pelas regras comerciais ou revisão desatualizada. Confira os registros.'},409);
   if(e?.code==='23505')return send({error:'Cadastro existente ou conflito de unicidade. Consulte antes de repetir.'},409);

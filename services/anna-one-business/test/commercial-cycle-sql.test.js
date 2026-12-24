@@ -1,0 +1,130 @@
+// Operational simulation using production foundation migrations on disposable PGlite.
+// No production connection, customer data, external calls, provider checkout or fiscal operation.
+import {PGlite} from '@electric-sql/pglite';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+const db=new PGlite();await db.waitReady;
+const ids=Object.fromEntries(['owner','editor','viewer','other','tenant','otherTenant','seller','customer','wrongCustomer'].map((k,i)=>[k,'10000000-0000-4000-8000-'+String(i+1).padStart(12,'0')]));
+const path=f=>new URL('../../../app/business/db/'+f,import.meta.url);
+const q=(s,p=[])=>db.query(s,p);
+let checks=0;
+const check=(v,msg)=>{assert.ok(v,msg);checks++};
+const equal=(a,b,msg)=>{assert.deepEqual(a,b,msg);checks++};
+const reject=async(p,code)=>{await assert.rejects(p,e=>e.code===code);checks++};
+const as=async(actor,tenant=ids.tenant)=>db.exec(`SET SESSION AUTHORIZATION anna_business_runtime; SELECT set_config('anna.actor_id','${actor}',false),set_config('anna.tenant_id','${tenant}',false)`);
+const cmd=async(k,p,id=randomUUID())=>(await q('SELECT * FROM business.run_commercial_command($1,$2::uuid,$3::jsonb)',[k,id,JSON.stringify(p)])).rows[0];
+const count=async(t)=>Number((await q('SELECT count(*) n FROM '+t)).rows[0].n);
+try{
+ await db.exec(`CREATE ROLE anna_business_runtime LOGIN NOINHERIT NOBYPASSRLS NOSUPERUSER;
+ CREATE TABLE public.app_users(id uuid PRIMARY KEY);
+ CREATE TABLE public.institutions(id uuid PRIMARY KEY,name text,status text);
+ CREATE TABLE public.platform_admins(user_id uuid PRIMARY KEY REFERENCES public.app_users);
+ INSERT INTO public.app_users VALUES ('${ids.owner}'),('${ids.editor}'),('${ids.viewer}'),('${ids.other}');`);
+ for(const f of ['001-foundation.sql','002-registry-write.sql'])await db.exec(readFileSync(path(f),'utf8'));
+ await db.exec(readFileSync(new URL('../provisioning.example.sql',import.meta.url),'utf8'));
+ for(const f of ['003-company-classifications.sql','004-institution-links.sql','010-crm.sql','011-catalog.sql','012-price-lists.sql','013-proposals.sql','014-proposal-workflow.sql'])await db.exec(readFileSync(path(f),'utf8'));
+ await db.exec(`INSERT INTO business.tenants(id,code,name,kind) VALUES ('${ids.tenant}','TST_COM','Ambiente Comercial Fictício','internal'),('${ids.otherTenant}','TST_EXT','Outro contexto','customer');
+ INSERT INTO business.tenant_memberships(tenant_id,user_id,role) VALUES ('${ids.tenant}','${ids.owner}','owner'),('${ids.tenant}','${ids.editor}','registry_editor'),('${ids.tenant}','${ids.viewer}','registry_viewer'),('${ids.otherTenant}','${ids.other}','owner');
+ INSERT INTO core.parties(id,tenant_id,kind,legal_name,cnpj_root,created_by) VALUES
+ ('${ids.seller}','${ids.tenant}','PJ','Empresa Emissora Fictícia','12ABC345','${ids.owner}'),
+ ('${ids.customer}','${ids.tenant}','PJ','Cliente Fictício','22ABC345','${ids.owner}'),
+ ('${ids.wrongCustomer}','${ids.tenant}','PJ','Outro Cliente Fictício','32ABC345','${ids.owner}');
+ INSERT INTO business.companies(tenant_id,party_id) VALUES ('${ids.tenant}','${ids.seller}');
+ INSERT INTO business.party_roles(tenant_id,party_id,role) VALUES ('${ids.tenant}','${ids.customer}','customer');`);
+ // Demonstrate the original route's failure mode in a rollback-only fixture.
+ await as(ids.owner);
+ await db.exec('BEGIN');
+ const legacyReq=randomUUID();
+ await q('SELECT * FROM business.create_opportunity($1::uuid,$2,NULL,NULL,NULL,$3::uuid)',[ids.customer,'Duplicidade fictícia anterior',legacyReq]);
+ await q('SELECT * FROM business.create_opportunity($1::uuid,$2,NULL,NULL,NULL,$3::uuid)',[ids.customer,'Duplicidade fictícia anterior',legacyReq]);
+ equal(await count('business.opportunities'),2,'legacy repeated operation duplicated before guard');
+ await db.exec('ROLLBACK; SET SESSION AUTHORIZATION postgres');
+ await db.exec(readFileSync(path('084-commercial-command-receipts.sql'),'utf8'));
+ await as(ids.owner);
+ const day=(await q("SELECT (now() AT TIME ZONE 'America/Fortaleza')::date::text d, ((now() AT TIME ZONE 'America/Fortaleza')::date+1)::text d2, ((now() AT TIME ZONE 'America/Fortaleza')::date+30)::text d30")).rows[0];
+ // Catalog and price: duplicate request recovery, invalid seller, overlapping periods.
+ const catReq=randomUUID(),catPayload={name:'Serviços fictícios'};
+ const cat=await cmd('category_create',catPayload,catReq);
+ equal(cat.reused,false,'first category');
+ equal(await cmd('category_create',catPayload,catReq),{item:cat.item,reused:true},'replay category');
+ await reject(cmd('category_create',{name:'Diferente'},catReq),'P0841');
+ const itemReq=randomUUID(),itemPayload={category_id:cat.item.category_id,kind:'service',name:'Serviço fictício',description:'Descrição fictícia',unit:'hour'};
+ const item=await cmd('item_create',itemPayload,itemReq);
+ equal((await cmd('item_create',itemPayload,itemReq)).item,item.item,'same item replay');
+ await reject(cmd('item_create',itemPayload,catReq),'P0841');
+ await reject(cmd('list_create',{seller_id:ids.customer,name:'Tabela inválida',segment:null,payment_terms:null}),'23503');
+ const listReq=randomUUID(),listPayload={seller_id:ids.seller,name:'Tabela fictícia',segment:null,payment_terms:'Condição fictícia'};
+ const list=await cmd('list_create',listPayload,listReq);
+ equal((await cmd('list_create',listPayload,listReq)).item,list.item,'same price list');
+ const priceReq=randomUUID(),pricePayload={list_id:list.item.list_id,item_id:item.item.item_id,unit_price:'100.50',valid_from:day.d,valid_until:null};
+ const price=await cmd('price_create',pricePayload,priceReq);
+ equal((await cmd('price_create',pricePayload,priceReq)).item,price.item,'price replay');
+ const rejectedPrice=randomUUID();
+ await reject(cmd('price_create',{...pricePayload,valid_from:day.d2},rejectedPrice),'P0842');
+ equal(await count('business.price_entries'),1,'no overlap');
+ // CRM and proposal use the existing snapshots/price rules.
+ const oppReq=randomUUID(),oppPayload={party_id:ids.customer,title:'Oportunidade fictícia',estimated_value:'226.12',expected_close:day.d30,next_followup:day.d2};
+ const opp=await cmd('opportunity_create',oppPayload,oppReq);
+ equal((await cmd('opportunity_create',oppPayload,oppReq)).item,opp.item,'same CRM opportunity');
+ await reject(cmd('opportunity_create',{...oppPayload,title:'Alterada'},oppReq),'P0841');
+ const editReq=randomUUID(),editPayload={...oppPayload,id:opp.item.opportunity_id,revision:1,stage:'qualified',loss_reason:null};
+ const edit=await cmd('opportunity_update',editPayload,editReq);
+ equal(edit.item.new_revision,2,'qualified');
+ equal((await cmd('opportunity_update',editPayload,editReq)).item,edit.item,'update replay');
+ await reject(cmd('opportunity_update',editPayload),'P0842');
+ await as(ids.editor);
+ const interReq=randomUUID(),interPayload={id:opp.item.opportunity_id,channel:'meeting',interaction_date:day.d,summary:'Reunião fictícia sem dados pessoais.'};
+ const inter=await cmd('interaction_create',interPayload,interReq);
+ equal((await cmd('interaction_create',interPayload,interReq)).item,inter.item,'one interaction');
+ const proposalReq=randomUUID(),proposalPayload={customer_id:ids.customer,list_id:list.item.list_id,opportunity_id:opp.item.opportunity_id,title:'Proposta fictícia',valid_until:day.d30,payment_terms:'Condições de teste',notes:'Somente simulação',lines:[{price_entry_id:price.item.entry_id,quantity:'2.500',discount_pct:'10.00'}]};
+ await reject(cmd('proposal_create',{...proposalPayload,customer_id:ids.wrongCustomer}),'P0842');
+ await reject(cmd('proposal_create',{...proposalPayload,lines:[proposalPayload.lines[0],proposalPayload.lines[0]]}),'P0842');
+ const prop=await cmd('proposal_create',proposalPayload,proposalReq);
+ equal((await cmd('proposal_create',proposalPayload,proposalReq)).item,prop.item,'proposal replay');
+ equal(await count('business.proposals'),1,'no duplicate proposal');
+ const amounts=(await q("SELECT gross::text,discount::text,net::text,unit_price::text FROM business.proposal_lines WHERE proposal_id=$1::uuid",[prop.item.proposal_id])).rows[0];
+ equal(amounts,{gross:'251.25',discount:'25.13',net:'226.12',unit_price:'100.50'},'exact decimal calculation');
+ // New future price and update catalog do not change frozen proposal.
+ const closePayload={id:price.item.entry_id,valid_until:day.d,reason:'Alteração fictícia'};
+ const closeReq=randomUUID(); const closed=await cmd('price_close',closePayload,closeReq);
+ equal((await cmd('price_close',closePayload,closeReq)).item,closed.item,'close replay');
+ const future=await cmd('price_create',{...pricePayload,unit_price:'130.00',valid_from:day.d2},rejectedPrice);
+ check(future.item.entry_id!==price.item.entry_id,'next price after close; rejected receipt rolled back');
+ const itemUpdate={id:item.item.item_id,revision:1,category_id:cat.item.category_id,name:'Serviço atualizado fictício',description:'Atualização',unit:'hour',status:'active'};
+ const updateReq=randomUUID(),updated=await cmd('item_update',itemUpdate,updateReq);
+ equal((await cmd('item_update',itemUpdate,updateReq)).item,updated.item,'item update replay');
+ equal((await q("SELECT net::text,item_name FROM business.proposal_lines WHERE proposal_id=$1::uuid",[prop.item.proposal_id])).rows[0],{net:'226.12',item_name:'Serviço fictício'},'frozen proposal unchanged');
+ await reject(cmd('proposal_create',{...proposalPayload,lines:[{...proposalPayload.lines[0],price_entry_id:future.item.entry_id}]}),'P0842');
+ // Approval, issue, recorded acceptance, one commercial order (not a contract or payment).
+ const p=prop.item.proposal_id;
+ const step=(revision,status,reference=null,id=randomUUID())=>cmd('proposal_advance',{id:p,revision,status,reference},id);
+ const submitReq=randomUUID();const submitted=await step(1,'submitted',null,submitReq);
+ equal(submitted.item.new_revision,2,'submission');
+ equal((await step(1,'submitted',null,submitReq)).item,submitted.item,'submission replay');
+ await reject(step(2,'approved'),'42501');
+ await as(ids.owner);
+ equal((await step(2,'approved')).item.new_status,'approved','owner approval');
+ equal((await step(3,'issued')).item.new_status,'issued','issue recorded');
+ await reject(step(4,'accepted'),'P0842');
+ equal((await step(4,'accepted','Aceite fictício documentado')).item.new_status,'accepted','accept recorded');
+ const convertReq=randomUUID(),converted=await step(5,'converted',null,convertReq);
+ check(converted.item.order_id,'order created');
+ equal((await step(5,'converted',null,convertReq)).item,converted.item,'conversion replay');
+ await reject(step(5,'converted'),'P0842');
+ equal(await count('business.commercial_orders'),1,'one order');
+ equal((await q("SELECT total::text,status FROM business.commercial_orders")).rows[0],{total:'226.12',status:'pending_contract'},'order total and no contract');
+ equal((await q("SELECT stage FROM business.opportunities WHERE id=$1::uuid",[opp.item.opportunity_id])).rows[0].stage,'won','CRM advanced');
+ equal(await count('business.proposal_events'),5,'one event per transition');
+ await as(ids.viewer); await reject(cmd('category_create',{name:'Viewer inválido'}),'42501');
+ equal(await count('business.proposals'),0,'viewer has no commercial read');
+ await as(ids.other,ids.otherTenant);await reject(cmd('proposal_create',proposalPayload),'42501');
+ equal(await count('business.commercial_orders'),0,'other tenant cannot read order');
+ await db.exec('SET SESSION AUTHORIZATION postgres');
+ const logs=(await q("SELECT count(*)::int n FROM business.audit_events WHERE request_id=$1::uuid",[proposalReq])).rows[0].n;
+ equal(logs,1,'proposal one audit entry');
+ const receipt=(await q("SELECT fingerprint,result::text FROM business.commercial_command_receipts WHERE request_id=$1::uuid",[proposalReq])).rows[0];
+ equal(receipt.fingerprint.length,64,'hash only');check(!receipt.result.includes('simulação')&&!receipt.result.includes('condições'),'no payload or customer text');
+ equal(await count('business.commercial_orders'),1,'final one order');
+ console.log('Ciclo comercial SQL 084: '+checks+' verificações fictícias aprovadas.');
+}finally{await db.close();}

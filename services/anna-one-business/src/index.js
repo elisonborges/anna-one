@@ -1,3 +1,4 @@
+import {commercialCommand} from './commercial-command.js';
 import {masterRegistryRoute} from './master-registry.js';
 import {liveness,cachedDatabaseHealth} from './health.js';
 import {displayConnectRoute} from './display-connect.js';
@@ -235,9 +236,7 @@ SELECT jsonb_build_object(
    if(operation==='advance'&&request.method==='POST'){
     const b=await body(request),id=requestId(b),next=b.status,reference=typeof b.reference==='string'?b.reference.trim():'';
     if(!Number.isInteger(b.revision)||b.revision<1||b.revision>2147483646||!['submitted','approved','rejected','issued','accepted','declined','converted'].includes(next)||reference.length>300||(['rejected','accepted','declined'].includes(next)&&!reference))fail(400,'Informe etapa, revisão e referência quando exigida.');
-    const r=await execute(sql,tenant,user,"SELECT proposal_id,new_status,new_revision,order_id,order_code::text AS order_code FROM business.advance_proposal($1::uuid,$2::integer,$3,$4,$5::uuid)",[proposal,b.revision,next,reference||null,id],true);
-    if(!r.rows.length)fail(409,'Transição não autorizada, proposta vencida, revisão desatualizada ou oportunidade já encerrada.');
-    return send({item:r.rows[0]});
+    return await commercialCommand({execute,sql,tenant,user,fail,send},'proposal_advance',id,{id:proposal,revision:b.revision,status:next,reference:reference||null},false);
    }
   }
   if(path==='/v1/payroll'&&request.method==='GET'){
@@ -1870,38 +1869,31 @@ SELECT jsonb_build_object(
    if(!uuid(customer)||!uuid(list)||(opportunity!==null&&!uuid(opportunity))||!until||terms.length>300||notes.length>1000||!Array.isArray(b.lines)||b.lines.length<1||b.lines.length>20)fail(400,'Informe cliente, tabela, validade e até 20 itens.');
    const lines=b.lines.map(l=>{if(!l||!uuid(l.price_entry_id)||typeof l.quantity!=='string'||!/^(?:0|[1-9][0-9]{0,5})(?:\.[0-9]{1,3})?$/.test(l.quantity)||Number(l.quantity)<=0||typeof l.discount_pct!=='string'||!/^(?:0|[1-9][0-9]{0,2})(?:\.[0-9]{1,2})?$/.test(l.discount_pct)||Number(l.discount_pct)>100)fail(400,'Quantidade ou desconto inválido.');return {price_entry_id:l.price_entry_id,quantity:l.quantity,discount_pct:l.discount_pct};});
    if(new Set(lines.map(l=>l.price_entry_id)).size!==lines.length)fail(400,'Não repita o mesmo item.');
-   const r=await execute(sql,tenant,user,"SELECT proposal_id,proposal_code::text AS proposal_code FROM business.create_proposal($1::uuid,$2::uuid,$3::uuid,$4,$5::date,$6,$7,$8::jsonb,$9::uuid)",[customer,list,opportunity,title,until,terms||null,notes||null,JSON.stringify(lines),id],true); 
-   if(!r.rows.length)fail(409,'Cliente, tabela, oportunidade ou preços incompatíveis com a proposta. Atualize os dados.');
-   return send({item:r.rows[0]},201);
+   return await commercialCommand({execute,sql,tenant,user,fail,send},'proposal_create',id,{customer_id:customer,list_id:list,opportunity_id:opportunity,title,valid_until:until,payment_terms:terms||null,notes:notes||null,lines},true);
   }
   if(path==='/v1/price-lists'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`SELECT
    COALESCE((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.name,s.id) FROM (SELECT p.id,p.legal_name AS name FROM business.companies c JOIN core.parties p ON p.tenant_id=c.tenant_id AND p.id=c.party_id WHERE c.tenant_id=$1::uuid AND p.status='active' AND p.kind='PJ') s),'[]'::jsonb) AS sellers,
    COALESCE((SELECT jsonb_agg(to_jsonb(l) ORDER BY l.name,l.id) FROM (SELECT l.id,l.seller_id,p.legal_name AS seller_name,l.name,l.segment,l.payment_terms,l.currency FROM business.price_lists l JOIN core.parties p ON p.tenant_id=l.tenant_id AND p.id=l.seller_id WHERE l.tenant_id=$1::uuid) l),'[]'::jsonb) AS lists,
-   COALESCE((SELECT jsonb_agg(to_jsonb(e) ORDER BY e.valid_from DESC,e.id) FROM (SELECT e.id,e.list_id,e.item_id,i.name AS item_name,i.code::text AS item_code,e.unit,e.unit_price::text AS unit_price,e.valid_from::text AS valid_from,e.valid_until::text AS valid_until,CASE WHEN e.valid_from>CURRENT_DATE THEN 'scheduled' WHEN e.valid_until<CURRENT_DATE THEN 'expired' ELSE 'active' END AS validity FROM business.price_entries e JOIN business.catalog_items i ON i.tenant_id=e.tenant_id AND i.id=e.item_id WHERE e.tenant_id=$1::uuid) e),'[]'::jsonb) AS entries`,[tenant]);
+   COALESCE((SELECT jsonb_agg(to_jsonb(e) ORDER BY e.valid_from DESC,e.id) FROM (SELECT e.id,e.list_id,e.item_id,i.name AS item_name,i.code::text AS item_code,e.unit,e.unit_price::text AS unit_price,e.valid_from::text AS valid_from,e.valid_until::text AS valid_until,CASE WHEN e.valid_from>(now() AT TIME ZONE 'America/Fortaleza')::date THEN 'scheduled' WHEN e.valid_until<(now() AT TIME ZONE 'America/Fortaleza')::date THEN 'expired' ELSE 'active' END AS validity FROM business.price_entries e JOIN business.catalog_items i ON i.tenant_id=e.tenant_id AND i.id=e.item_id WHERE e.tenant_id=$1::uuid) e),'[]'::jsonb) AS entries`,[tenant]);
    if(!['owner','registry_editor'].includes(r.role))fail(403,'Preços restritos à equipe comercial.');
    return send({sellers:r.rows[0]?.sellers||[],lists:r.rows[0]?.lists||[],entries:r.rows[0]?.entries||[]});
   }
   if(path==='/v1/price-lists'&&request.method==='POST'){
    const b=await body(request),id=requestId(b),seller=b.seller_id,label=name(b.name),segment=name(b.segment,false),terms=typeof b.payment_terms==='string'?b.payment_terms.trim():'';
    if(typeof seller!=='string'||!UUID.test(seller)||label.length>120||(segment&&segment.length>120)||terms.length>300)fail(400,'Informe empresa própria, nome e condições válidas.');
-   const r=await execute(sql,tenant,user,"SELECT list_id FROM business.create_price_list($1::uuid,$2,$3,$4,$5::uuid)",[seller,label,segment,terms||null,id]);
-   return send({item:r.rows[0]},201);
+   return await commercialCommand({execute,sql,tenant,user,fail,send},'list_create',id,{seller_id:seller,name:label,segment,payment_terms:terms||null},true);
   }
   if(path==='/v1/price-entries'&&request.method==='POST'){
    const b=await body(request),id=requestId(b),list=b.list_id,item=b.item_id,price=crmValue(b.unit_price),from=crmDate(b.valid_from),until=crmDate(b.valid_until);
-   if(typeof list!=='string'||!UUID.test(list)||typeof item!=='string'||!UUID.test(item)||price===null||!from||(until&&until<from))fail(400,'Informe tabela, item, preço e vigência válidos.');
-   const r=await execute(sql,tenant,user,"SELECT entry_id FROM business.add_price_entry($1::uuid,$2::uuid,$3::numeric,$4::date,$5::date,$6::uuid)",[list,item,price,from,until,id],true);
-   if(!r.rows.length)fail(409,'Item indisponível ou vigência sobreposta. Encerre o preço anterior antes de cadastrar outro.');
-   return send({item:r.rows[0]},201);
+   if(typeof list!=='string'||!UUID.test(list)||typeof item!=='string'||!UUID.test(item)||price===null||!from||(b.valid_until!=null&&b.valid_until!==''&&!until)||(until&&until<from))fail(400,'Informe tabela, item, preço e vigência válidos.');
+   return await commercialCommand({execute,sql,tenant,user,fail,send},'price_create',id,{list_id:list,item_id:item,unit_price:price,valid_from:from,valid_until:until},true);
   }
   const priceMatch=path.match(/^\/v1\/price-entries\/([^/]+)\/close$/);
   if(priceMatch&&UUID.test(priceMatch[1])&&request.method==='POST'){
    const b=await body(request),id=requestId(b),until=crmDate(b.valid_until),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!until||!reason||reason.length>300)fail(400,'Informe último dia de vigência e motivo.');
-   const r=await execute(sql,tenant,user,"SELECT entry_id FROM business.close_price_entry($1::uuid,$2::date,$3,$4::uuid)",[priceMatch[1],until,reason,id],true);
-   if(!r.rows.length)fail(409,'Preço não encontrado ou encerramento inválido.');
-   return send({item:r.rows[0]});
+   return await commercialCommand({execute,sql,tenant,user,fail,send},'price_close',id,{id:priceMatch[1],valid_until:until,reason},false);
   }
   if(path==='/v1/catalog'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,"SELECT COALESCE((SELECT jsonb_agg(to_jsonb(c) ORDER BY c.name,c.id) FROM (SELECT id,name FROM business.catalog_categories WHERE tenant_id=$1::uuid) c),'[]'::jsonb) AS categories,COALESCE((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.name,i.id) FROM (SELECT i.id,i.code::text AS code,i.category_id,c.name AS category_name,i.kind,i.name,i.description,i.unit,i.status,i.revision FROM business.catalog_items i JOIN business.catalog_categories c ON c.tenant_id=i.tenant_id AND c.id=i.category_id WHERE i.tenant_id=$1::uuid) i),'[]'::jsonb) AS items",[tenant]);
@@ -1911,34 +1903,30 @@ SELECT jsonb_build_object(
   if(path==='/v1/catalog/categories'&&request.method==='POST'){
    const b=await body(request),id=requestId(b),label=name(b.name);
    if(label.length>120)fail(400,'Categoria deve ter até 120 caracteres.');
-   const r=await execute(sql,tenant,user,"SELECT category_id FROM business.create_catalog_category($1,$2::uuid)",[label,id]);
-   return send({item:r.rows[0]},201);
+   return await commercialCommand({execute,sql,tenant,user,fail,send},'category_create',id,{name:label},true);
   }
   if(path==='/v1/catalog/items'&&request.method==='POST'){
    const b=await body(request),id=requestId(b),label=name(b.name),category=b.category_id,kind=b.kind,unit=b.unit,description=b.description==null?'':b.description;
    const units={product:['unit','kit','kg','meter','liter'],service:['unit','hour','day','project','month','year'],license:['unit','seat','device','institution','month','year']};
    if(typeof category!=='string'||!UUID.test(category)||!Object.hasOwn(units,kind)||!units[kind].includes(unit)||typeof description!=='string'||description.trim().length>1000)fail(400,'Selecione categoria, tipo, unidade compatível e descrição válida.');
-   const r=await execute(sql,tenant,user,"SELECT item_id,item_code::text AS item_code FROM business.create_catalog_item($1::uuid,$2,$3,$4,$5,$6::uuid)",[category,kind,label,description,unit,id]);
-   return send({item:r.rows[0]},201);
+   return await commercialCommand({execute,sql,tenant,user,fail,send},'item_create',id,{category_id:category,kind,name:label,description,unit},true);
   }
   const catalogMatch=path.match(/^\/v1\/catalog\/items\/([^/]+)\/update$/);
   if(catalogMatch&&UUID.test(catalogMatch[1])&&request.method==='POST'){
    const b=await body(request),id=requestId(b),label=name(b.name),category=b.category_id,unit=b.unit,status=b.status,description=b.description==null?'':b.description;
    if(typeof category!=='string'||!UUID.test(category)||!['unit','kit','kg','meter','liter','hour','day','project','month','year','seat','device','institution'].includes(unit)||!['active','inactive'].includes(status)||typeof description!=='string'||description.trim().length>1000||!Number.isInteger(b.revision)||b.revision<1||b.revision>2147483646)fail(400,'Dados de atualização inválidos.');
-   const r=await execute(sql,tenant,user,"SELECT item_id,new_revision FROM business.update_catalog_item($1::uuid,$2::integer,$3::uuid,$4,$5,$6,$7,$8::uuid)",[catalogMatch[1],b.revision,category,label,description,unit,status,id],true);
-   if(!r.rows.length)fail(409,'Item não encontrado, sem alterações ou atualizado por outro usuário.');
-   return send({item:r.rows[0]});
+   return await commercialCommand({execute,sql,tenant,user,fail,send},'item_update',id,{id:catalogMatch[1],revision:b.revision,category_id:category,name:label,description,unit,status},false);
   }
   if(path==='/v1/crm/opportunities'&&request.method==='GET'){
-   const r=await execute(sql,tenant,user,"SELECT o.id,o.party_id,p.legal_name AS party_name,o.title,o.stage,o.estimated_value::text AS estimated_value,o.expected_close::text AS expected_close,o.next_followup::text AS next_followup,o.loss_reason,o.revision,o.created_at,o.updated_at,CASE WHEN o.stage NOT IN ('won','lost') AND o.next_followup<CURRENT_DATE THEN true ELSE false END AS overdue FROM business.opportunities o JOIN core.parties p ON p.tenant_id=o.tenant_id AND p.id=o.party_id WHERE o.tenant_id=$1::uuid ORDER BY o.updated_at DESC,o.id",[tenant]);
+   const r=await execute(sql,tenant,user,"SELECT o.id,o.party_id,p.legal_name AS party_name,o.title,o.stage,o.estimated_value::text AS estimated_value,o.expected_close::text AS expected_close,o.next_followup::text AS next_followup,o.loss_reason,o.revision,o.created_at,o.updated_at,CASE WHEN o.stage NOT IN ('won','lost') AND o.next_followup<(now() AT TIME ZONE 'America/Fortaleza')::date THEN true ELSE false END AS overdue FROM business.opportunities o JOIN core.parties p ON p.tenant_id=o.tenant_id AND p.id=o.party_id WHERE o.tenant_id=$1::uuid ORDER BY o.updated_at DESC,o.id",[tenant]);
    if(!['owner','registry_editor'].includes(r.role))fail(403,'CRM restrito à equipe de cadastro.');
    return send({items:r.rows});
   }
   if(path==='/v1/crm/opportunities'&&request.method==='POST'){
    const b=await body(request),id=requestId(b),party=b.party_id,title=name(b.title),value=crmValue(b.estimated_value),close=crmDate(b.expected_close),followup=crmDate(b.next_followup);
    if(typeof party!=='string'||!UUID.test(party))fail(400,'Selecione a pessoa ou empresa.');
-   const r=await execute(sql,tenant,user,"SELECT opportunity_id FROM business.create_opportunity($1::uuid,$2,$3::numeric,$4::date,$5::date,$6::uuid)",[party,title,value,close,followup,id]);
-   return send({item:r.rows[0]},201);
+   if((b.estimated_value!=null&&b.estimated_value!==''&&value===null)||(b.expected_close!=null&&b.expected_close!==''&&!close)||(b.next_followup!=null&&b.next_followup!==''&&!followup))fail(400,'Informe valor estimado e datas válidas.');
+   return await commercialCommand({execute,sql,tenant,user,fail,send},'opportunity_create',id,{party_id:party,title,estimated_value:value,expected_close:close,next_followup:followup},true);
   }
   const crmMatch=path.match(/^\/v1\/crm\/opportunities\/([^/]+)\/(update|interactions)$/);
   if(crmMatch&&UUID.test(crmMatch[1])){
@@ -1946,9 +1934,8 @@ SELECT jsonb_build_object(
    if(operation==='update'&&request.method==='POST'){
     const b=await body(request),id=requestId(b),title=name(b.title),stage=b.stage,value=crmValue(b.estimated_value),close=crmDate(b.expected_close),followup=crmDate(b.next_followup),reason=typeof b.loss_reason==='string'?b.loss_reason.trim():'';
     if(!Number.isInteger(b.revision)||b.revision<1||b.revision>2147483646||!['prospecting','qualified','proposal','negotiation','won','lost'].includes(stage)||reason.length>300||(stage==='lost'?!reason:!!reason))fail(400,'Informe etapa, revisão e motivo de perda quando aplicável.');
-    const r=await execute(sql,tenant,user,"SELECT opportunity_id,new_revision FROM business.update_opportunity($1::uuid,$2::integer,$3,$4,$5::numeric,$6::date,$7::date,$8,$9::uuid)",[opportunity,b.revision,title,stage,value,close,followup,reason||null,id],true);
-    if(!r.rows.length)fail(409,'Oportunidade encerrada, alterada por outro usuário ou não encontrada.');
-    return send({item:r.rows[0]});
+    if((b.estimated_value!=null&&b.estimated_value!==''&&value===null)||(b.expected_close!=null&&b.expected_close!==''&&!close)||(b.next_followup!=null&&b.next_followup!==''&&!followup))fail(400,'Informe valor estimado e datas válidas.');
+    return await commercialCommand({execute,sql,tenant,user,fail,send},'opportunity_update',id,{id:opportunity,revision:b.revision,title,stage,estimated_value:value,expected_close:close,next_followup:followup,loss_reason:reason||null},false);
    }
    if(operation==='interactions'&&request.method==='GET'){
     const r=await execute(sql,tenant,user,"SELECT id,channel,interaction_date::text AS interaction_date,summary,created_at,created_by FROM business.crm_interactions WHERE tenant_id=$1::uuid AND opportunity_id=$2::uuid ORDER BY interaction_date DESC,created_at DESC,id",[tenant,opportunity]);
@@ -1958,9 +1945,7 @@ SELECT jsonb_build_object(
    if(operation==='interactions'&&request.method==='POST'){
     const b=await body(request),id=requestId(b),channel=b.channel,date=crmDate(b.interaction_date),summary=typeof b.summary==='string'?b.summary.trim():'';
     if(!['phone','email','meeting','message','visit','other'].includes(channel)||!date||!summary||summary.length>1000)fail(400,'Informe canal, data e resumo da interação.');
-    const r=await execute(sql,tenant,user,"SELECT interaction_id FROM business.add_crm_interaction($1::uuid,$2,$3::date,$4,$5::uuid)",[opportunity,channel,date,summary,id]);
-    if(!r.rows.length)fail(404,'Oportunidade não encontrada ou acesso restrito.');
-    return send({item:r.rows[0]},201);
+    return await commercialCommand({execute,sql,tenant,user,fail,send},'interaction_create',id,{id:opportunity,channel,interaction_date:date,summary},true);
    }
   }
   if(path==='/v1/maintenance'&&request.method==='GET'){
@@ -2177,6 +2162,8 @@ SELECT COALESCE((SELECT jsonb_agg(to_jsonb(n) ORDER BY n.kind,n.label,n.id) FROM
   if(e?.code==='42501')return send({error:'Operação não autorizada.'},403);
   if(['40001','40P01'].includes(e?.code))return send({error:'Alteração concorrente. Atualize a estrutura antes de tentar novamente.'},409);
   if(e?.code==='23P01')return send({error:'Recurso indisponível ou competência encerrada. Atualize os registros antes de repetir.'},409);
+  if(e?.code==='P0841')return send({error:'Identificador já utilizado com dados diferentes. Confira e inicie uma nova operação.'},409);
+  if(e?.code==='P0842')return send({error:'Comando não autorizado pelas regras comerciais ou revisão desatualizada. Confira os registros.'},409);
   if(e?.code==='23505')return send({error:'Cadastro existente ou conflito de unicidade. Consulte antes de repetir.'},409);
   if(['23514','23503','23502','22P02'].includes(e?.code))return send({error:'Dados incompatíveis com as regras cadastrais.'},422);
   return send({error:'Serviço cadastral indisponível. Não reenvie sem consultar o cadastro.'},503);

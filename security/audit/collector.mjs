@@ -56,9 +56,14 @@ export function makeConnections(env){
   failure:async(s,id,cursor,code)=>(await rpc(centralDb,'SELECT anna_audit.collector_failure_v1($1::uuid,$2,$3::uuid,$4::bigint,$5) AS status',[s.institution_id,s.source,id,cursor,code]))[0]?.status
  };
  const sources={...(flow?{flow:(i,a,l)=>rpc(flow,'SELECT * FROM anna_audit_export.flow_v1($1::uuid,$2::bigint,$3::integer)',[i,a,l])}:{}),...(display?{display:(i,a,l)=>rpc(display,'SELECT * FROM anna_audit_export.display_v1($1::uuid,$2::bigint,$3::integer)',[i,a,l])}:{})};
- return {central,sources};
+ const reconciliation={central:{
+  plan:()=>rpc(centralDb,'SELECT * FROM anna_audit.collector_reconcile_plan_v1()'),
+  commit:async(s,b)=>(await rpc(centralDb,'SELECT * FROM anna_audit.collector_reconcile_commit_v1($1::uuid,$2,$3::bigint,$4::bigint,$5::jsonb)',[s.institution_id,s.source,String(s.generation),String(s.cursor_id),JSON.stringify(b)]))[0],
+  failure:async(s,code)=>(await rpc(centralDb,'SELECT anna_audit.collector_reconcile_failure_v1($1::uuid,$2,$3::bigint,$4::bigint,$5) AS status',[s.institution_id,s.source,String(s.generation),String(s.cursor_id),code]))[0]?.status
+ },sources:{...(flow?{flow:(i,f,t,a,l)=>rpc(flow,'SELECT * FROM anna_audit_export.flow_reconcile_v1($1::uuid,$2::timestamptz,$3::timestamptz,$4::bigint,$5::integer)',[i,f,t,a,l])}:{}),...(display?{display:(i,f,t,a,l)=>rpc(display,'SELECT * FROM anna_audit_export.display_reconcile_v1($1::uuid,$2::timestamptz,$3::timestamptz,$4::bigint,$5::integer)',[i,f,t,a,l])}:{})}};
+ return {central,sources,reconciliation};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- try{const r=await collect(makeConnections(process.env));console.log('Total: '+r.ok+' concluídas, '+r.failed+' falhas, '+r.skipped+' bloqueadas.');if(r.failed)process.exitCode=1}
+ try{const c=makeConnections(process.env);const r=await collect(c);console.log('Total: '+r.ok+' concluídas, '+r.failed+' falhas, '+r.skipped+' bloqueadas.');if(r.failed){process.exitCode=1;console.log('Reconciliação adiada por falha da coleta principal.')}else{const {reconcile}=await import('./reconcile.mjs');const h=await reconcile(c.reconciliation);console.log('Reconciliação: '+h.ok+' lotes verificados, '+h.failed+' falhas, '+h.pending+' continuações.');if(h.failed)process.exitCode=1}}
  catch{console.error('Configuração ou execução do coletor indisponível. Nenhum segredo ou conteúdo foi registrado.');process.exitCode=1}
 }

@@ -1,4 +1,4 @@
-import {commercialCommand,contractCommand,financialCommand,supplyCommand,fiscalCommand,managementCommand,personnelCommand} from './commercial-command.js';
+import {commercialCommand,contractCommand,financialCommand,supplyCommand,fiscalCommand,managementCommand,personnelCommand,workopsCommand} from './commercial-command.js';
 import {masterRegistryRoute} from './master-registry.js';
 import {liveness,cachedDatabaseHealth} from './health.js';
 import {displayConnectRoute} from './display-connect.js';
@@ -284,13 +284,13 @@ SELECT jsonb_build_object(
   if(workGrant&&request.method==='POST'){
    const b=await body(request),op=requestId(b),company=b.company_id,recipient=b.user_id,reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!UUID.test(company||'')||!UUID.test(recipient||'')||!reason||reason.length>200||b.confirmed!==true)fail(400,'Confirme empresa, destinatário e justificativa.');
-   const r=await execute(sql,tenant,user,"INSERT INTO business.work_access_grants(tenant_id,company_id,user_id,module,reason,operation_id,created_by) SELECT $1::uuid,$2::uuid,$3::uuid,$4,$5,$6::uuid,$7::uuid WHERE business.hr_admin($1::uuid) ON CONFLICT DO NOTHING RETURNING id",[tenant,company,recipient,workGrant[1],reason,op,user],true);if(r.role!=='owner')fail(403,'Concessões restritas ao proprietário.');if(!r.rows.length)fail(409,'Concessão indisponível.');return send({item:r.rows[0]},201);
+   return await workopsCommand({execute,sql,tenant,user,fail,send},'work_grant',op,{company_id:company,user_id:recipient,module:workGrant[1],reason},true);
   }
   const workRevoke=path.match(/^\/v1\/(timeclock|access)\/grants\/([^/]+)\/revoke$/);
   if(workRevoke&&UUID.test(workRevoke[2])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!reason||reason.length>200)fail(400,'Informe justificativa.');
-   const r=await execute(sql,tenant,user,"UPDATE business.work_access_grants SET revoked_at=now(),revoked_by=$3::uuid,revoke_reason=$4,revoke_op=$5::uuid WHERE tenant_id=$1::uuid AND id=$2::uuid AND module=$6 AND revoked_at IS NULL AND business.hr_admin(tenant_id) RETURNING id",[tenant,workRevoke[2],user,reason,op,workRevoke[1]],true);if(r.role!=='owner')fail(403,'Concessões restritas ao proprietário.');if(!r.rows.length)fail(409,'Concessão indisponível.');return send({item:r.rows[0]});
+   return await workopsCommand({execute,sql,tenant,user,fail,send},'work_revoke',op,{id:workRevoke[2],module:workRevoke[1],reason},false);
   }
   const workPeople=path.match(/^\/v1\/(timeclock|access)\/people$/);
   if(workPeople&&request.method==='GET'){
@@ -305,13 +305,13 @@ SELECT jsonb_build_object(
   if(path==='/v1/timeclock/records'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),ref=typeof b.reference==='string'?b.reference.trim():'';
    if(![b.company_id,b.party_id].every(x=>typeof x==='string'&&UUID.test(x))||!validWorkTimestamp(b.started_at)||!validWorkTimestamp(b.ended_at)||!ref||ref.length>120||b.confirmed!==true)fail(400,'Confirme pessoa, intervalo e referência.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.record_timeclock($1::uuid,$2::uuid,$3::timestamptz,$4::timestamptz,$5,$6::uuid)",[b.company_id,b.party_id,b.started_at,b.ended_at,ref,op],true);if(!r.rows.length)fail(409,'Intervalo sobreposto, inválido ou acesso indisponível.');return send({item:r.rows[0]},201);
+   return await workopsCommand({execute,sql,tenant,user,fail,send},'time_record',op,{company_id:b.company_id,party_id:b.party_id,started_at:b.started_at,ended_at:b.ended_at,reference:ref},true);
   }
   const timeVoid=path.match(/^\/v1\/timeclock\/records\/([^/]+)\/void$/);
   if(timeVoid&&UUID.test(timeVoid[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!reason||reason.length>200||b.confirmed!==true)fail(400,'Confirme a anulação e justifique.');
-   const r=await execute(sql,tenant,user,"UPDATE business.timeclock_entries SET voided_at=now(),voided_by=$3::uuid,void_reason=$4,void_op=$5::uuid WHERE tenant_id=$1::uuid AND id=$2::uuid AND voided_at IS NULL AND business.work_allowed(tenant_id,company_id,'timeclock') RETURNING id",[tenant,timeVoid[1],user,reason,op],true);if(!r.rows.length)fail(409,'Registro indisponível.');return send({item:r.rows[0]});
+   return await workopsCommand({execute,sql,tenant,user,fail,send},'time_void',op,{id:timeVoid[1],reason},false);
   }
   if(path==='/v1/access/records'&&request.method==='GET'){
    const company=new URL(request.url).searchParams.get('company');if(!UUID.test(company||''))fail(400,'Selecione empresa.');
@@ -320,22 +320,22 @@ SELECT jsonb_build_object(
   if(path==='/v1/access/zones'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),code=typeof b.code==='string'?b.code.trim().toUpperCase():'',label=typeof b.label==='string'?b.label.trim():'';
    if(!UUID.test(b.company_id||'')||!/^[A-Z0-9_-]{1,30}$/.test(code)||!label||label.length>120)fail(400,'Confira empresa, código e área.');
-   const r=await execute(sql,tenant,user,"INSERT INTO business.access_zones(tenant_id,company_id,code,label,operation_id,created_by) SELECT $1::uuid,$2::uuid,$3,$4,$5::uuid,$6::uuid WHERE business.work_allowed($1::uuid,$2::uuid,'access') ON CONFLICT DO NOTHING RETURNING id",[tenant,b.company_id,code,label,op,user],true);if(!r.rows.length)fail(409,'Área duplicada ou acesso indisponível.');return send({item:r.rows[0]},201);
+   return await workopsCommand({execute,sql,tenant,user,fail,send},'access_zone',op,{company_id:b.company_id,code,label},true);
   }
   if(path==='/v1/access/authorizations'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),ref=typeof b.reference==='string'?b.reference.trim():'';
    if(![b.company_id,b.zone_id,b.party_id].every(x=>typeof x==='string'&&UUID.test(x))||!validWorkTimestamp(b.valid_from)||!validWorkTimestamp(b.valid_until)||!ref||ref.length>120||b.confirmed!==true)fail(400,'Confirme pessoa, área, vigência e referência.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.create_access_authorization($1::uuid,$2::uuid,$3::uuid,$4::timestamptz,$5::timestamptz,$6,$7::uuid)",[b.company_id,b.zone_id,b.party_id,b.valid_from,b.valid_until,ref,op],true);if(!r.rows.length)fail(409,'Autorização sobreposta, inválida ou indisponível.');return send({item:r.rows[0]},201);
+   return await workopsCommand({execute,sql,tenant,user,fail,send},'access_authorize',op,{company_id:b.company_id,zone_id:b.zone_id,party_id:b.party_id,valid_from:b.valid_from,valid_until:b.valid_until,reference:ref},true);
   }
   const accessRevoke=path.match(/^\/v1\/access\/authorizations\/([^/]+)\/revoke$/);
   if(accessRevoke&&UUID.test(accessRevoke[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!reason||reason.length>200||b.confirmed!==true)fail(400,'Confirme revogação e justificativa.');
-   const r=await execute(sql,tenant,user,"UPDATE business.access_authorizations SET revoked_at=now(),revoked_by=$3::uuid,revoke_reason=$4,revoke_op=$5::uuid WHERE tenant_id=$1::uuid AND id=$2::uuid AND revoked_at IS NULL AND business.work_allowed(tenant_id,company_id,'access') RETURNING id",[tenant,accessRevoke[1],user,reason,op],true);if(!r.rows.length)fail(409,'Autorização indisponível.');return send({item:r.rows[0]});
+   return await workopsCommand({execute,sql,tenant,user,fail,send},'access_revoke',op,{id:accessRevoke[1],reason},false);
   }
   if(path==='/v1/access/checks'&&request.method==='POST'){
    const b=await body(request),op=requestId(b);if(![b.company_id,b.zone_id,b.party_id].every(x=>typeof x==='string'&&UUID.test(x)))fail(400,'Selecione pessoa e área.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.record_access_check($1::uuid,$2::uuid,$3::uuid,$4::uuid)",[b.company_id,b.zone_id,b.party_id,op],true);if(!r.rows.length)fail(409,'Consulta indisponível.');return send({item:r.rows[0]},201);
+   return await workopsCommand({execute,sql,tenant,user,fail,send},'access_check',op,{company_id:b.company_id,zone_id:b.zone_id,party_id:b.party_id},true);
   }
   if(path==='/v1/people-consolidation'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`SELECT COALESCE(jsonb_agg(jsonb_build_object('id',c.party_id,'name',p.legal_name,'hr',business.hr_allowed(c.tenant_id,c.party_id),'payroll',business.payroll_allowed(c.tenant_id,c.party_id),'timeclock',business.work_allowed(c.tenant_id,c.party_id,'timeclock'),'access',business.work_allowed(c.tenant_id,c.party_id,'access'),'active_relationships',CASE WHEN business.hr_allowed(c.tenant_id,c.party_id) THEN (SELECT count(*) FROM business.hr_relationships x WHERE x.tenant_id=c.tenant_id AND x.company_id=c.party_id AND NOT EXISTS(SELECT 1 FROM business.hr_movements m WHERE m.tenant_id=x.tenant_id AND m.relationship_id=x.id AND m.kind='end')) END,'open_assignments',CASE WHEN business.hr_allowed(c.tenant_id,c.party_id) THEN (SELECT count(*) FROM business.dp_assignments x WHERE x.tenant_id=c.tenant_id AND x.company_id=c.party_id AND x.closed_on IS NULL) END,'open_payroll',CASE WHEN business.payroll_allowed(c.tenant_id,c.party_id) THEN (SELECT count(*) FROM business.payroll_batches x WHERE x.tenant_id=c.tenant_id AND x.company_id=c.party_id AND x.status IN ('imported','approved')) END,'time_records',CASE WHEN business.work_allowed(c.tenant_id,c.party_id,'timeclock') THEN (SELECT count(*) FROM business.timeclock_entries x WHERE x.tenant_id=c.tenant_id AND x.company_id=c.party_id AND x.voided_at IS NULL) END,'access_authorizations',CASE WHEN business.work_allowed(c.tenant_id,c.party_id,'access') THEN (SELECT count(*) FROM business.access_authorizations x WHERE x.tenant_id=c.tenant_id AND x.company_id=c.party_id AND x.revoked_at IS NULL AND now()>=x.valid_from AND now()<x.valid_until) END) ORDER BY p.legal_name),'[]'::jsonb) AS items FROM business.companies c JOIN core.parties p ON p.tenant_id=c.tenant_id AND p.id=c.party_id WHERE c.tenant_id=$1::uuid AND (business.hr_allowed(c.tenant_id,c.party_id) OR business.payroll_allowed(c.tenant_id,c.party_id) OR business.work_allowed(c.tenant_id,c.party_id,'timeclock') OR business.work_allowed(c.tenant_id,c.party_id,'access'))`,[tenant]);return send({items:r.rows[0]?.items||[]});
@@ -353,15 +353,13 @@ SELECT jsonb_build_object(
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!reason||reason.length>200||b.confirmed!==true)fail(400,'Confirme o vínculo e justifique.');
    const contract=opsLink[2]==='contract-link';if(contract?!UUID.test(b.contract_id||''):![b.cost_id,b.obligation_id].every(x=>typeof x==='string'&&UUID.test(x)))fail(400,'Selecione os registros.');
-   const r=contract?await execute(sql,tenant,user,"SELECT * FROM business.ops_link_contract($1::uuid,$2::uuid,$3,$4::uuid)",[opsLink[1],b.contract_id,reason,op],true):await execute(sql,tenant,user,"SELECT * FROM business.ops_link_finance($1::uuid,$2::uuid,$3::uuid,$4,$5::uuid)",[opsLink[1],b.cost_id,b.obligation_id,reason,op],true);
-   if(r.role!=='owner')fail(403,'Integração restrita ao proprietário.');if(!r.rows.length)fail(409,'Vínculo incompatível, já existente ou não autorizado.');return send({item:r.rows[0]},201);
+   return await workopsCommand({execute,sql,tenant,user,fail,send},contract?'ops_contract_link':'ops_finance_link',op,contract?{id:opsLink[1],contract_id:b.contract_id,reason}:{id:opsLink[1],cost_id:b.cost_id,obligation_id:b.obligation_id,reason},true);
   }
   const opsUnlink=path.match(/^\/v1\/operations\/(contract-links|finance-links)\/([^/]+)\/revoke$/);
   if(opsUnlink&&UUID.test(opsUnlink[2])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!reason||reason.length>200||b.confirmed!==true)fail(400,'Confirme desvinculação e justifique.');
-   const table=opsUnlink[1]==='contract-links'?'ops_contract_links':'ops_finance_links';
-   const r=await execute(sql,tenant,user,"UPDATE business."+table+" SET revoked_at=now(),revoked_by=$3::uuid,revoke_reason=$4,revoke_op=$5::uuid WHERE tenant_id=$1::uuid AND id=$2::uuid AND revoked_at IS NULL AND business.hr_admin(tenant_id) AND business.ops_allowed(tenant_id,company_id) RETURNING id",[tenant,opsUnlink[2],user,reason,op],true);if(!r.rows.length)fail(409,'Vínculo indisponível.');return send({item:r.rows[0]});
+   return await workopsCommand({execute,sql,tenant,user,fail,send},opsUnlink[1]==='contract-links'?'ops_contract_unlink':'ops_finance_unlink',op,{id:opsUnlink[2],reason},false);
   }
   if(path==='/v1/operations/consolidation'&&request.method==='GET'){
    const company=new URL(request.url).searchParams.get('company');if(!UUID.test(company||''))fail(400,'Selecione empresa.');
@@ -395,28 +393,28 @@ SELECT jsonb_build_object(
   if(path==='/v1/operations/resources'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),code=typeof b.code==='string'?b.code.trim().toUpperCase():'',label=typeof b.label==='string'?b.label.trim():'',party=b.party_id||null;
    if(!UUID.test(b.company_id||'')||!/^[A-Z0-9_-]{1,30}$/.test(code)||!label||label.length>120||!['team','person','equipment','other'].includes(b.kind)||(b.kind==='person'?!UUID.test(party||''):party!==null))fail(400,'Confira código, tipo, identificação e pessoa.');
-   const r=await execute(sql,tenant,user,"INSERT INTO business.ops_resources(tenant_id,company_id,code,kind,label,party_id,operation_id,created_by) SELECT $1::uuid,$2::uuid,$3,$4,CASE WHEN $4='person' THEN p.legal_name ELSE $5 END,$6::uuid,$7::uuid,$8::uuid FROM (SELECT 1) q LEFT JOIN core.parties p ON p.tenant_id=$1::uuid AND p.id=$6::uuid AND p.kind='PF' AND p.status='active' WHERE business.ops_allowed($1::uuid,$2::uuid) AND ($4<>'person' OR p.id IS NOT NULL) ON CONFLICT DO NOTHING RETURNING id",[tenant,b.company_id,code,b.kind,label,party,op,user],true);if(!r.rows.length)fail(409,'Recurso duplicado, pessoa inválida ou acesso indisponível.');return send({item:r.rows[0]},201);
+   return await workopsCommand({execute,sql,tenant,user,fail,send},'ops_resource',op,{company_id:b.company_id,code,kind:b.kind,label,party_id:party},true);
   }
   if(path==='/v1/operations/allocations'&&request.method==='POST'){
    const b=await body(request),op=requestId(b);if(![b.task_id,b.resource_id].every(x=>typeof x==='string'&&UUID.test(x))||!validReportRange(b.start_on,b.end_on)||b.confirmed!==true)fail(400,'Confirme recurso, atividade e intervalo.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.ops_allocate($1::uuid,$2::uuid,$3::date,$4::date,$5::uuid)",[b.task_id,b.resource_id,b.start_on,b.end_on,op],true);if(!r.rows.length)fail(409,'Reserva sobreposta, prazo inválido ou acesso indisponível.');return send({item:r.rows[0]},201);
+   return await workopsCommand({execute,sql,tenant,user,fail,send},'ops_allocate',op,{id:b.task_id,resource_id:b.resource_id,start_on:b.start_on,end_on:b.end_on},true);
   }
   if(path==='/v1/operations/costs'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),ref=typeof b.reference==='string'?b.reference.trim():'';
    if(!UUID.test(b.order_id||'')||!['planned','actual'].includes(b.kind)||!['labor','materials','equipment','travel','third_party','other'].includes(b.category)||!ref||ref.length>120||typeof b.amount!=='string'||!/^(0|[1-9][0-9]{0,11})([.][0-9]{1,2})?$/.test(b.amount)||Number(b.amount)<=0||!validReportRange(b.incurred_on,b.incurred_on)||b.confirmed!==true)fail(400,'Confirme categoria, valor, data e referência.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.ops_add_cost($1::uuid,$2,$3,$4,$5::numeric,$6::date,$7::uuid)",[b.order_id,b.kind,b.category,ref,b.amount,b.incurred_on,op],true);if(!r.rows.length)fail(409,'Custo duplicado, situação incompatível ou acesso indisponível.');return send({item:r.rows[0]},201);
+   return await workopsCommand({execute,sql,tenant,user,fail,send},'ops_cost',op,{id:b.order_id,kind:b.kind,category:b.category,reference:ref,amount:b.amount,incurred_on:b.incurred_on},true);
   }
   if(path==='/v1/operations/effort'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),ref=typeof b.reference==='string'?b.reference.trim():'';
    if(!UUID.test(b.task_id||'')||!validReportRange(b.work_on,b.work_on)||!Number.isInteger(b.minutes)||b.minutes<1||b.minutes>525600||!ref||ref.length>120||b.confirmed!==true)fail(400,'Confirme atividade, esforço, data e referência.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.ops_add_effort($1::uuid,$2::date,$3::integer,$4,$5::uuid)",[b.task_id,b.work_on,b.minutes,ref,op],true);if(!r.rows.length)fail(409,'Esforço duplicado, situação incompatível ou acesso indisponível.');return send({item:r.rows[0]},201);
+   return await workopsCommand({execute,sql,tenant,user,fail,send},'ops_effort',op,{id:b.task_id,work_on:b.work_on,minutes:b.minutes,reference:ref},true);
   }
   const opsVoid=path.match(/^\/v1\/operations\/(allocations|costs|effort)\/([^/]+)\/void$/);
   if(opsVoid&&UUID.test(opsVoid[2])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!reason||reason.length>200||b.confirmed!==true)fail(400,'Confirme a anulação e justifique.');
-   const table={allocations:'ops_allocations',costs:'ops_costs',effort:'ops_effort'}[opsVoid[1]];
-   const r=await execute(sql,tenant,user,"UPDATE business."+table+" SET voided_at=now(),voided_by=$3::uuid,void_reason=$4,void_op=$5::uuid WHERE tenant_id=$1::uuid AND id=$2::uuid AND voided_at IS NULL AND business.ops_allowed(tenant_id,company_id) RETURNING id",[tenant,opsVoid[2],user,reason,op],true);if(!r.rows.length)fail(409,'Registro indisponível.');return send({item:r.rows[0]});
+   const kind={allocations:'ops_void_allocation',costs:'ops_void_cost',effort:'ops_void_effort'}[opsVoid[1]];
+   return await workopsCommand({execute,sql,tenant,user,fail,send},kind,op,{id:opsVoid[2],reason},false);
   }
   const opsResourcesDetail=path.match(/^\/v1\/operations\/orders\/([^/]+)\/resources$/);
   if(opsResourcesDetail&&UUID.test(opsResourcesDetail[1])&&request.method==='GET'){
@@ -613,13 +611,13 @@ SELECT jsonb_build_object(
   if(path==='/v1/operations/grants'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(![b.company_id,b.user_id].every(x=>typeof x==='string'&&UUID.test(x))||!reason||reason.length>200||b.confirmed!==true)fail(400,'Confirme destinatário, empresa e justificativa.');
-   const r=await execute(sql,tenant,user,"INSERT INTO business.ops_grants(tenant_id,company_id,user_id,reason,operation_id,created_by) SELECT $1::uuid,$2::uuid,$3::uuid,$4,$5::uuid,$6::uuid WHERE business.hr_admin($1::uuid) ON CONFLICT DO NOTHING RETURNING id",[tenant,b.company_id,b.user_id,reason,op,user],true);if(r.role!=='owner')fail(403,'Concessão restrita ao proprietário.');if(!r.rows.length)fail(409,'Concessão indisponível.');return send({item:r.rows[0]},201);
+   return await workopsCommand({execute,sql,tenant,user,fail,send},'ops_grant',op,{company_id:b.company_id,user_id:b.user_id,reason},true);
   }
   const opsGrantRevoke=path.match(/^\/v1\/operations\/grants\/([^/]+)\/revoke$/);
   if(opsGrantRevoke&&UUID.test(opsGrantRevoke[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!reason||reason.length>200||b.confirmed!==true)fail(400,'Confirme revogação e justificativa.');
-   const r=await execute(sql,tenant,user,"UPDATE business.ops_grants SET revoked_at=now(),revoked_by=$3::uuid,revoke_reason=$4,revoke_op=$5::uuid WHERE tenant_id=$1::uuid AND id=$2::uuid AND revoked_at IS NULL AND business.hr_admin(tenant_id) RETURNING id",[tenant,opsGrantRevoke[1],user,reason,op],true);if(r.role!=='owner')fail(403,'Concessão restrita ao proprietário.');if(!r.rows.length)fail(409,'Concessão indisponível.');return send({item:r.rows[0]});
+   return await workopsCommand({execute,sql,tenant,user,fail,send},'ops_revoke',op,{id:opsGrantRevoke[1],reason},false);
   }
   if(path==='/v1/operations/customers'&&request.method==='GET'){
    const u=new URL(request.url),company=u.searchParams.get('company'),q=(u.searchParams.get('q')||'').trim();if(!UUID.test(company||'')||q.length<2||q.length>80)fail(400,'Informe empresa e ao menos dois caracteres.');
@@ -636,31 +634,30 @@ SELECT jsonb_build_object(
   if(path==='/v1/operations/catalog'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),code=typeof b.code==='string'?b.code.trim().toUpperCase():'',title=typeof b.title==='string'?b.title.trim():'',description=typeof b.description==='string'?b.description.trim():'';
    if(!UUID.test(b.company_id||'')||!/^[A-Z0-9_-]{1,30}$/.test(code)||!title||title.length>120||!description||description.length>500||!Number.isInteger(b.estimated_minutes)||b.estimated_minutes<1||b.estimated_minutes>525600)fail(400,'Confira os dados do serviço.');
-   const r=await execute(sql,tenant,user,"INSERT INTO business.ops_catalog(tenant_id,company_id,code,title,description,estimated_minutes,operation_id,created_by) SELECT $1::uuid,$2::uuid,$3,$4,$5,$6::integer,$7::uuid,$8::uuid WHERE business.ops_allowed($1::uuid,$2::uuid) ON CONFLICT DO NOTHING RETURNING id",[tenant,b.company_id,code,title,description,b.estimated_minutes,op,user],true);if(!r.rows.length)fail(409,'Código ou autorização indisponível.');return send({item:r.rows[0]},201);
+   return await workopsCommand({execute,sql,tenant,user,fail,send},'ops_catalog',op,{company_id:b.company_id,code,title,description,estimated_minutes:b.estimated_minutes},true);
   }
   const opsRetire=path.match(/^\/v1\/operations\/catalog\/([^/]+)\/retire$/);
   if(opsRetire&&UUID.test(opsRetire[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!reason||reason.length>200||b.confirmed!==true)fail(400,'Confirme desativação e justificativa.');
-   const r=await execute(sql,tenant,user,"UPDATE business.ops_catalog SET retired_at=now(),retired_by=$3::uuid,retire_reason=$4,retire_op=$5::uuid WHERE tenant_id=$1::uuid AND id=$2::uuid AND retired_at IS NULL AND business.ops_allowed(tenant_id,company_id) RETURNING id",[tenant,opsRetire[1],user,reason,op],true);if(!r.rows.length)fail(409,'Serviço indisponível.');return send({item:r.rows[0]});
+   return await workopsCommand({execute,sql,tenant,user,fail,send},'ops_retire',op,{id:opsRetire[1],reason},false);
   }
   if(path==='/v1/operations/orders'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),ref=typeof b.reference==='string'?b.reference.trim():'',title=typeof b.title==='string'?b.title.trim():'',description=typeof b.description==='string'?b.description.trim():'';
    if(![b.company_id,b.service_id,b.customer_id].every(x=>typeof x==='string'&&UUID.test(x))||!ref||ref.length>60||!title||title.length>120||!description||description.length>1000||!validReportRange(b.planned_on,b.due_on)||b.confirmed!==true)fail(400,'Confirme os dados e o período da ordem.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.ops_create_order($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7::date,$8::date,$9::uuid)",[b.company_id,b.service_id,b.customer_id,ref,title,description,b.planned_on,b.due_on,op],true);if(!r.rows.length)fail(409,'Ordem, serviço ou autorização indisponível.');return send({item:r.rows[0]},201);
+   return await workopsCommand({execute,sql,tenant,user,fail,send},'ops_order',op,{company_id:b.company_id,service_id:b.service_id,customer_id:b.customer_id,reference:ref,title,description,planned_on:b.planned_on,due_on:b.due_on},true);
   }
   const opsTask=path.match(/^\/v1\/operations\/orders\/([^/]+)\/tasks$/);
   if(opsTask&&UUID.test(opsTask[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),title=typeof b.title==='string'?b.title.trim():'';
    if(!title||title.length>120||!validReportRange(b.planned_on,b.due_on)||!Number.isInteger(b.estimated_minutes)||b.estimated_minutes<1||b.estimated_minutes>525600)fail(400,'Confira atividade, estimativa e período.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.ops_add_task($1::uuid,$2,$3::date,$4::date,$5::integer,$6::uuid)",[opsTask[1],title,b.planned_on,b.due_on,b.estimated_minutes,op],true);if(!r.rows.length)fail(409,'Atividade fora do período, ordem encerrada ou autorização indisponível.');return send({item:r.rows[0]},201);
+   return await workopsCommand({execute,sql,tenant,user,fail,send},'ops_task',op,{id:opsTask[1],title,planned_on:b.planned_on,due_on:b.due_on,estimated_minutes:b.estimated_minutes},true);
   }
   const opsEvent=path.match(/^\/v1\/operations\/(orders|tasks)\/([^/]+)\/events$/);
   if(opsEvent&&UUID.test(opsEvent[2])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!['planned','in_progress','completed','cancelled'].includes(b.status)||!reason||reason.length>300||b.confirmed!==true)fail(400,'Confirme situação e justificativa.');
-   const statement=opsEvent[1]==='orders'?"SELECT * FROM business.ops_change_order($1::uuid,$2,$3,$4::uuid)":"SELECT * FROM business.ops_change_task($1::uuid,$2,$3,$4::uuid)";
-   const r=await execute(sql,tenant,user,statement,[opsEvent[2],b.status,reason,op],true);if(!r.rows.length)fail(409,'Transição inválida, atividades pendentes ou autorização indisponível.');return send({item:r.rows[0]},201);
+   return await workopsCommand({execute,sql,tenant,user,fail,send},opsEvent[1]==='orders'?'ops_order_event':'ops_task_event',op,{id:opsEvent[2],status:b.status,reason},true);
   }
   if(path==='/v1/dp'&&request.method==='GET'){
    const company=new URL(request.url).searchParams.get('company');if(!UUID.test(company||''))fail(400,'Selecione empresa.');
@@ -2118,7 +2115,8 @@ SELECT COALESCE((SELECT jsonb_agg(to_jsonb(n) ORDER BY n.kind,n.label,n.id) FROM
   if(e?.code==='42501')return send({error:'Operação não autorizada.'},403);
   if(['40001','40P01'].includes(e?.code))return send({error:'Alteração concorrente. Atualize a estrutura antes de tentar novamente.'},409);
   if(e?.code==='23P01')return send({error:'Recurso indisponível ou competência encerrada. Atualize os registros antes de repetir.'},409);
-  if(e?.code==='P0841'||e?.code==='P0861'||e?.code==='P0871'||e?.code==='P0881'||e?.code==='P0891'||e?.code==='P0901')return send({error:'Identificador já utilizado com dados diferentes. Confira e inicie uma nova operação.'},409);
+  if(e?.code==='P0841'||e?.code==='P0861'||e?.code==='P0871'||e?.code==='P0881'||e?.code==='P0891'||e?.code==='P0901'||e?.code==='P0911')return send({error:'Identificador já utilizado com dados diferentes. Confira e inicie uma nova operação.'},409);
+  if(e?.code==='P0912')return send({error:'Operação incompatível com concessão, situação, vigência, recurso ou intervalo. Consulte os registros.'},409);
   if(e?.code==='P0902')return send({error:'Operação de RH ou folha incompatível com a concessão, etapa, vínculo ou dados agregados. Consulte os registros.'},409);
   if(e?.code==='P0892')return send({error:'Operação gerencial incompatível com a revisão, competência, classificação ou partidas. Confira os registros.'},409);
   if(e?.code==='P0882')return send({error:'Operação incompatível com o documento, a evidência, a vigência ou o limite. Confira os registros.'},409);

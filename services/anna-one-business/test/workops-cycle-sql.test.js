@@ -1,0 +1,143 @@
+// Ponto, acesso e operações em ambiente isolado; no banking or actual payments.
+// No production connection, customer data, external calls, provider checkout or fiscal operation.
+import {PGlite} from '@electric-sql/pglite';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+const db=new PGlite();await db.waitReady;
+const ids=Object.fromEntries(['owner','editor','viewer','other','tenant','otherTenant','seller','customer','wrongCustomer','otherCompany','worker','worker2'].map((k,i)=>[k,'10000000-0000-4000-8000-'+String(i+1).padStart(12,'0')]));
+const path=f=>new URL('../../../app/business/db/'+f,import.meta.url);
+const q=(s,p=[])=>db.query(s,p);
+let checks=0;
+const check=(v,msg)=>{assert.ok(v,msg);checks++};
+const equal=(a,b,msg)=>{assert.deepEqual(a,b,msg);checks++};
+const reject=async(p,code)=>{await assert.rejects(p,e=>e.code===code);checks++};
+const as=async(actor,tenant=ids.tenant)=>db.exec(`SET SESSION AUTHORIZATION anna_business_runtime; SELECT set_config('anna.actor_id','${actor}',false),set_config('anna.tenant_id','${tenant}',false)`);
+const cmd=async(k,p,id=randomUUID())=>(await q('SELECT * FROM business.run_commercial_command($1,$2::uuid,$3::jsonb)',[k,id,JSON.stringify(p)])).rows[0];
+const count=async(t)=>Number((await q('SELECT count(*) n FROM '+t)).rows[0].n);
+try{
+ await db.exec(`CREATE ROLE anna_business_runtime LOGIN NOINHERIT NOBYPASSRLS NOSUPERUSER;
+ CREATE TABLE public.app_users(id uuid PRIMARY KEY);
+ CREATE TABLE public.institutions(id uuid PRIMARY KEY,name text,status text);
+ CREATE TABLE public.platform_admins(user_id uuid PRIMARY KEY REFERENCES public.app_users);
+ INSERT INTO public.app_users VALUES ('${ids.owner}'),('${ids.editor}'),('${ids.viewer}'),('${ids.other}');`);
+ for(const f of ['001-foundation.sql','002-registry-write.sql'])await db.exec(readFileSync(path(f),'utf8'));
+ await db.exec(readFileSync(new URL('../provisioning.example.sql',import.meta.url),'utf8'));
+ for(const f of ['003-company-classifications.sql','004-institution-links.sql','010-crm.sql','011-catalog.sql','012-price-lists.sql','013-proposals.sql','014-proposal-workflow.sql','015-contracts.sql','016-contract-lifecycle.sql','017-contract-amendments.sql','020-finance-foundation.sql','021-financial-settlements.sql','022-treasury.sql','023-finance-recurring.sql','024-cashflow-reconciliation.sql'])await db.exec(readFileSync(path(f),'utf8'));
+ const critical=readFileSync(path('069-critical-concurrency.sql'),'utf8').split('CREATE FUNCTION business.require_critical_serializable()')[1].split('CREATE TRIGGER stock_movement_serial')[0];
+ await db.exec('CREATE FUNCTION business.require_critical_serializable()'+critical);
+ for(const f of ['030-ged-foundation.sql','031-ged-versions.sql','044-portal-grants.sql','045-portal-publications.sql','046-accounting-center.sql','047-connect-events.sql','039-assets.sql','040-asset-lifecycle.sql','050-hr-foundation.sql','053-timeclock-access.sql','054-operations.sql','055-operations-resources-costs.sql','056-operations-integration.sql','057-projects.sql','058-project-resources-rentals.sql','059-fleet-facilities.sql','060-ops-asset-links.sql','061-project-finance-links.sql','064-resource-write-fences.sql'])await db.exec(readFileSync(path(f),'utf8'));
+ const guard=readFileSync(path('069-critical-concurrency.sql'),'utf8').split('CREATE OR REPLACE FUNCTION business.guard_resource_write()')[1].split('COMMIT;')[0];
+ await db.exec('CREATE OR REPLACE FUNCTION business.guard_resource_write()'+guard);
+ const capture=readFileSync(path('065-connect-operational-outbox.sql'),'utf8').split('CREATE TRIGGER connect_asset_link')[0].replace('BEGIN;','');
+ await db.exec(capture+'CREATE TRIGGER connect_order_finance AFTER INSERT OR UPDATE OF revoked_at ON business.ops_finance_links FOR EACH ROW EXECUTE FUNCTION business.capture_connect_work_link();');
+ await db.exec(readFileSync(path('070-connect-local-processing.sql'),'utf8'));
+ await db.exec(readFileSync(path('091-workops-command-receipts.sql'),'utf8'));
+ await db.exec(`INSERT INTO business.tenants(id,code,name,kind) VALUES ('${ids.tenant}','TST_COM','Ambiente Comercial Fictício','internal'),('${ids.otherTenant}','TST_EXT','Outro contexto','customer');
+ INSERT INTO business.tenant_memberships(tenant_id,user_id,role) VALUES ('${ids.tenant}','${ids.owner}','owner'),('${ids.tenant}','${ids.editor}','registry_editor'),('${ids.tenant}','${ids.viewer}','registry_viewer'),('${ids.otherTenant}','${ids.other}','owner');
+ INSERT INTO core.parties(id,tenant_id,kind,legal_name,cnpj_root,created_by) VALUES
+ ('${ids.seller}','${ids.tenant}','PJ','Empresa Emissora Fictícia','12ABC345','${ids.owner}'),
+ ('${ids.customer}','${ids.tenant}','PJ','Cliente Fictício','22ABC345','${ids.owner}'),
+ ('${ids.wrongCustomer}','${ids.tenant}','PJ','Outro Cliente Fictício','32ABC345','${ids.owner}'),('${ids.otherCompany}','${ids.tenant}','PJ','Outra empresa fictícia','42ABC345','${ids.owner}');
+ INSERT INTO core.parties(id,tenant_id,kind,legal_name,created_by) VALUES ('${ids.worker}','${ids.tenant}','PF','Pessoa fictícia','${ids.owner}'),('${ids.worker2}','${ids.tenant}','PF','Segunda pessoa fictícia','${ids.owner}');
+ INSERT INTO business.companies(tenant_id,party_id) VALUES ('${ids.tenant}','${ids.seller}'),('${ids.tenant}','${ids.otherCompany}');
+ INSERT INTO business.party_roles(tenant_id,party_id,role) VALUES ('${ids.tenant}','${ids.customer}','customer');`);
+
+
+ const run=async(k,p,id=randomUUID())=>(await q('SELECT * FROM business.run_workops_command($1,$2::uuid,$3::jsonb)',[k,id,JSON.stringify(p)])).rows[0];
+ const twice=async(k,p)=>{const id=randomUUID(),first=await run(k,p,id);equal(first.reused,false,k+' first');equal(await run(k,p,id),{item:first.item,reused:true},k+' replay');return first.item;};
+ const date=(await q("SELECT (now() AT TIME ZONE 'America/Fortaleza')::date::text today,((now() AT TIME ZONE 'America/Fortaleza')::date-2)::text past,((now() AT TIME ZONE 'America/Fortaleza')::date+3)::text future,(now()-interval '3 hours')::text AS t0,(now()-interval '1 hour')::text AS t1,(now()+interval '3 hours')::text AS t2")).rows[0];
+ const grant={company_id:ids.seller,user_id:ids.owner,reason:'Concessão fictícia'};
+ await as(ids.owner);await reject(run('work_grant',{...grant,module:'timeclock'}),'40001');await db.exec("SET default_transaction_isolation TO 'serializable'");
+ const interval={company_id:ids.seller,party_id:ids.worker,started_at:date.t0,ended_at:date.t1,reference:'TESTE-INTERVALO'};
+ await reject(run('time_record',interval),'42501');
+ await twice('work_grant',{...grant,module:'timeclock'});
+ const ed=(await twice('work_grant',{...grant,user_id:ids.editor,module:'timeclock'})).id;
+ await as(ids.editor);
+ const req=randomUUID(),entry=(await run('time_record',interval,req)).item.entry_id;
+ equal((await run('time_record',interval,req)).item.entry_id,entry);
+ await reject(run('time_record',{...interval,reference:'Alterada'},req),'P0911');
+ await reject(run('time_record',interval),'P0912');
+ await reject(run('time_record',{...interval,party_id:ids.customer}),'P0912');
+ await reject(run('time_record',{...interval,ended_at:date.t2}),'P0912');
+ await reject(run('access_zone',{company_id:ids.seller,code:'S1',label:'Área fictícia'}),'42501');
+ await twice('time_void',{id:entry,reason:'Anulação fictícia'});
+ const replacement=(await twice('time_record',interval)).entry_id;check(entry!==replacement);
+ await as(ids.owner);await twice('work_revoke',{id:ed,module:'timeclock',reason:'Fim fictício'});
+ await as(ids.editor);await reject(run('time_record',interval,req),'42501');equal(await count('business.timeclock_entries'),0);
+ await as(ids.owner);equal(await count('business.timeclock_entries'),2);
+ const ag=(await twice('work_grant',{...grant,module:'access'})).id;
+ const zone=(await twice('access_zone',{company_id:ids.seller,code:'S1',label:'Área fictícia'})).id;
+ const query={company_id:ids.seller,zone_id:zone,party_id:ids.worker};
+ const denied=await twice('access_check',query);equal(denied.decision,'not_authorized');equal(denied.administrative_only,true);
+ const auth=(await twice('access_authorize',{...query,valid_from:date.t0,valid_until:date.t2,reference:'AUTORIZAÇÃO FICTÍCIA'})).authorization_id;
+ await reject(run('access_authorize',{...query,valid_from:date.t0,valid_until:date.t2,reference:'sobreposição'}),'P0912');
+ const checkReq=randomUUID(),allowed=(await run('access_check',query,checkReq)).item;equal(allowed.decision,'authorized');
+ await reject(q("INSERT INTO business.access_checks(tenant_id,company_id,zone_id,party_id,authorization_id,decision,operation_id,created_by) VALUES($1,$2,$3,$4,$5,'authorized',$6,$7)",[ids.tenant,ids.seller,zone,ids.worker2,auth,randomUUID(),ids.owner]),'P0912');
+ await twice('access_revoke',{id:auth,reason:'Revogação fictícia'});
+ const after=await twice('access_check',query);equal(after.decision,'not_authorized');
+ equal(await run('access_check',query,checkReq),{item:allowed,reused:true});check(allowed.checked_at);
+ equal(await count('business.access_checks'),3);
+ await twice('work_revoke',{id:ag,module:'access',reason:'Revogação fictícia'});
+ await reject(run('access_check',query,checkReq),'42501');
+ const opsGrant=(await twice('ops_grant',grant)).id;
+ const editOps=(await twice('ops_grant',{...grant,user_id:ids.editor})).id;
+ const catalog={company_id:ids.seller,code:'SERV',title:'Serviço fictício',description:'Teste',estimated_minutes:120};
+ const service=(await twice('ops_catalog',catalog)).id;
+ await as(ids.editor);await reject(run('ops_catalog',{...catalog,company_id:ids.otherCompany}),'42501');
+ const order=(await twice('ops_order',{company_id:ids.seller,service_id:service,customer_id:ids.customer,reference:'ORD-TESTE',title:'Ordem fictícia',description:'Teste',planned_on:date.past,due_on:date.future})).order_id;
+ const event={id:order,status:'planned',reason:'Planejamento fictício'};
+ await reject(run('ops_order_event',event),'P0912');
+ const task=(await twice('ops_task',{id:order,title:'Atividade fictícia',planned_on:date.past,due_on:date.future,estimated_minutes:60})).task_id;
+ await reject(run('ops_task',{id:order,title:'Prazo inválido',planned_on:date.future,due_on:date.past,estimated_minutes:60}),'P0912');
+ await twice('ops_order_event',event);
+ const resource=(await twice('ops_resource',{company_id:ids.seller,code:'EQ1',kind:'equipment',label:'Equipamento fictício',party_id:null})).id;
+ const alloc={id:task,resource_id:resource,start_on:date.today,end_on:date.today};
+ const allocation=(await twice('ops_allocate',alloc)).allocation_id;
+ await reject(run('ops_allocate',alloc),'P0912');
+ await twice('ops_void_allocation',{id:allocation,reason:'Ajuste fictício'});
+ await twice('ops_allocate',alloc);
+ const planned=(await twice('ops_cost',{id:order,kind:'planned',category:'materials',reference:'PREVISAO',amount:'125.00',incurred_on:date.today})).cost_id;
+ await twice('ops_void_cost',{id:planned,reason:'Ajuste fictício'});
+ await twice('ops_order_event',{...event,status:'in_progress'});
+ await twice('ops_task_event',{id:task,status:'in_progress',reason:'Início fictício'});
+ await reject(run('ops_order_event',{...event,status:'completed'}),'P0912');
+ await reject(q("INSERT INTO business.ops_order_events(tenant_id,company_id,order_id,seq,status,reason,operation_id,created_by) VALUES($1,$2,$3,3,'completed','Atalho fictício',$4,$5)",[ids.tenant,ids.seller,order,randomUUID(),ids.editor]),'P0912');
+ const effort=(await twice('ops_effort',{id:task,work_on:date.today,minutes:45,reference:'ESFORCO-TESTE'})).effort_id;
+ await twice('ops_void_effort',{id:effort,reason:'Ajuste fictício'});
+ const cost=(await twice('ops_cost',{id:order,kind:'actual',category:'materials',reference:'CUSTO-TESTE',amount:'125.00',incurred_on:date.today})).cost_id;
+ await twice('ops_task_event',{id:task,status:'completed',reason:'Conclusão fictícia'});
+ await twice('ops_order_event',{...event,status:'completed'});
+ equal((await q('SELECT business.ops_order_status($1) status',[order])).rows[0].status,'completed');
+ await reject(run('ops_finance_link',{id:order,cost_id:cost,obligation_id:randomUUID(),reason:'Sem autorização'}),'42501');
+ await as(ids.owner);
+ const financial=(await q('SELECT * FROM business.create_financial_obligation($1,$2::uuid,$3::uuid,$4::uuid,$5::integer,$6,$7,$8::numeric,$9::date,$10::date,$11::integer,$12::uuid)',['payable',ids.seller,ids.customer,null,null,'Despesa fictícia','DESPESA-TESTE','125.00',date.today,date.future,1,randomUUID()])).rows[0].obligation_id;
+ const link=(await twice('ops_finance_link',{id:order,cost_id:cost,obligation_id:financial,reason:'Vínculo fictício'})).link_id;
+ equal(await count('business.cost_obligation_claims'),1);equal(await count('business.financial_obligations'),1);equal(await count('business.connect_events'),1);
+ await twice('ops_finance_unlink',{id:link,reason:'Desvinculação fictícia'});equal(await count('business.cost_obligation_claims'),0);equal(await count('business.financial_obligations'),1);equal(await count('business.connect_events'),2);equal(await count('business.connect_event_actions'),2);equal(await count('business.connect_local_receipts'),2);
+ await reject(run('ops_contract_link',{id:order,contract_id:randomUUID(),reason:'Inexistente'}),'P0912');
+ // The commercial lifecycle was independently tested in stage 4; seed a synthetic active contract
+ // with its actual price list, proposal and order FKs to test this stage's integration only.
+ await db.exec('RESET SESSION AUTHORIZATION');
+ const price=(await q("INSERT INTO business.price_lists(tenant_id,seller_id,name,created_by) VALUES($1,$2,'Tabela fictícia',$3) RETURNING id",[ids.tenant,ids.seller,ids.owner])).rows[0].id;
+ const proposal=(await q("INSERT INTO business.proposals(tenant_id,customer_id,seller_id,list_id,title,customer_name,seller_name,list_name,issued_on,valid_until,created_by) VALUES($1,$2,$3,$4,'Proposta fictícia','Cliente','Empresa','Tabela',$5,$6,$7) RETURNING id",[ids.tenant,ids.customer,ids.seller,price,date.past,date.future,ids.owner])).rows[0].id;
+ const commercialOrder=(await q("INSERT INTO business.commercial_orders(tenant_id,proposal_id,total,created_by) VALUES($1,$2,125,$3) RETURNING id",[ids.tenant,proposal,ids.owner])).rows[0].id;
+ const contract=(await q("INSERT INTO business.contracts(tenant_id,order_id,customer_id,seller_id,payer_id,title,contract_kind,customer_name,seller_name,payer_name,total,valid_from,valid_until,created_by) VALUES($1,$2,$3,$4,$3,'Contrato fictício','service','Cliente','Empresa','Cliente',125,$5,$6,$7) RETURNING id",[ids.tenant,commercialOrder,ids.customer,ids.seller,date.past,date.future,ids.owner])).rows[0].id;
+ await as(ids.owner);
+ for(const [rev,status,ref,signed] of [[1,'submitted',null,null],[2,'approved',null,null],[3,'signed','ASSINATURA FICTÍCIA',date.past],[4,'active',null,null]]){const r=await q('SELECT * FROM business.advance_contract($1,$2,$3,$4,$5,$6)',[contract,rev,status,ref,signed,randomUUID()]);equal(r.rows[0].new_status,status);}
+ const cl=(await twice('ops_contract_link',{id:order,contract_id:contract,reason:'Cobertura fictícia'})).link_id;
+ equal((await q('SELECT contract_revision FROM business.ops_contract_links WHERE id=$1',[cl])).rows[0].contract_revision,5);
+ await twice('ops_contract_unlink',{id:cl,reason:'Desvinculação fictícia'});
+ equal((await q('SELECT status FROM business.contracts WHERE id=$1',[contract])).rows[0].status,'active');
+
+ await twice('ops_retire',{id:service,reason:'Inativação fictícia'});
+ await twice('ops_revoke',{id:editOps,reason:'Revogação fictícia'});
+ await as(ids.editor);equal(await count('business.ops_orders'),0);await reject(run('ops_order_event',event),'42501');
+ await as(ids.owner);equal(await count('business.ops_orders'),1);equal(await count('business.ops_order_events'),3);equal(await count('business.ops_task_events'),2);
+ await reject(q('DELETE FROM business.ops_orders WHERE id=$1',[order]),'42501');
+ await twice('ops_revoke',{id:opsGrant,reason:'Revogação fictícia'});
+ equal(await count('business.ops_orders'),0);
+ await as(ids.viewer);await reject(run('work_grant',{...grant,module:'access'}),'42501');equal(await count('business.workops_command_receipts'),0);
+ await as(ids.other,ids.otherTenant);await reject(run('ops_catalog',catalog),'42501');
+ console.log('Ponto, acesso e operações: '+checks+' verificações SQL isoladas aprovadas.');
+} finally {await db.close();}

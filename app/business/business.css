@@ -353,3 +353,13 @@ body:has(#painel:not([hidden])) .business-footer{padding:9px 12px;font-size:11px
 #painel :is(#hr-content,#dp-content,#payroll-content) form.corporate-box .filters>label:has(input[type=checkbox]){align-self:end}
 @media(max-width:800px){#painel :is(#hr-content,#dp-content,#payroll-content) form.corporate-box .filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){#painel :is(#hr-content,#dp-content,#payroll-content) form.corporate-box .filters{grid-template-columns:minmax(0,1fr)}}
+
+/* Ponto, Access e operações: colunas adaptáveis e informação compacta. */
+#painel :is(#timeclock-content,#access-content,#operations-content,#ops-resources-content,#people-consolidation-content){min-width:0}
+#painel :is(#timeclock-content,#access-content,#operations-content,#ops-resources-content) .corporate-box{margin-block:10px;padding:12px;min-width:0}
+#painel :is(#timeclock-content,#access-content,#operations-content,#ops-resources-content) form.corporate-box .filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:8px}
+#painel :is(#timeclock-content,#access-content,#operations-content,#ops-resources-content) .filters label{min-width:0;overflow-wrap:anywhere}
+#painel :is(#timeclock-content,#access-content,#operations-content,#ops-resources-content) :is(input,select,textarea){min-width:0;max-width:100%;box-sizing:border-box}
+#painel :is(#timeclock-content,#access-content,#operations-content,#ops-resources-content) .business-card{overflow-wrap:anywhere}
+@media(max-width:800px){#painel :is(#timeclock-content,#access-content,#operations-content,#ops-resources-content) form.corporate-box .filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){#painel :is(#timeclock-content,#access-content,#operations-content,#ops-resources-content) form.corporate-box .filters{grid-template-columns:minmax(0,1fr)}}

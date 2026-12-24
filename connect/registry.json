@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
-  "catalog_version": "0.5.0",
-  "updated_on": "2026-12-23",
+  "catalog_version": "0.6.0",
+  "updated_on": "2026-12-24",
   "scope": "Metadados de arquitetura sem segredos; nao equivale a disponibilidade",
   "evidence_legend": {
     "verified": "Estrutura ou codigo verificado por conector",
@@ -215,7 +215,7 @@
       "kind": "application",
       "state": "verified",
       "environment": "web",
-      "notes": "SDK piloto; propriedade habilitada e consentimento obrigatorios. Nenhuma coleta Nexus ligada por esta entrega."
+      "notes": "Portal integrado; SDK de coleta condicionado à aprovação Master, ativação individual e consentimento explícito. Health Monitor consulta somente saúde técnica; métricas privadas não compartilhadas."
     },
     {
       "id": "display",
@@ -605,6 +605,24 @@
       "type": "authorized_asset_reference",
       "state": "verified",
       "evidence": "Contrato Inventory/Service Desk por unidade; opt-in; validação isolada; aceite institucional pendente.",
+      "verified_operation": false
+    },
+    {
+      "id": "c29",
+      "from": "health",
+      "to": "analytics",
+      "type": "public_technical_health",
+      "state": "verified",
+      "evidence": "Sondagens GET da apresentação e contrato /health; status, disponibilidade do banco e latência, sem dados de uso. Amostra técnica não comprova login ou coleta.",
+      "verified_operation": false
+    },
+    {
+      "id": "c30",
+      "from": "connect",
+      "to": "analytics",
+      "type": "health_monitor_read_only",
+      "state": "verified",
+      "evidence": "Projeção protegida do Health Monitor: última medição e histórico técnicos somente ao Master que acessa Connect; não consulta métricas Analytics nem habilita coleta.",
       "verified_operation": false
     }
   ]

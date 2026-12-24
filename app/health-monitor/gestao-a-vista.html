@@ -119,15 +119,15 @@ body.tv-mode .insight{padding:12px 15px}
 const names={
  anna_one:'AnnA One',projetos_escolares:'Projetos Escolares',agenda_educacional:'Agenda Educacional',neon_agenda:'Neon Agenda',central_labpc:'Central LabPC',supabase_auth_labpc:'Supabase Auth LabPC',
  anna_one_master_page:'Portal Master',anna_virtual_widget:'AnnA Virtual',labpc_portal:'LabPC',anna_flow_public:'AnnA Flow',health_monitor_page:'Health Monitor v5.3',service_desk_portal:'Service Desk',agenda_portal:'Agenda',eduplay_portal:'AnnA EduPlay (portal)',eduplay_quiz_arena:'EduPlay Quiz Arena',eduplay_gamelab:'AnnA GameLab (página)',anna_home_page:'Portal principal oficial',anna_login_page:'Login AnnA One (página)',anna_health_widget:'Indicador de status (JS)'
-,nexus_portal:'AnnA Nexus (portal)',classroom_portal:'AnnA Classroom (portal)',reception_portal:'AnnA Recepção (portal)',inventory_portal:'AnnA Inventory (portal)',connect_portal:'AnnA Connect (catálogo)',display_portal:'AnnA Display (portal)',flow_api_health:'AnnA Flow (API saúde)',classroom_api_health:'AnnA Classroom (API saúde)',reception_api_health:'AnnA Recepção (API saúde)'};
-const publicCodes=new Set(['anna_one_master_page','anna_virtual_widget','labpc_portal','anna_flow_public','health_monitor_page','service_desk_portal','agenda_portal','eduplay_portal','eduplay_quiz_arena','eduplay_gamelab','anna_home_page','anna_login_page','anna_health_widget','nexus_portal','classroom_portal','reception_portal','inventory_portal','connect_portal','display_portal']);
-const apiCodes=new Set(['flow_api_health','classroom_api_health','reception_api_health']);
+,nexus_portal:'AnnA Nexus (portal)',classroom_portal:'AnnA Classroom (portal)',reception_portal:'AnnA Recepção (portal)',inventory_portal:'AnnA Inventory (portal)',connect_portal:'AnnA Connect (catálogo)',display_portal:'AnnA Display (portal)',flow_api_health:'AnnA Flow (API saúde)',classroom_api_health:'AnnA Classroom (API saúde)',reception_api_health:'AnnA Recepção (API saúde)',analytics_portal:'AnnA Analytics (portal)',analytics_api_health:'AnnA Analytics (API saúde)'};
+const publicCodes=new Set(['anna_one_master_page','anna_virtual_widget','labpc_portal','anna_flow_public','health_monitor_page','service_desk_portal','agenda_portal','eduplay_portal','eduplay_quiz_arena','eduplay_gamelab','anna_home_page','anna_login_page','anna_health_widget','nexus_portal','classroom_portal','reception_portal','inventory_portal','connect_portal','display_portal','analytics_portal']);
+const apiCodes=new Set(['flow_api_health','classroom_api_health','reception_api_health','analytics_api_health']);
 const $=id=>document.getElementById(id);
 let busy=false,master=false;
 
 const widgetLabels={metrics:'Indicadores principais',services:'Lista de serviços',incidents:'Ocorrências observadas',trends:'Tendências de latência'};
 const allCodes=Object.keys(names);
-const infraCodes=['anna_one','neon_agenda','supabase_auth_labpc','flow_api_health','classroom_api_health','reception_api_health'];
+const infraCodes=['anna_one','neon_agenda','supabase_auth_labpc','flow_api_health','classroom_api_health','reception_api_health','analytics_api_health'];
 const appCodes=allCodes.filter(code=>!infraCodes.includes(code));
 const defaultConfig=()=>({name:'Visão Geral',widgets:Object.keys(widgetLabels),services:allCodes.slice()});
 const safeList=(list,allowed)=>Array.isArray(list)?[...new Set(list.filter(v=>typeof v==='string'&&allowed.includes(v)))]:[];

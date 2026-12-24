@@ -368,6 +368,7 @@ document.getElementById('run-diagnostics').addEventListener('click',async()=>{
 });
 
 
+function healthDisplayName(code){return ({analytics_portal:'AnnA Analytics (portal)',analytics_api_health:'AnnA Analytics (API saúde)'})[code]||String(code).replaceAll('_',' ')}
 async function loadHealth(){
  if(!currentJwt||privatePanel.getAttribute('aria-hidden')!=='false')return;
  const status=document.getElementById('health-status'),button=document.getElementById('refresh-health'),summary=document.getElementById('health-summary'),container=document.getElementById('health-services');
@@ -384,7 +385,7 @@ async function loadHealth(){
   }
   if(!services.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='Nenhuma medição encontrada.';container.append(empty)}
   for(const item of services){
-   const card=document.createElement('article');card.className='card';const title=document.createElement('strong');title.textContent=item.code.replaceAll('_',' ');
+   const card=document.createElement('article');card.className='card';const title=document.createElement('strong');title.textContent=healthDisplayName(item.code);
    const fresh=item.freshness==='recent';const state=document.createElement('span');state.className='pill';state.textContent=!fresh?'Medição antiga':item.healthy===true?'Última medição saudável':'Falha na última medição';
    const date=document.createElement('p');const dt=new Date(item.checked_at);date.textContent='Verificado em: '+(Number.isNaN(dt.getTime())?'data indisponível':dt.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}));
    const latency=document.createElement('p');latency.textContent=typeof item.latency_ms==='number'?'Latência registrada: '+item.latency_ms+' ms':'Latência não registrada';
@@ -420,7 +421,7 @@ async function loadOverview(){
  if(!monitoring)append('Monitoramento indisponível','As últimas medições não puderam ser consultadas.');
  else if(!services.length)append('Sem medições','O Health Monitor ainda não forneceu registros nesta consulta.');
  else{
-  if(failures.length)append('Falha na última medição recente',failures.slice(0,5).map(s=>String(s.code).replaceAll('_',' ')).join(', ')+(failures.length>5?' e outros':'')+'.');
+  if(failures.length)append('Falha na última medição recente',failures.slice(0,5).map(s=>healthDisplayName(s.code)).join(', ')+(failures.length>5?' e outros':'')+'.');
   if(old)append('Medições antigas ou sem horário válido',old+' serviço(s) sem medição nos últimos 60 minutos.');
   if(monitoring.truncated)append('Histórico limitado','A consulta considerou no máximo 500 serviços distintos.');
  }
@@ -435,7 +436,7 @@ function fillHistoryServices(services){
  const select=document.getElementById('history-service'),chosen=select.value;
  select.replaceChildren();
  const blank=document.createElement('option');blank.value='';blank.textContent=services.length?'Selecione um serviço':'Nenhum serviço encontrado';select.append(blank);
- for(const item of services){const op=document.createElement('option');op.value=item.code;op.textContent=item.code.replaceAll('_',' ');select.append(op)}
+ for(const item of services){const op=document.createElement('option');op.value=item.code;op.textContent=healthDisplayName(item.code);select.append(op)}
  if(services.some(item=>item.code===chosen))select.value=chosen;
 }
 async function loadHistory(){

@@ -1,0 +1,21 @@
+    // AnnA Auditoria: Master-only operational view, no raw events or credential metadata.
+    if (url.pathname === "/v1/admin/audit-collection") {
+      let identity;
+      try { identity = await verifyBearer(request, env); } catch { return json({ error: "Autenticacao necessaria" }, 401, cors); }
+      if (request.method !== "GET") return json({ error: "Metodo invalido" }, 405, cors);
+      if (!env.DATABASE_URL) return json({ error: "Banco indisponivel" }, 503, cors);
+      const institution = url.searchParams.get("institution_id") || "";
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(institution)) return json({ error: "Instituicao invalida" }, 422, cors);
+      try {
+        const sql = ys(env.DATABASE_URL);
+        const allowed = await sql`SELECT EXISTS(SELECT 1 FROM public.platform_admins WHERE user_id=${identity.userId}::uuid) AS ok`;
+        if (!allowed[0]?.ok) return json({ error: "Acesso Master negado" }, 403, cors);
+        const rows = await sql`SELECT anna_audit.audit_collection_monitor_v1(${identity.userId}::uuid,${institution}::uuid) AS snapshot`;
+        return json(rows[0]?.snapshot || { sources: [], runs: [], reconciliation_batches: [] }, 200, cors);
+      } catch (error) {
+        if (error?.code === "42501") return json({ error: "Acesso Master negado" }, 403, cors);
+        if (error?.code === "22023") return json({ error: "Instituicao invalida" }, 422, cors);
+        console.error("audit collection monitor failed", error?.code || "db_error");
+        return json({ error: "Monitor de auditoria indisponivel" }, 503, cors);
+      }
+    }

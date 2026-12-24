@@ -8,6 +8,7 @@ on:
     paths:
       - '.github/workflows/anna-audit-collector.yml'
       - 'security/audit/collector.mjs'
+      - 'security/audit/reconcile.mjs'
 permissions:
   contents: read
 concurrency:

@@ -1,4 +1,4 @@
-import {commercialCommand,contractCommand} from './commercial-command.js';
+import {commercialCommand,contractCommand,financialCommand} from './commercial-command.js';
 import {masterRegistryRoute} from './master-registry.js';
 import {liveness,cachedDatabaseHealth} from './health.js';
 import {displayConnectRoute} from './display-connect.js';
@@ -1566,16 +1566,16 @@ SELECT jsonb_build_object(
  SELECT jsonb_build_object('as_of',(SELECT today::text FROM clock),'companies',COALESCE((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.name) FROM summaries s),'[]'::jsonb),'accounts',COALESCE((SELECT jsonb_agg(to_jsonb(a) ORDER BY a.company_name,a.name) FROM balances a),'[]'::jsonb),'forecasts',COALESCE((SELECT jsonb_agg(to_jsonb(f) ORDER BY f.company_id,f.n) FROM forecasts f),'[]'::jsonb),'movements',COALESCE((SELECT jsonb_agg(jsonb_build_object('account_id',m.account_id,'account_name',m.account_name,'company_id',m.company_id,'source_id',m.source_id,'kind',m.kind,'date',m.occurred_on::text,'amount',m.amount::text,'reference',m.reference,'reconciliation_id',r.id,'result',r.result) ORDER BY m.occurred_on DESC,m.source_id,m.kind,m.account_id) FROM movements m LEFT JOIN reviews r ON r.account_id=m.account_id AND r.source_id=m.source_id AND r.kind=m.kind AND r.void_id IS NULL),'[]'::jsonb),'reviews',COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.created_at DESC,r.id) FROM reviews r),'[]'::jsonb)) AS data`,[tenant]);if(r.role!=='owner')fail(403,'Financeiro restrito ao proprietário.');return send(r.rows[0]?.data||{});
   }
   if(['/v1/cashflow/reconcile','/v1/cashflow/void'].includes(path)&&request.method==='POST'){
-   const b=await body(request),id=requestId(b),uuid=v=>typeof v==='string'&&UUID.test(v);let statement,params;
+   const b=await body(request),id=requestId(b),uuid=v=>typeof v==='string'&&UUID.test(v);
    if(path.endsWith('/reconcile')){
     const date=crmDate(b.statement_date),amount=b.statement_amount,note=typeof b.note==='string'?b.note.trim():'';
     if(!uuid(b.account_id)||!uuid(b.source_id)||!['settlement','reversal','transfer'].includes(b.kind)||!date||typeof amount!=='string'||!/^-?(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,2})?$/.test(amount)||note.length>300)fail(400,'Informe lançamento, data, valor assinado e referência.');
-    statement="SELECT reconciliation_id FROM business.reconcile_treasury_movement($1::uuid,$2::uuid,$3,$4::date,$5::numeric,$6,$7,$8::uuid)";params=[b.account_id,b.source_id,b.kind,date,amount,name(b.statement_ref),note||null,id];
+    return await financialCommand({execute,sql,tenant,user,fail,send},'reconcile',id,{account_id:b.account_id,source_id:b.source_id,kind:b.kind,statement_date:date,statement_amount:amount,statement_ref:name(b.statement_ref),note:note||null},true);
    }else{
     const reason=typeof b.reason==='string'?b.reason.trim():'';if(!uuid(b.reconciliation_id)||!reason||reason.length>300)fail(400,'Informe conferência e motivo.');
-    statement="SELECT void_id FROM business.void_treasury_reconciliation($1::uuid,$2,$3::uuid)";params=[b.reconciliation_id,reason,id];
+    return await financialCommand({execute,sql,tenant,user,fail,send},'reconciliation_void',id,{reconciliation_id:b.reconciliation_id,reason},true);
    }
-   const r=await execute(sql,tenant,user,statement,params,true);if(r.role!=='owner')fail(403,'Financeiro restrito ao proprietário.');if(!r.rows.length)fail(409,'Registro já conferido, referência utilizada, data incompatível ou motivo de divergência ausente.');return send({item:r.rows[0]},201);
+
   }
   if(path==='/v1/treasury'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`WITH accounts AS (SELECT a.*,p.legal_name AS company_name FROM business.treasury_accounts a JOIN core.parties p ON p.tenant_id=a.tenant_id AND p.id=a.company_id WHERE a.tenant_id=$1::uuid),
@@ -1593,23 +1593,20 @@ SELECT jsonb_build_object(
   }
   if(['/v1/treasury/accounts','/v1/treasury/transfers','/v1/treasury/links'].includes(path)&&request.method==='POST'){
    const b=await body(request),id=requestId(b),uuid=v=>typeof v==='string'&&UUID.test(v),decimal=v=>typeof v==='string'&&/^-?(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,2})?$/.test(v);
-   let statement,params;
+   
    if(path.endsWith('/accounts')){
     const date=crmDate(b.opening_on);
     if(!uuid(b.company_id)||!['bank','cash'].includes(b.kind)||!date||!decimal(b.opening_balance))fail(400,'Informe empresa, tipo, data e saldo inicial.');
-    statement="SELECT account_id,account_code::text AS account_code FROM business.create_treasury_account($1::uuid,$2,$3,$4::date,$5::numeric,$6,$7::uuid)";params=[b.company_id,name(b.name),b.kind,date,b.opening_balance,name(b.reference),id];
+    return await financialCommand({execute,sql,tenant,user,fail,send},'account_create',id,{company_id:b.company_id,name:name(b.name),kind:b.kind,opening_on:date,opening_balance:b.opening_balance,reference:name(b.reference)},true);
    }else if(path.endsWith('/transfers')){
     const date=crmDate(b.occurred_on);
     if(!uuid(b.source_id)||!uuid(b.destination_id)||b.source_id===b.destination_id||!date||!decimal(b.amount)||Number(b.amount)<=0)fail(400,'Informe contas distintas, data e valor positivo.');
-    statement="SELECT transfer_id FROM business.record_treasury_transfer($1::uuid,$2::uuid,$3::numeric,$4::date,$5,$6::uuid)";params=[b.source_id,b.destination_id,b.amount,date,name(b.reference),id];
+    return await financialCommand({execute,sql,tenant,user,fail,send},'transfer_create',id,{source_id:b.source_id,destination_id:b.destination_id,amount:b.amount,occurred_on:date,reference:name(b.reference)},true);
    }else{
     if(!uuid(b.settlement_id)||!uuid(b.account_id))fail(400,'Informe baixa e conta.');
-    statement="SELECT link_id FROM business.link_treasury_settlement($1::uuid,$2::uuid,$3::uuid)";params=[b.settlement_id,b.account_id,id];
+    return await financialCommand({execute,sql,tenant,user,fail,send},'settlement_link',id,{settlement_id:b.settlement_id,account_id:b.account_id},true);
    }
-   const r=await execute(sql,tenant,user,statement,params,true);
-   if(r.role!=='owner')fail(403,'Tesouraria restrita ao proprietário.');
-   if(!r.rows.length)fail(409,'Registro duplicado ou incompatível com empresa, conta ou data.');
-   return send({item:r.rows[0]},201);
+
   }
   if(path==='/v1/finance-recurring'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`WITH clock AS (SELECT (now() AT TIME ZONE 'America/Fortaleza')::date AS today),
@@ -1623,21 +1620,21 @@ SELECT jsonb_build_object(
   if(['/v1/finance-recurring/renegotiate','/v1/finance-recurring/rules','/v1/finance-recurring/generate','/v1/finance-recurring/close'].includes(path)&&request.method==='POST'){
    const b=await body(request),id=requestId(b),uuid=v=>typeof v==='string'&&UUID.test(v),money=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,2})?$/.test(v)&&Number(v)>0,integer=(v,max)=>Number.isInteger(v)&&v>=1&&v<=max;
    const reason=()=>{const v=typeof b.reason==='string'?b.reason.trim():'';if(!v||v.length>300)fail(400,'Informe motivo válido.');return v;};
-   let statement,params;
+   
    if(path.endsWith('/renegotiate')){
     const due=crmDate(b.first_due);if(!uuid(b.obligation_id)||!money(b.expected)||!due||!integer(b.installment_count,24))fail(400,'Informe obrigação, saldo, vencimento e parcelas.');
-    statement="SELECT obligation_id,obligation_code::text AS obligation_code FROM business.renegotiate_financial_obligation($1::uuid,$2::numeric,$3::date,$4::integer,$5,$6,$7::uuid)";params=[b.obligation_id,b.expected,due,b.installment_count,reason(),name(b.reference),id];
+    return await financialCommand({execute,sql,tenant,user,fail,send},'renegotiate',id,{obligation_id:b.obligation_id,expected:b.expected,first_due:due,count:b.installment_count,reason:reason(),reference:name(b.reference)},true);
    }else if(path.endsWith('/rules')){
     const due=crmDate(b.first_due);if(!uuid(b.company_id)||!uuid(b.counterparty_id)||!['receivable','payable'].includes(b.direction)||!money(b.amount)||!due||!integer(b.periods,120))fail(400,'Informe partes, valor, vencimento e períodos.');
-    statement="SELECT rule_id,rule_code::text AS rule_code FROM business.create_financial_recurring_rule($1,$2::uuid,$3::uuid,$4,$5,$6::numeric,$7::date,$8::integer,$9::uuid)";params=[b.direction,b.company_id,b.counterparty_id,name(b.title),name(b.reference),b.amount,due,b.periods,id];
+    return await financialCommand({execute,sql,tenant,user,fail,send},'recurring_create',id,{direction:b.direction,company_id:b.company_id,counterparty_id:b.counterparty_id,title:name(b.title),reference:name(b.reference),amount:b.amount,first_due:due,periods:b.periods},true);
    }else if(path.endsWith('/generate')){
     const issued=crmDate(b.issued_on);if(!uuid(b.rule_id)||!integer(b.period_no,120)||!issued)fail(400,'Informe regra, período e emissão.');
-    statement="SELECT obligation_id,obligation_code::text AS obligation_code FROM business.generate_financial_occurrence($1::uuid,$2::integer,$3::date,$4::uuid)";params=[b.rule_id,b.period_no,issued,id];
+    return await financialCommand({execute,sql,tenant,user,fail,send},'recurring_generate',id,{rule_id:b.rule_id,period_no:b.period_no,issued_on:issued},true);
    }else{
     if(!uuid(b.rule_id))fail(400,'Informe regra.');
-    statement="SELECT rule_id FROM business.close_financial_recurring_rule($1::uuid,$2,$3::uuid)";params=[b.rule_id,reason(),id];
+    return await financialCommand({execute,sql,tenant,user,fail,send},'recurring_close',id,{rule_id:b.rule_id,reason:reason()},true);
    }
-   const r=await execute(sql,tenant,user,statement,params,true);if(r.role!=='owner')fail(403,'Financeiro restrito ao proprietário.');if(!r.rows.length)fail(409,'Saldo, regra, período ou data incompatível, ou registro já efetuado. Atualize a consulta.');return send({item:r.rows[0]},201);
+
   }
   if(path==='/v1/financial-obligations'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`WITH clock AS (SELECT (now() AT TIME ZONE 'America/Fortaleza')::date AS today),
@@ -1661,29 +1658,20 @@ SELECT jsonb_build_object(
    if(request.method==='POST'){
     const b=await body(request),id=requestId(b),date=crmDate(b.settled_on),reference=name(b.reference),method=b.method,amounts=[b.principal,b.discount,b.interest,b.fine];
     if(!Number.isInteger(b.revision)||b.revision<1||b.revision>2147483646||!date||!['pix','transfer','cash','card','boleto','other','non_cash'].includes(method)||amounts.some(v=>typeof v!=='string'||!/^(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,2})?$/.test(v)))fail(400,'Informe revisão, valores monetários, data, meio e referência.');
-    const r=await execute(sql,tenant,user,"SELECT settlement_id,settlement_code::text AS settlement_code FROM business.settle_financial_installment($1::uuid,$2::integer,$3::numeric,$4::numeric,$5::numeric,$6::numeric,$7::date,$8,$9,$10::uuid)",[installment,b.revision,...amounts,date,method,reference,id],true);
-    if(r.role!=='owner')fail(403,'Financeiro restrito ao proprietário.');
-    if(!r.rows.length)fail(409,'Saldo insuficiente, revisão desatualizada, data incompatível ou baixa já registrada.');
-    return send({item:r.rows[0]},201);
+    return await financialCommand({execute,sql,tenant,user,fail,send},'settlement_create',id,{id:installment,revision:b.revision,principal:b.principal,discount:b.discount,interest:b.interest,fine:b.fine,settled_on:date,method,reference},true);
    }
   }
   const reversalMatch=path.match(/^\/v1\/financial-settlements\/([^/]+)\/reverse$/);
   if(reversalMatch&&UUID.test(reversalMatch[1])&&request.method==='POST'){
    const b=await body(request),id=requestId(b),date=crmDate(b.reversed_on),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!Number.isInteger(b.revision)||b.revision<1||b.revision>2147483646||!date||!reason||reason.length>300)fail(400,'Informe revisão, data e motivo do estorno.');
-   const r=await execute(sql,tenant,user,"SELECT reversal_id FROM business.reverse_financial_settlement($1::uuid,$2::integer,$3::date,$4,$5::uuid)",[reversalMatch[1],b.revision,date,reason,id],true);
-   if(r.role!=='owner')fail(403,'Financeiro restrito ao proprietário.');
-   if(!r.rows.length)fail(409,'Baixa já estornada, revisão desatualizada ou data incompatível.');
-   return send({item:r.rows[0]},201);
+   return await financialCommand({execute,sql,tenant,user,fail,send},'settlement_reverse',id,{id:reversalMatch[1],revision:b.revision,reversed_on:date,reason},true);
   }
   if(path==='/v1/financial-obligations'&&request.method==='POST'){
    const b=await body(request),id=requestId(b),direction=b.direction,contract=b.contract_id||null,company=b.company_id||null,party=b.counterparty_id||null,revision=b.contract_revision??null,title=name(b.title),reference=name(b.reference),amount=b.amount??null,issued=crmDate(b.issued_on),due=crmDate(b.first_due),count=b.installment_count;
    const uuid=v=>typeof v==='string'&&UUID.test(v);
    if(!['receivable','payable'].includes(direction)||!issued||!due||due<issued||!Number.isInteger(count)||count<1||count>24||(contract?(!uuid(contract)||direction!=='receivable'||company!==null||party!==null||amount!==null||!Number.isInteger(revision)||revision<1||revision>2147483647):(!uuid(company)||!uuid(party)||company===party||revision!==null||typeof amount!=='string'||!/^(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,2})?$/.test(amount))))fail(400,'Informe origem, partes, valor, referência, datas e até 24 parcelas.');
-   const r=await execute(sql,tenant,user,"SELECT obligation_id,obligation_code::text AS obligation_code FROM business.create_financial_obligation($1,$2::uuid,$3::uuid,$4::uuid,$5::integer,$6,$7,$8::numeric,$9::date,$10::date,$11::integer,$12::uuid)",[direction,company,party,contract,revision,title,reference,amount,issued,due,count,id],true);
-   if(r.role!=='owner')fail(403,'Financeiro restrito ao proprietário.');
-   if(!r.rows.length)fail(409,'Obrigação já registrada, contrato alterado ou dados incompatíveis. Confira valores e datas.');
-   return send({item:r.rows[0]},201);
+   return await financialCommand({execute,sql,tenant,user,fail,send},'obligation_create',id,{direction,company_id:company,counterparty_id:party,contract_id:contract,revision,title,reference,amount,issued_on:issued,first_due:due,count},true);
   }
   if(path==='/v1/contract-dashboard'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`WITH clock AS (SELECT (now() AT TIME ZONE 'America/Fortaleza')::date AS today),
@@ -2146,7 +2134,8 @@ SELECT COALESCE((SELECT jsonb_agg(to_jsonb(n) ORDER BY n.kind,n.label,n.id) FROM
   if(e?.code==='42501')return send({error:'Operação não autorizada.'},403);
   if(['40001','40P01'].includes(e?.code))return send({error:'Alteração concorrente. Atualize a estrutura antes de tentar novamente.'},409);
   if(e?.code==='23P01')return send({error:'Recurso indisponível ou competência encerrada. Atualize os registros antes de repetir.'},409);
-  if(e?.code==='P0841')return send({error:'Identificador já utilizado com dados diferentes. Confira e inicie uma nova operação.'},409);
+  if(e?.code==='P0841'||e?.code==='P0861')return send({error:'Identificador já utilizado com dados diferentes. Confira e inicie uma nova operação.'},409);
+  if(e?.code==='P0862')return send({error:'Operação incompatível com o saldo, a revisão, a referência ou a situação atual. Confira os registros.'},409);
   if(e?.code==='P0842')return send({error:'Comando não autorizado pelas regras comerciais ou revisão desatualizada. Confira os registros.'},409);
   if(e?.code==='23505')return send({error:'Cadastro existente ou conflito de unicidade. Consulte antes de repetir.'},409);
   if(['23514','23503','23502','22P02'].includes(e?.code))return send({error:'Dados incompatíveis com as regras cadastrais.'},422);

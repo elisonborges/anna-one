@@ -31,7 +31,9 @@ jobs:
       - working-directory: services/anna-one-business
         run: npm install --no-package-lock
       - working-directory: services/anna-one-business
-        run: npm test
+        run: |
+          if ! command -v google-chrome >/dev/null && ! command -v google-chrome-stable >/dev/null && ! test -x /usr/lib/chromium/chromium; then npx playwright-core install chromium --only-shell; fi
+          ANNA_BROWSER_REQUIRED=1 npm test
       - working-directory: services/anna-one-business
         run: npx wrangler deploy --dry-run --outdir /tmp/anna-business-build
   deploy:

@@ -292,3 +292,33 @@ body:has(#painel:not([hidden])) .business-footer{padding:9px 12px;font-size:11px
 #painel .purchase-line button{justify-self:start}
 #painel #purchase-rows td,#painel #purchase-detail-lines td{vertical-align:top}
 #painel #purchase-form textarea{width:100%;min-height:60px;resize:vertical}
+
+/* 119-r7 — navegação compacta, com área ativa independente da altura total do menu. */
+#painel .business-sidebar{top:80px;max-height:calc(100vh - 94px);max-height:calc(100dvh - 94px);min-height:0;align-self:start;overflow:hidden;}
+#painel .sidebar-title{padding:3px 8px 6px}
+#painel .business-tabs{display:block;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;min-height:0;flex:1 1 auto;}
+#painel .business-nav-group{margin:0 0 3px;border-bottom:1px solid var(--ab-line);}
+#painel .business-nav-group summary{font-size:11px;font-weight:800;line-height:1.3;color:var(--ab-muted);cursor:pointer;padding:9px 7px;list-style-position:inside;overflow-wrap:anywhere;}
+#painel .business-nav-group[open] summary{color:var(--ab-ink);background:var(--ab-soft);border-radius:6px;}
+#painel .business-nav-items{display:grid;gap:2px;padding:4px 0 6px;}
+#painel .business-tabs button[data-view]{width:100%;min-height:34px;padding:7px 8px;white-space:normal;gap:7px;font-size:12px}
+#painel .business-tabs button[data-view] svg{width:16px;height:16px;flex-basis:16px;}
+#painel .sidebar-foot{flex:none;margin-top:5px;padding:7px 6px 0;}
+#business-menu-toggle{display:none}
+#painel .workspace-content{min-width:0;}
+#painel .fiscal-cancel-panel{margin-top:12px}
+#painel :is(#view-fiscal-dashboard,#view-fiscal-registry,#view-fiscal-documents,#view-fiscal-agenda,#view-ged) .corporate-box{padding:12px;margin-block:10px}
+#painel :is(#fiscal-form,#fdoc-form,#fagenda-form,#ged-form) .finance-fields{grid-template-columns:repeat(6,minmax(0,1fr));gap:9px 12px;margin:8px 0;}
+#painel :is(#fiscal-form,#fdoc-form,#fagenda-form,#ged-form) .finance-fields>label{grid-column:span 2;min-width:0;gap:4px;}
+#painel :is(#fiscal-form,#fdoc-form,#fagenda-form,#ged-form) .finance-fields>label.ab-field-narrow{grid-column:span 1;}
+#painel :is(#fiscal-form,#fdoc-form,#fagenda-form,#ged-form) .finance-fields>label.ab-field-wide{grid-column:span 3;}
+#painel :is(#fiscal-form,#fdoc-form,#fagenda-form,#ged-form) .finance-fields :is(input,select){min-height:38px;padding:7px 8px;}
+#painel :is(#fiscal-form,#fdoc-form,#fagenda-form,#ged-form) textarea{min-height:68px;resize:vertical}
+#painel :is(#view-fiscal-dashboard,#view-fiscal-registry,#view-fiscal-documents,#view-fiscal-agenda,#view-ged) td{overflow-wrap:anywhere;vertical-align:top;}
+#painel .fiscal-cancel-panel input[type=checkbox]{width:20px;min-height:20px;height:20px;accent-color:var(--ab-primary);}
+@media(max-width:1100px){#painel :is(#fiscal-form,#fdoc-form,#fagenda-form,#ged-form) .finance-fields{grid-template-columns:repeat(4,minmax(0,1fr));}#painel :is(#fiscal-form,#fdoc-form,#fagenda-form,#ged-form) .finance-fields>label.ab-field-wide{grid-column:span 2;}}
+@media(max-width:800px){#workspace:not([hidden]){display:flex;flex-direction:column;gap:10px;align-items:stretch}#painel .business-sidebar{position:static;max-height:none;padding:6px;align-self:stretch;}#painel .business-sidebar .sidebar-title,#painel .sidebar-foot{display:none}#business-menu-toggle{display:flex;align-items:center;justify-content:space-between;width:100%;gap:12px;padding:10px 12px;min-height:44px;border:1px solid var(--ab-line);border-radius:7px;color:var(--ab-ink);background:var(--ab-soft);font:inherit;font-size:14px;font-weight:750;text-align:left;}#business-menu-toggle svg{width:19px;height:19px;flex:none;}#painel .business-sidebar[data-open=false] #business-nav{display:none}#painel .business-sidebar[data-open=true] #business-nav{display:block;max-height:min(44vh,390px);margin-top:6px;}#painel .business-nav-group summary{font-size:12px;padding:11px 8px;}#painel .business-tabs button[data-view]{min-height:44px;padding:8px 10px;font-size:13px;}#painel :is(#fiscal-form,#fdoc-form,#fagenda-form,#ged-form) .finance-fields{grid-template-columns:repeat(2,minmax(0,1fr));}#painel :is(#fiscal-form,#fdoc-form,#fagenda-form,#ged-form) .finance-fields>label,#painel :is(#fiscal-form,#fdoc-form,#fagenda-form,#ged-form) .finance-fields>label.ab-field-wide{grid-column:span 2;}#painel :is(#fiscal-form,#fdoc-form,#fagenda-form,#ged-form) .finance-fields>label.ab-field-narrow{grid-column:span 1;}#painel :is(#fiscal-form,#fdoc-form,#fagenda-form,#ged-form) .finance-fields :is(input,select){min-height:44px;}}
+@media(max-width:365px){#painel :is(#fiscal-form,#fdoc-form,#fagenda-form,#ged-form) .finance-fields{grid-template-columns:1fr;}#painel :is(#fiscal-form,#fdoc-form,#fagenda-form,#ged-form) .finance-fields>label,#painel :is(#fiscal-form,#fdoc-form,#fagenda-form,#ged-form) .finance-fields>label.ab-field-wide,#painel :is(#fiscal-form,#fdoc-form,#fagenda-form,#ged-form) .finance-fields>label.ab-field-narrow{grid-column:span 1;}}
+/* Tables antigos usam table-wrap, não table-scroll; conter a largura dentro da área. */
+#painel .table-wrap{max-width:100%;min-width:0;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:thin;border:1px solid var(--ab-line);border-radius:7px;}
+#painel .business-nav-group summary:focus-visible,#business-menu-toggle:focus-visible{outline:2px solid var(--ab-accent);outline-offset:-2px;}

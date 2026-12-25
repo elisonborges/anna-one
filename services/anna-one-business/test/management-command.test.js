@@ -20,6 +20,6 @@ test('management receipt is returned only from serializable transaction and repl
 });
 test('ledger and management portal keep historical snapshots, Brazilian dates and responsive grouping',()=>{
  const h=readFileSync(new URL('../../../app/business/index.html',import.meta.url),'utf8'),j=readFileSync(new URL('../../../app/business/business.js',import.meta.url),'utf8'),c=readFileSync(new URL('../../../app/business/business.css',import.meta.url),'utf8');
- assert.match(h,/business\.css\?v=119-r11/);assert.match(j,/commercialDateBr\(e.posted_on\)/);assert.match(j,/s\.ledger\.entry_count/);
+ assert.match(h,/business\.css\?v=119-r12/);assert.match(j,/commercialDateBr\(e.posted_on\)/);assert.match(j,/s\.ledger\.entry_count/);
  assert.match(j,/ledger-form/);assert.match(c,/\.ledger-line\{display:grid/);
 });

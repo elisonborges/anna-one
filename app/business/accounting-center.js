@@ -23,7 +23,7 @@ export function renderAccountingCenter(host, grants, publications, onDownload, o
   const heading=make('h2','Central Contábil');
   const note=make('p','Documentos publicados individualmente. Competência não é a data de publicação. Pendências têm prazo e histórico; PDFs classificados como evidência são separados do registro da pendência.');
   const filters=make('div');filters.className='filters';
-  const select=(name,items)=>{const label=make('label',name),el=make('select');for(const [value,text] of items){const o=make('option',text);o.value=value;el.append(o);}label.append(el);filters.append(label);return el;};
+  const select=(name,items)=>{const label=make('label',name),el=make('select');el.setAttribute('aria-label',name);for(const [value,text] of items){const o=make('option',text);o.value=value;el.append(o);}label.append(el);filters.append(label);return el;};
   const grant=select('Concessão',[['','Todas as concessões'],...scope.map((g,i)=>[g.id,portalScopeLabel({...g,company_name:g.company_name||docs.find(p=>p.grant_id===g.id)?.company_name},i)])]);
   const month=select('Competência',[['','Todas'],['unassigned','Não informada'],...Array.from(new Set([...docs.map(p=>p.accounting_competence?.slice(0,7)),...tasks.map(p=>p.competence?.slice(0,7))].filter(Boolean))).sort().reverse().map(m=>[m,portalMonth(m)])]);
   const kind=select('Classificação',[['','Todas'],...Object.entries(kinds)]);

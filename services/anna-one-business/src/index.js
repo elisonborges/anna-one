@@ -1,4 +1,4 @@
-import {commercialCommand,contractCommand,financialCommand,supplyCommand,fiscalCommand,managementCommand,personnelCommand,workopsCommand,advancedCommand} from './commercial-command.js';
+import {commercialCommand,contractCommand,financialCommand,supplyCommand,fiscalCommand,managementCommand,personnelCommand,workopsCommand,advancedCommand,portalCommand} from './commercial-command.js';
 import {masterRegistryRoute} from './master-registry.js';
 import {liveness,cachedDatabaseHealth} from './health.js';
 import {displayConnectRoute} from './display-connect.js';
@@ -101,8 +101,8 @@ export default {async fetch(request,env){
     if(request.method==='POST'){
      const b=await body(request),op=requestId(b),title=typeof b.title==='string'?b.title.trim():'',description=typeof b.description==='string'?b.description.trim():'';
      if(typeof b.grant_id!=='string'||!UUID.test(b.grant_id)||!title||title.length>200||!description||description.length>1500)fail(400,'Confira concessão, título e descrição.');
-     const r=await db.transaction([queryContext(db,tenant,user),db.query("SELECT set_config('anna.portal_read','yes',true)"),db.query("SELECT * FROM business.create_portal_service_case($1::uuid,NULL,$2,$3,$4::uuid,'customer')",[b.grant_id,title,description,op])],{isolationLevel:'Serializable'});
-     if(!r[2].length)fail(409,'Concessão indisponível ou solicitação já registrada.');return send({item:r[2][0]},201);
+     const r=await db.transaction([queryContext(db,tenant,user),db.query("SELECT set_config('anna.portal_read','yes',true)"),db.query("SELECT * FROM business.run_portal_command('case_customer',$1::uuid,$2::jsonb)",[op,JSON.stringify({grant_id:b.grant_id,title,description})])],{isolationLevel:'Serializable'});
+     const result=r[2][0];if(!result?.item?.case_id)fail(503,'Recibo de solicitação não confirmado.');return send({item:result.item,reused:result.reused},result.reused?200:201);
     }
     const r=await db.transaction([queryContext(db,tenant,user),db.query("SELECT set_config('anna.portal_read','yes',true)"),db.query("SELECT c.id,c.grant_id,c.contract_reference,c.origin,c.title,c.description,c.created_at,COALESCE((SELECT jsonb_agg(jsonb_build_object('seq',u.seq,'status',u.status,'message',u.message,'created_at',u.created_at) ORDER BY u.seq) FROM business.portal_service_updates u WHERE u.tenant_id=c.tenant_id AND u.case_id=c.id),'[]'::jsonb) AS updates FROM business.portal_service_cases c JOIN business.portal_grants g ON g.tenant_id=c.tenant_id AND g.id=c.grant_id WHERE c.tenant_id=$1::uuid AND g.user_id=$2::uuid AND business.service_portal_customer(c.tenant_id,c.grant_id) ORDER BY c.created_at DESC,c.id LIMIT 500",[tenant,user])]);
     return send({items:r[2],limit:500});
@@ -113,7 +113,7 @@ export default {async fetch(request,env){
     const x=result[2][0],bytes=Uint8Array.from(atob(x.content),c=>c.charCodeAt(0)),hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
     if(hash!==x.sha256_hex||bytes.length!==x.size_bytes)fail(500,'Integridade do arquivo não confirmada.');return send({item:x});
    }
-   const result=await db.transaction([queryContext(db,tenant,user),db.query("SELECT set_config('anna.portal_read','yes',true)"),db.query("SELECT g.id,g.company_id,g.party_id,g.portal_role,g.valid_from::text AS valid_from,g.valid_until::text AS valid_until FROM business.portal_grants g JOIN business.tenants t ON t.id=g.tenant_id AND t.kind='internal' AND t.status='active' WHERE g.tenant_id=$1::uuid AND g.user_id=$2::uuid AND g.revoked_at IS NULL AND (now() AT TIME ZONE 'America/Fortaleza')::date BETWEEN g.valid_from AND g.valid_until ORDER BY g.portal_role,g.id",[tenant,user]),db.query("SELECT p.id,p.grant_id,p.company_name,p.party_name,p.category,p.title,p.reference,p.version_no,p.filename,p.size_bytes,p.sha256_hex,p.created_at,p.accounting_competence::text AS accounting_competence,p.accounting_kind FROM business.portal_publications p JOIN business.portal_grants g ON g.tenant_id=p.tenant_id AND g.id=p.grant_id JOIN business.tenants t ON t.id=g.tenant_id AND t.kind='internal' AND t.status='active' WHERE p.tenant_id=$1::uuid AND g.user_id=$2::uuid AND p.revoked_at IS NULL AND g.revoked_at IS NULL AND (now() AT TIME ZONE 'America/Fortaleza')::date BETWEEN g.valid_from AND g.valid_until ORDER BY p.created_at DESC,p.id",[tenant,user]),db.query("SELECT p.id,p.grant_id,p.competence::text AS competence,p.title,p.description,p.due_on::text AS due_on,p.closed_at,p.closure_reason FROM business.accounting_pendencies p JOIN business.portal_grants g ON g.tenant_id=p.tenant_id AND g.id=p.grant_id JOIN business.tenants t ON t.id=g.tenant_id AND t.kind='internal' AND t.status='active' WHERE p.tenant_id=$1::uuid AND g.user_id=$2::uuid AND g.portal_role='accountant' AND g.revoked_at IS NULL AND (now() AT TIME ZONE 'America/Fortaleza')::date BETWEEN g.valid_from AND g.valid_until ORDER BY p.competence DESC,p.created_at DESC,p.id",[tenant,user])]);
+   const result=await db.transaction([queryContext(db,tenant,user),db.query("SELECT set_config('anna.portal_read','yes',true)"),db.query("SELECT g.id,g.company_id,g.party_id,g.portal_role,g.valid_from::text AS valid_from,g.valid_until::text AS valid_until,l.company_name,l.party_name FROM business.portal_grants g JOIN business.portal_grant_labels() l ON l.grant_id=g.id JOIN business.tenants t ON t.id=g.tenant_id AND t.kind='internal' AND t.status='active' WHERE g.tenant_id=$1::uuid AND g.user_id=$2::uuid AND g.revoked_at IS NULL AND (now() AT TIME ZONE 'America/Fortaleza')::date BETWEEN g.valid_from AND g.valid_until ORDER BY g.portal_role,g.id",[tenant,user]),db.query("SELECT p.id,p.grant_id,p.company_name,p.party_name,p.category,p.title,p.reference,p.version_no,p.filename,p.size_bytes,p.sha256_hex,p.created_at,p.accounting_competence::text AS accounting_competence,p.accounting_kind FROM business.portal_publications p JOIN business.portal_grants g ON g.tenant_id=p.tenant_id AND g.id=p.grant_id JOIN business.tenants t ON t.id=g.tenant_id AND t.kind='internal' AND t.status='active' WHERE p.tenant_id=$1::uuid AND g.user_id=$2::uuid AND p.revoked_at IS NULL AND g.revoked_at IS NULL AND (now() AT TIME ZONE 'America/Fortaleza')::date BETWEEN g.valid_from AND g.valid_until ORDER BY p.created_at DESC,p.id",[tenant,user]),db.query("SELECT p.id,p.grant_id,p.competence::text AS competence,p.title,p.description,p.due_on::text AS due_on,p.closed_at,p.closure_reason FROM business.accounting_pendencies p JOIN business.portal_grants g ON g.tenant_id=p.tenant_id AND g.id=p.grant_id JOIN business.tenants t ON t.id=g.tenant_id AND t.kind='internal' AND t.status='active' WHERE p.tenant_id=$1::uuid AND g.user_id=$2::uuid AND g.portal_role='accountant' AND g.revoked_at IS NULL AND (now() AT TIME ZONE 'America/Fortaleza')::date BETWEEN g.valid_from AND g.valid_until ORDER BY p.competence DESC,p.created_at DESC,p.id",[tenant,user])]);
    return send({grants:result[2],publications:result[3],accounting_pendencies:result[4]});
   }
   const user=await actor(request,env),tenant=env.INTERNAL_TENANT_ID;
@@ -852,13 +852,13 @@ SELECT jsonb_build_object(
   if(path==='/v1/service-portal'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),title=typeof b.title==='string'?b.title.trim():'',description=typeof b.description==='string'?b.description.trim():'',contract=b.contract_id||null;
    if(typeof b.grant_id!=='string'||!UUID.test(b.grant_id)||(contract&&(typeof contract!=='string'||!UUID.test(contract)))||!title||title.length>200||!description||description.length>1500)fail(400,'Confira concessão, contrato, título e descrição.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.create_portal_service_case($1::uuid,$2::uuid,$3,$4,$5::uuid,'owner')",[b.grant_id,contract,title,description,op],true);if(r.role!=='owner')fail(403,'Serviços externos restritos ao proprietário.');if(!r.rows.length)fail(409,'Concessão, contrato ou operação indisponível.');return send({item:r.rows[0]},201);
+   return await portalCommand({execute,sql,tenant,user,fail,send},'case_owner',op,{grant_id:b.grant_id,contract_id:contract,title,description},true);
   }
   const serviceUpdateMatch=path.match(/^\/v1\/service-portal\/([^/]+)\/updates$/);
   if(serviceUpdateMatch&&UUID.test(serviceUpdateMatch[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),message=typeof b.message==='string'?b.message.trim():'';
    if(!['accepted','in_progress','waiting_customer','completed','cancelled'].includes(b.status)||!message||message.length>1500)fail(400,'Informe situação e mensagem compartilhável.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.add_portal_service_update($1::uuid,$2,$3,$4::uuid)",[serviceUpdateMatch[1],b.status,message,op],true);if(r.role!=='owner')fail(403,'Serviços externos restritos ao proprietário.');if(!r.rows.length)fail(409,'Transição inválida ou atualização duplicada.');return send({item:r.rows[0]},201);
+   return await portalCommand({execute,sql,tenant,user,fail,send},'case_update',op,{id:serviceUpdateMatch[1],status:b.status,message},false);
   }
   if(path==='/v1/connect/process-local'&&request.method==='POST'){
    const b=await body(request);if(b.confirmed!==true||!Number.isInteger(b.limit)||b.limit<1||b.limit>100)fail(400,'Confirme o processamento local de até 100 eventos.');
@@ -888,13 +888,13 @@ SELECT jsonb_build_object(
   if(path==='/v1/accounting-pendencies'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),title=typeof b.title==='string'?b.title.trim():'',description=typeof b.description==='string'?b.description.trim():'',competence=b.competence||'',due=b.due_on||null;
    if(typeof b.grant_id!=='string'||!UUID.test(b.grant_id)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(competence)||!title||title.length>200||!description||description.length>1000||(due&&!/^\d{4}-\d{2}-\d{2}$/.test(due)))fail(400,'Confira concessão, competência, descrição e prazo.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.create_accounting_pendency($1::uuid,$2::date,$3,$4,$5::date,$6::uuid)",[b.grant_id,competence+'-01',title,description,due,op],true);if(r.role!=='owner')fail(403,'Central contábil restrita ao proprietário.');if(!r.rows.length)fail(409,'Concessão indisponível ou operação duplicada.');return send({item:r.rows[0]},201);
+   return await portalCommand({execute,sql,tenant,user,fail,send},'pendency_create',op,{grant_id:b.grant_id,competence:competence+'-01',title,description,due_on:due},true);
   }
   const accountingClose=path.match(/^\/v1\/accounting-pendencies\/([^/]+)\/close$/);
   if(accountingClose&&UUID.test(accountingClose[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!reason||reason.length>500)fail(400,'Informe a justificativa do encerramento.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.close_accounting_pendency($1::uuid,$2,$3::uuid)",[accountingClose[1],reason,op],true);if(r.role!=='owner')fail(403,'Central contábil restrita ao proprietário.');if(!r.rows.length)fail(409,'Pendência inexistente ou já encerrada.');return send({item:r.rows[0]});
+   return await portalCommand({execute,sql,tenant,user,fail,send},'pendency_close',op,{id:accountingClose[1],reason},false);
   }
   if(path==='/v1/portal-publications'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`WITH grants AS (SELECT g.id,g.company_id,g.party_id,g.user_id,g.portal_role,co.legal_name AS company_name,pa.legal_name AS party_name,g.valid_until::text AS valid_until FROM business.portal_grants g JOIN core.parties co ON co.tenant_id=g.tenant_id AND co.id=g.company_id JOIN core.parties pa ON pa.tenant_id=g.tenant_id AND pa.id=g.party_id AND pa.status='active' WHERE g.tenant_id=$1::uuid AND g.revoked_at IS NULL AND (now() AT TIME ZONE 'America/Fortaleza')::date BETWEEN g.valid_from AND g.valid_until),
@@ -907,13 +907,13 @@ SELECT jsonb_build_object(
    if(![b.grant_id,b.version_id].every(v=>typeof v==='string'&&UUID.test(v))||!reason||reason.length>500)fail(400,'Confira concessão, versão e justificativa.');
    const competence=b.accounting_competence||'',kind=b.accounting_kind||'';
    if((competence||kind)&&(!/^\d{4}-(0[1-9]|1[0-2])$/.test(competence)||!['document','statement','reconciliation','pending'].includes(kind)))fail(400,'Informe competência e classificação contábil válidas.');
-   const r=competence?await execute(sql,tenant,user,"SELECT * FROM business.publish_accounting_document($1::uuid,$2::uuid,$3,$4::uuid,$5::date,$6)",[b.grant_id,b.version_id,reason,op,competence+'-01',kind],true):await execute(sql,tenant,user,"SELECT * FROM business.publish_portal_document($1::uuid,$2::uuid,$3,$4::uuid)",[b.grant_id,b.version_id,reason,op],true);if(r.role!=='owner')fail(403,'Publicações restritas ao proprietário.');if(!r.rows.length)fail(409,'Versão ou concessão incompatível, publicação duplicada ou limite atingido.');return send({item:r.rows[0]},201);
+   return await portalCommand({execute,sql,tenant,user,fail,send},'publish',op,{grant_id:b.grant_id,version_id:b.version_id,reason,competence:competence?competence+'-01':null,accounting_kind:kind||null},true);
   }
   const ppMatch=path.match(/^\/v1\/portal-publications\/([^/]+)\/revoke$/);
   if(ppMatch&&UUID.test(ppMatch[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!reason||reason.length>500)fail(400,'Justificativa obrigatória.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.revoke_portal_document($1::uuid,$2,$3::uuid)",[ppMatch[1],reason,op],true);if(r.role!=='owner')fail(403,'Publicações restritas ao proprietário.');if(!r.rows.length)fail(409,'Publicação inexistente ou já revogada.');return send({item:r.rows[0]});
+   return await portalCommand({execute,sql,tenant,user,fail,send},'publication_revoke',op,{id:ppMatch[1],reason},false);
   }
   if(path==='/v1/portal-grants'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`WITH companies AS (SELECT c.party_id AS id,p.legal_name AS name FROM business.companies c JOIN core.parties p ON p.tenant_id=c.tenant_id AND p.id=c.party_id WHERE c.tenant_id=$1::uuid AND p.status='active'),
@@ -924,13 +924,13 @@ SELECT jsonb_build_object(
   if(path==='/v1/portal-grants'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),from=crmDate(b.valid_from),until=crmDate(b.valid_until),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(![b.company_id,b.party_id,b.user_id].every(v=>typeof v==='string'&&UUID.test(v))||!['customer','accountant'].includes(b.portal_role)||!from||!until||until<from||!reason||reason.length>500)fail(400,'Confira identidade, escopo, vigência e justificativa.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.create_portal_grant($1::uuid,$2::uuid,$3::uuid,$4,$5::date,$6::date,$7,$8::uuid)",[b.company_id,b.party_id,b.user_id,b.portal_role,from,until,reason,op],true);if(r.role!=='owner')fail(403,'Concessões restritas ao proprietário.');if(!r.rows.length)fail(409,'Concessão duplicada ou vínculo inválido.');return send({item:r.rows[0]},201);
+   return await portalCommand({execute,sql,tenant,user,fail,send},'grant_create',op,{company_id:b.company_id,party_id:b.party_id,user_id:b.user_id,portal_role:b.portal_role,valid_from:from,valid_until:until,reason},true);
   }
   const pgMatch=path.match(/^\/v1\/portal-grants\/([^/]+)\/revoke$/);
   if(pgMatch&&UUID.test(pgMatch[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=typeof b.reason==='string'?b.reason.trim():'';
    if(!reason||reason.length>500)fail(400,'Justificativa obrigatória.');
-   const r=await execute(sql,tenant,user,"SELECT * FROM business.revoke_portal_grant($1::uuid,$2,$3::uuid)",[pgMatch[1],reason,op],true);if(r.role!=='owner')fail(403,'Concessões restritas ao proprietário.');if(!r.rows.length)fail(409,'Concessão inexistente ou já revogada.');return send({item:r.rows[0]});
+   return await portalCommand({execute,sql,tenant,user,fail,send},'grant_revoke',op,{id:pgMatch[1],reason},false);
   }
   if(path==='/v1/patrimony-dashboard'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`WITH clock AS (SELECT (now() AT TIME ZONE 'America/Fortaleza')::date AS today),
@@ -2114,8 +2114,8 @@ SELECT COALESCE((SELECT jsonb_agg(to_jsonb(n) ORDER BY n.kind,n.label,n.id) FROM
   if(e?.code==='42501')return send({error:'Operação não autorizada.'},403);
   if(['40001','40P01'].includes(e?.code))return send({error:'Alteração concorrente. Atualize a estrutura antes de tentar novamente.'},409);
   if(e?.code==='23P01')return send({error:'Recurso indisponível ou competência encerrada. Atualize os registros antes de repetir.'},409);
-  if(e?.code==='P0841'||e?.code==='P0861'||e?.code==='P0871'||e?.code==='P0881'||e?.code==='P0891'||e?.code==='P0901'||e?.code==='P0911'||e?.code==='P0921')return send({error:'Identificador já utilizado com dados diferentes. Confira e inicie uma nova operação.'},409);
-  if(e?.code==='P0912'||e?.code==='P0922')return send({error:'Operação incompatível com concessão, situação, vigência, recurso ou intervalo. Consulte os registros.'},409);
+  if(e?.code==='P0841'||e?.code==='P0861'||e?.code==='P0871'||e?.code==='P0881'||e?.code==='P0891'||e?.code==='P0901'||e?.code==='P0911'||e?.code==='P0921'||e?.code==='P0931')return send({error:'Identificador já utilizado com dados diferentes. Confira e inicie uma nova operação.'},409);
+  if(e?.code==='P0912'||e?.code==='P0922'||e?.code==='P0932')return send({error:'Operação incompatível com concessão, situação, vigência, recurso ou intervalo. Consulte os registros.'},409);
   if(e?.code==='P0902')return send({error:'Operação de RH ou folha incompatível com a concessão, etapa, vínculo ou dados agregados. Consulte os registros.'},409);
   if(e?.code==='P0892')return send({error:'Operação gerencial incompatível com a revisão, competência, classificação ou partidas. Confira os registros.'},409);
   if(e?.code==='P0882')return send({error:'Operação incompatível com o documento, a evidência, a vigência ou o limite. Confira os registros.'},409);

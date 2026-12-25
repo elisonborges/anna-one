@@ -1,0 +1,93 @@
+// Operational simulation using production foundation migrations on disposable PGlite.
+// No production connection, customer data, external calls, provider checkout or fiscal operation.
+import {PGlite} from '@electric-sql/pglite';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+const db=new PGlite();await db.waitReady;
+const ids=Object.fromEntries(['owner','editor','viewer','other','tenant','otherTenant','seller','customer','wrongCustomer','otherCompany'].map((k,i)=>[k,'10000000-0000-4000-8000-'+String(i+1).padStart(12,'0')]));
+const path=f=>new URL('../../../app/business/db/'+f,import.meta.url);
+const q=(s,p=[])=>db.query(s,p);
+let checks=0;
+const check=(v,msg)=>{assert.ok(v,msg);checks++};
+const equal=(a,b,msg)=>{assert.deepEqual(a,b,msg);checks++};
+const reject=async(p,code)=>{await assert.rejects(p,e=>e.code===code);checks++};
+const as=async(actor,tenant=ids.tenant)=>db.exec(`SET SESSION AUTHORIZATION anna_business_runtime; SELECT set_config('anna.actor_id','${actor}',false),set_config('anna.tenant_id','${tenant}',false)`);
+const cmd=async(k,p,id=randomUUID())=>(await q('SELECT * FROM business.run_commercial_command($1,$2::uuid,$3::jsonb)',[k,id,JSON.stringify(p)])).rows[0];
+const count=async(t)=>Number((await q('SELECT count(*) n FROM '+t)).rows[0].n);
+try{
+ await db.exec(`CREATE ROLE anna_business_runtime LOGIN NOINHERIT NOBYPASSRLS NOSUPERUSER;
+ CREATE TABLE public.app_users(id uuid PRIMARY KEY);
+ CREATE TABLE public.institutions(id uuid PRIMARY KEY,name text,status text);
+ CREATE TABLE public.platform_admins(user_id uuid PRIMARY KEY REFERENCES public.app_users);
+ INSERT INTO public.app_users VALUES ('${ids.owner}'),('${ids.editor}'),('${ids.viewer}'),('${ids.other}');`);
+ for(const f of ['001-foundation.sql','002-registry-write.sql'])await db.exec(readFileSync(path(f),'utf8'));
+ await db.exec(readFileSync(new URL('../provisioning.example.sql',import.meta.url),'utf8'));
+ for(const f of ['003-company-classifications.sql','004-institution-links.sql','010-crm.sql','011-catalog.sql','012-price-lists.sql','013-proposals.sql','014-proposal-workflow.sql'])await db.exec(readFileSync(path(f),'utf8'));
+ await db.exec(`INSERT INTO business.tenants(id,code,name,kind) VALUES ('${ids.tenant}','TST_COM','Ambiente Comercial Fictício','internal'),('${ids.otherTenant}','TST_EXT','Outro contexto','customer');
+ INSERT INTO business.tenant_memberships(tenant_id,user_id,role) VALUES ('${ids.tenant}','${ids.owner}','owner'),('${ids.tenant}','${ids.editor}','registry_editor'),('${ids.tenant}','${ids.viewer}','registry_viewer'),('${ids.otherTenant}','${ids.other}','owner');
+ INSERT INTO core.parties(id,tenant_id,kind,legal_name,cnpj_root,created_by) VALUES
+ ('${ids.seller}','${ids.tenant}','PJ','Empresa Emissora Fictícia','12ABC345','${ids.owner}'),
+ ('${ids.customer}','${ids.tenant}','PJ','Cliente Fictício','22ABC345','${ids.owner}'),
+ ('${ids.wrongCustomer}','${ids.tenant}','PJ','Outro Cliente Fictício','32ABC345','${ids.owner}');
+ INSERT INTO core.parties(id,tenant_id,kind,legal_name,cnpj_root,created_by) VALUES ('${ids.otherCompany}','${ids.tenant}','PJ','Outra empresa fictícia','42ABC345','${ids.owner}');
+ INSERT INTO business.companies(tenant_id,party_id) VALUES ('${ids.tenant}','${ids.seller}'),('${ids.tenant}','${ids.otherCompany}');
+ INSERT INTO business.party_roles(tenant_id,party_id,role) VALUES ('${ids.tenant}','${ids.customer}','customer');`);
+
+ const hr=readFileSync(path('050-hr-foundation.sql'),'utf8').split('CREATE TABLE business.hr_access_grants')[0].replace('BEGIN;','');await db.exec(hr);
+ const critical=readFileSync(path('069-critical-concurrency.sql'),'utf8').split('CREATE FUNCTION business.require_critical_serializable()')[1].split('CREATE TRIGGER stock_movement_serial')[0].split('CREATE TRIGGER financial_installment_serial')[0];
+ await db.exec('CREATE FUNCTION business.require_critical_serializable()'+critical);
+ for(const f of ['072-marketing-campaigns.sql','073-commercial-channels.sql','084-commercial-command-receipts.sql','094-marketing-command-receipts.sql'])await db.exec(readFileSync(path(f),'utf8'));
+ await as(ids.owner);await db.exec("SET default_transaction_isolation TO 'serializable'");
+ const day=(await q("SELECT (now() AT TIME ZONE 'America/Fortaleza')::date::text d,((now() AT TIME ZONE 'America/Fortaleza')::date-1)::text prior,((now() AT TIME ZONE 'America/Fortaleza')::date+1)::text future")).rows[0];
+ const run=async(k,p,id=randomUUID())=>(await q('SELECT * FROM business.run_marketing_command($1,$2::uuid,$3::jsonb)',[k,id,JSON.stringify(p)])).rows[0];
+ const twice=async(k,p)=>{const id=randomUUID(),first=await run(k,p,id);equal(first.reused,false,k);equal(await run(k,p,id),{item:first.item,reused:true},k+' retry');return first.item;};
+ const base={company_id:ids.seller,code:'MKT-TEST',name:'Campanha fictícia',objective:'Simulação sem divulgação',start_on:day.prior,end_on:day.future,budget:'100.01'};
+ const req=randomUUID(),first=await run('campaign_create',base,req),id=first.item.id;
+ equal(first.reused,false);equal(await run('campaign_create',base,req),{item:first.item,reused:true});
+ await reject(run('campaign_create',{...base,name:'Alteração'},req),'P0941');
+ await reject(run('channel_create',{company_id:ids.seller,code:'C1',name:'Canal',kind:'direct'},req),'P0941');
+ await reject(run('campaign_create',base),'23505');
+ await reject(run('campaign_create',{...base,company_id:ids.customer,code:'INV'}),'P0942');
+ await reject(run('campaign_create',{...base,code:'INV',budget:'1.001'}),'22023');
+ const transition=(revision,status)=>({id,revision,status,reason:'Teste fictício'});
+ const result={id,reported_on:day.d,revision:1,impressions:'100',leads:'10',conversions:'3',spend:'20.01',source_reference:'Apuração fictícia'};
+ await reject(run('campaign_result',result),'23514');
+ await twice('campaign_transition',transition(1,'active'));
+ await reject(run('campaign_transition',transition(2,'active')),'23514');
+ await twice('campaign_result',result);
+ await reject(run('campaign_result',{...result,reported_on:day.future}),'23514');
+ await reject(run('campaign_result',{...result,revision:2,conversions:'11'}),'23514');
+ await reject(run('campaign_result',{...result,revision:3}),'23514');
+ await twice('campaign_result',{...result,revision:2,impressions:'120',leads:'12',conversions:'4',spend:'25.02'});
+ await twice('campaign_transition',transition(2,'paused'));await twice('campaign_transition',transition(3,'active'));await twice('campaign_transition',transition(4,'completed'));
+ await reject(run('campaign_transition',transition(5,'active')),'23514');
+ await twice('campaign_result',{...result,reported_on:day.prior,spend:'5.01'});
+ equal(await count('business.marketing_daily_results'),3);
+ const total=(await q("SELECT sum(impressions)::text impressions,sum(leads)::text leads,sum(conversions)::text conversions,sum(spend)::text spend FROM (SELECT DISTINCT ON(reported_on) * FROM business.marketing_daily_results WHERE campaign_id=$1 ORDER BY reported_on,revision DESC)d",[id])).rows[0];
+ equal(total,{impressions:'220',leads:'22',conversions:'7',spend:'30.03'});
+ const category=(await cmd('category_create',{name:'Serviços fictícios'})).item.category_id;
+ const ci=(await cmd('item_create',{category_id:category,kind:'service',name:'Serviço fictício',description:'Teste',unit:'hour'})).item.item_id;
+ const list=(await cmd('list_create',{seller_id:ids.seller,name:'Tabela fictícia',segment:null,payment_terms:null})).item.list_id;
+ const price=(await cmd('price_create',{list_id:list,item_id:ci,unit_price:'100.01',valid_from:day.prior,valid_until:null})).item.entry_id;
+ const prop=(await cmd('proposal_create',{customer_id:ids.customer,list_id:list,opportunity_id:null,title:'Proposta fictícia',valid_until:day.future,payment_terms:'Teste',notes:'Teste',lines:[{price_entry_id:price,quantity:'1.000',discount_pct:'0.00'}]})).item.proposal_id;
+ const channel=(await twice('channel_create',{company_id:ids.seller,code:'C1',name:'Canal fictício',kind:'direct'})).id;
+ const channel2=(await twice('channel_create',{company_id:ids.otherCompany,code:'C2',name:'Outro canal fictício',kind:'partner'})).id;
+ const link={company_id:ids.seller,proposal_id:prop,channel_id:channel,campaign_id:id,reason:'Atribuição explícita'};
+ await reject(run('attribution_create',{...link,channel_id:channel2}),'23503');
+ const linkid=(await twice('attribution_create',link)).id;
+ await reject(run('attribution_create',link),'23505');
+ await twice('attribution_revoke',{id:linkid,reason:'Correção fictícia'});
+ await reject(run('attribution_revoke',{id:linkid,reason:'Outra correção'}),'P0942');
+ await twice('attribution_create',{...link,campaign_id:null});
+ equal(await count('business.commercial_attributions'),2);
+ equal(Number((await q('SELECT count(*) n FROM business.commercial_attributions WHERE revoked_at IS NULL')).rows[0].n),1);
+ equal(await count('business.commercial_orders'),0);
+ const receipts=await count('business.marketing_command_receipts');check(receipts>10);
+ await as(ids.editor);equal(await count('business.marketing_campaigns'),0);await reject(run('campaign_create',base,req),'42501');
+ await as(ids.viewer);equal(await count('business.commercial_channels'),0);await reject(run('channel_create',{company_id:ids.seller,code:'X',name:'Outro',kind:'direct'}),'42501');
+ await as(ids.other,ids.otherTenant);equal(await count('business.marketing_command_receipts'),0);await reject(run('campaign_create',base,req),'42501');
+ await db.exec('SET SESSION AUTHORIZATION postgres');await q("UPDATE core.parties SET status='inactive' WHERE id=$1",[ids.seller]);
+ await as(ids.owner);await reject(run('campaign_create',{...base,code:'BLOCK'}),'P0942');await reject(run('campaign_result',{...result,revision:3}),'P0942');equal(await count('business.marketing_command_receipts'),receipts);
+ console.log('Marketing simulation:',checks,'SQL checks; latest day revisions, BRL 30.03, attribution history, no order/payment.');
+}finally{await db.close();}

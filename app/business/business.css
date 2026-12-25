@@ -389,3 +389,11 @@ body:has(#painel:not([hidden])) .business-footer{padding:9px 12px;font-size:11px
 .business-portal-footer{text-align:center;padding:16px;font-size:.8rem;color:#52677c;}
 @media(max-width:1050px){.business-portal :is(#accounting-center,#customer-services) .filters,#ppu-content .filters,#pgr-content .filters,#sp-content .filters{grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media(max-width:600px){.business-portal :is(#portal-grants,#portal-documents,#accounting-center .business-grid,#customer-services .business-grid),.business-portal :is(#accounting-center,#customer-services) .filters,#ppu-content .filters,#pgr-content .filters,#sp-content .filters{grid-template-columns:minmax(0,1fr);}}
+
+/* Marketing: controles curtos lado a lado, sem expandir a página. */
+#painel :is(#marketing-content,#commercial-channels-content) .finance-fields{gap:9px 12px;margin:8px 0;}
+#painel :is(#marketing-content,#commercial-channels-content) .finance-fields label{min-width:0;}
+#painel :is(#marketing-content,#commercial-channels-content) .marketing-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px;}
+#painel :is(#marketing-content,#commercial-channels-content) .marketing-actions label{display:flex;align-items:center;gap:8px;margin:0;}
+#painel :is(#marketing-content,#commercial-channels-content) .marketing-actions input{width:auto;min-height:0;}
+#painel :is(#marketing-content,#commercial-channels-content) article{overflow-wrap:anywhere;min-width:0;}

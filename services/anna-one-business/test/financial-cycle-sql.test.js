@@ -18,7 +18,7 @@ const count=async(t)=>Number((await q('SELECT count(*) n FROM '+t)).rows[0].n);
 try{
  await db.exec(`CREATE ROLE anna_business_runtime LOGIN NOINHERIT NOBYPASSRLS NOSUPERUSER;
  CREATE TABLE public.app_users(id uuid PRIMARY KEY);
- CREATE TABLE public.institutions(id uuid PRIMARY KEY,name text,status text);
+ CREATE TABLE public.institutions(id uuid PRIMARY KEY,name text,status text); CREATE TABLE public.modules(id uuid PRIMARY KEY);
  CREATE TABLE public.platform_admins(user_id uuid PRIMARY KEY REFERENCES public.app_users);
  INSERT INTO public.app_users VALUES ('${ids.owner}'),('${ids.editor}'),('${ids.viewer}'),('${ids.other}');`);
  for(const f of ['001-foundation.sql','002-registry-write.sql'])await db.exec(readFileSync(path(f),'utf8'));
@@ -27,6 +27,9 @@ try{
  const critical=readFileSync(path('069-critical-concurrency.sql'),'utf8').split('CREATE FUNCTION business.require_critical_serializable()')[1].split('CREATE TRIGGER stock_movement_serial')[0];
  await db.exec('CREATE FUNCTION business.require_critical_serializable()'+critical);
  await db.exec(readFileSync(path('086-financial-command-receipts.sql'),'utf8'));
+ await db.exec(readFileSync(path('050-hr-foundation.sql'),'utf8').split('CREATE TABLE business.hr_access_grants')[0].replace('BEGIN;',''));
+ for(const f of ['074-unified-commercial-offers.sql','075-offer-contracting.sql','076-infinitepay-checkout.sql','077-infinitepay-confirmation.sql','078-infinitepay-contract-origin.sql','095-infinitepay-secure-reconciliation.sql'])await db.exec(readFileSync(path(f),'utf8'));
+
  await db.exec(`INSERT INTO business.tenants(id,code,name,kind) VALUES ('${ids.tenant}','TST_COM','Ambiente Comercial Fictício','internal'),('${ids.otherTenant}','TST_EXT','Outro contexto','customer');
  INSERT INTO business.tenant_memberships(tenant_id,user_id,role) VALUES ('${ids.tenant}','${ids.owner}','owner'),('${ids.tenant}','${ids.editor}','registry_editor'),('${ids.tenant}','${ids.viewer}','registry_viewer'),('${ids.otherTenant}','${ids.other}','owner');
  INSERT INTO core.parties(id,tenant_id,kind,legal_name,cnpj_root,created_by) VALUES

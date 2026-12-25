@@ -397,3 +397,10 @@ body:has(#painel:not([hidden])) .business-footer{padding:9px 12px;font-size:11px
 #painel :is(#marketing-content,#commercial-channels-content) .marketing-actions label{display:flex;align-items:center;gap:8px;margin:0;}
 #painel :is(#marketing-content,#commercial-channels-content) .marketing-actions input{width:auto;min-height:0;}
 #painel :is(#marketing-content,#commercial-channels-content) article{overflow-wrap:anywhere;min-width:0;}
+
+#painel #commercial-offers-content .finance-fields{gap:9px 12px;margin:8px 0;}
+#painel #commercial-offers-content .finance-fields label{min-width:0;}
+#painel #commercial-offers-content .marketing-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px;}
+#painel #commercial-offers-content .marketing-actions label{display:flex;align-items:center;gap:8px;margin:0;}
+#painel #commercial-offers-content .marketing-actions input{width:auto;min-height:0;}
+#painel #commercial-offers-content article{overflow-wrap:anywhere;min-width:0;}

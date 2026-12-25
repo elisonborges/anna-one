@@ -1,4 +1,4 @@
-import {commercialCommand,contractCommand,financialCommand,supplyCommand,fiscalCommand,managementCommand,personnelCommand,workopsCommand,advancedCommand,portalCommand} from './commercial-command.js';
+import {commercialCommand,contractCommand,financialCommand,supplyCommand,fiscalCommand,managementCommand,personnelCommand,workopsCommand,advancedCommand,portalCommand,marketingCommand} from './commercial-command.js';
 import {masterRegistryRoute} from './master-registry.js';
 import {liveness,cachedDatabaseHealth} from './health.js';
 import {displayConnectRoute} from './display-connect.js';
@@ -157,23 +157,22 @@ export default {async fetch(request,env){
   if(path==='/v1/marketing/campaigns'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),code=marketingCode(b.code),label=marketingText(b.name,150),objective=marketingText(b.objective,500),start=crmDate(b.start_on),end=crmDate(b.end_on);
    if(!UUID.test(b.company_id||'')||!code||!label||!objective||!start||!end||end<start||!marketingMoney(b.budget)||b.confirmed!==true)fail(400,'Confira campanha, período e orçamento.');
-   const r=await execute(sql,tenant,user,`INSERT INTO business.marketing_campaigns(tenant_id,company_id,code,name,objective,start_on,end_on,budget,operation_id,created_by) SELECT $1::uuid,$2::uuid,$3,$4,$5,$6::date,$7::date,$8::numeric,$9::uuid,$10::uuid WHERE business.hr_admin($1::uuid) AND EXISTS(SELECT 1 FROM business.companies c JOIN core.parties p ON p.tenant_id=c.tenant_id AND p.id=c.party_id WHERE c.tenant_id=$1::uuid AND c.party_id=$2::uuid AND p.status='active') ON CONFLICT DO NOTHING RETURNING id`,[tenant,b.company_id,code,label,objective,start,end,b.budget,op,user],true);if(r.role!=='owner')fail(403,'Marketing restrito ao proprietário.');if(!r.rows.length)fail(409,'Empresa indisponível ou campanha duplicada.');return send({item:r.rows[0]},201);
+   return await marketingCommand({execute,sql,tenant,user,fail,send},'campaign_create',op,{company_id:b.company_id,code,name:label,objective,start_on:start,end_on:end,budget:b.budget},true);
   }
   const marketingMatch=path.match(/^\/v1\/marketing\/campaigns\/([^/]+)\/(history|transition|results)$/);
   if(marketingMatch&&UUID.test(marketingMatch[1])&&request.method==='GET'&&marketingMatch[2]==='history'){
-   const r=await execute(sql,tenant,user,`SELECT jsonb_build_object('exists',EXISTS(SELECT 1 FROM business.marketing_campaigns WHERE tenant_id=$1::uuid AND id=$2::uuid),'events',COALESCE((SELECT jsonb_agg(to_jsonb(e) ORDER BY revision DESC) FROM (SELECT revision,status,reason,created_at FROM business.marketing_campaign_events WHERE tenant_id=$1::uuid AND campaign_id=$2::uuid LIMIT 500)e),'[]'::jsonb),'results',COALESCE((SELECT jsonb_agg(to_jsonb(d) ORDER BY reported_on DESC,revision DESC) FROM (SELECT reported_on::text,revision,impressions,leads,conversions,spend::text,source_reference,created_at FROM business.marketing_daily_results WHERE tenant_id=$1::uuid AND campaign_id=$2::uuid ORDER BY reported_on DESC,revision DESC LIMIT 1000)d),'[]'::jsonb)) AS data`,[tenant,marketingMatch[1]]);if(r.role!=='owner'||!r.rows[0]?.data?.exists)fail(403,'Campanha indisponível.');return send(r.rows[0].data);
+   const dayParam=new URL(request.url).searchParams.get('day'),day=dayParam?crmDate(dayParam):null;if(dayParam&&!day)fail(400,'Data inválida.');
+   const r=await execute(sql,tenant,user,`SELECT jsonb_build_object('exists',EXISTS(SELECT 1 FROM business.marketing_campaigns c JOIN core.parties p ON p.tenant_id=c.tenant_id AND p.id=c.company_id WHERE c.tenant_id=$1::uuid AND c.id=$2::uuid AND p.status='active'),'events',COALESCE((SELECT jsonb_agg(to_jsonb(e) ORDER BY revision DESC) FROM (SELECT revision,status,reason,created_at FROM business.marketing_campaign_events WHERE tenant_id=$1::uuid AND campaign_id=$2::uuid ORDER BY revision DESC LIMIT 500)e),'[]'::jsonb),'results',COALESCE((SELECT jsonb_agg(to_jsonb(d) ORDER BY reported_on DESC,revision DESC) FROM (SELECT reported_on::text,revision,impressions,leads,conversions,spend::text,source_reference,created_at FROM business.marketing_daily_results WHERE tenant_id=$1::uuid AND campaign_id=$2::uuid AND ($3::date IS NULL OR reported_on=$3::date) ORDER BY reported_on DESC,revision DESC LIMIT 1000)d),'[]'::jsonb)) AS data`,[tenant,marketingMatch[1],day]);if(r.role!=='owner'||!r.rows[0]?.data?.exists)fail(403,'Campanha indisponível.');return send(r.rows[0].data);
   }
   if(marketingMatch&&UUID.test(marketingMatch[1])&&request.method==='POST'&&marketingMatch[2]!=='history'){
    const b=await body(request),op=requestId(b),rev=b.revision;if(!Number.isInteger(rev)||rev<1||rev>2147483647||b.confirmed!==true)fail(400,'Confirme a revisão e o registro.');
-   let statement,params;
    if(marketingMatch[2]==='transition'){
     const reason=marketingText(b.reason,300);if(!reason||!['active','paused','completed','cancelled'].includes(b.status))fail(400,'Informe situação e justificativa.');
-    statement=`INSERT INTO business.marketing_campaign_events(tenant_id,company_id,campaign_id,revision,status,reason,operation_id,created_by) SELECT tenant_id,company_id,id,$3,$4,$5,$6::uuid,$7::uuid FROM business.marketing_campaigns WHERE tenant_id=$1::uuid AND id=$2::uuid AND business.hr_admin(tenant_id) ON CONFLICT DO NOTHING RETURNING revision`;params=[tenant,marketingMatch[1],rev,b.status,reason,op,user];
+    return await marketingCommand({execute,sql,tenant,user,fail,send},'campaign_transition',op,{id:marketingMatch[1],revision:rev,status:b.status,reason},true);
    }else{
     const day=crmDate(b.reported_on),source=marketingText(b.source_reference,200);if(!day||!source||![b.impressions,b.leads,b.conversions].every(marketingCount)||Number(b.conversions)>Number(b.leads)||!marketingMoney(b.spend))fail(400,'Confira data, métricas e referência.');
-    statement=`INSERT INTO business.marketing_daily_results(tenant_id,company_id,campaign_id,reported_on,revision,impressions,leads,conversions,spend,source_reference,operation_id,created_by) SELECT tenant_id,company_id,id,$3::date,$4,$5::bigint,$6::bigint,$7::bigint,$8::numeric,$9,$10::uuid,$11::uuid FROM business.marketing_campaigns WHERE tenant_id=$1::uuid AND id=$2::uuid AND business.hr_admin(tenant_id) ON CONFLICT DO NOTHING RETURNING revision`;params=[tenant,marketingMatch[1],day,rev,b.impressions,b.leads,b.conversions,b.spend,source,op,user];
+    return await marketingCommand({execute,sql,tenant,user,fail,send},'campaign_result',op,{id:marketingMatch[1],reported_on:day,revision:rev,impressions:b.impressions,leads:b.leads,conversions:b.conversions,spend:b.spend,source_reference:source},true);
    }
-   const r=await execute(sql,tenant,user,statement,params,true);if(r.role!=='owner')fail(403,'Marketing restrito ao proprietário.');if(!r.rows.length)fail(409,'Campanha indisponível ou registro duplicado.');return send({item:r.rows[0]},201);
   }
   if(path==='/v1/commercial-channels'&&request.method==='GET'){
    const company=new URL(request.url).searchParams.get('company');if(!UUID.test(company||''))fail(400,'Empresa inválida.');
@@ -182,16 +181,16 @@ export default {async fetch(request,env){
   }
   if(path==='/v1/commercial-channels'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),code=marketingCode(b.code),label=marketingText(b.name,150);if(!UUID.test(b.company_id||'')||!code||!label||!['direct','partner','retail','digital','marketplace','other'].includes(b.kind)||b.confirmed!==true)fail(400,'Confira os dados do canal.');
-   const r=await execute(sql,tenant,user,`INSERT INTO business.commercial_channels(tenant_id,company_id,code,name,kind,operation_id,created_by) SELECT $1::uuid,$2::uuid,$3,$4,$5,$6::uuid,$7::uuid WHERE business.hr_admin($1::uuid) AND EXISTS(SELECT 1 FROM business.companies c JOIN core.parties p ON p.tenant_id=c.tenant_id AND p.id=c.party_id WHERE c.tenant_id=$1::uuid AND c.party_id=$2::uuid AND p.status='active') ON CONFLICT DO NOTHING RETURNING id`,[tenant,b.company_id,code,label,b.kind,op,user],true);if(r.role!=='owner')fail(403,'Canais restritos ao proprietário.');if(!r.rows.length)fail(409,'Canal duplicado ou empresa indisponível.');return send({item:r.rows[0]},201);
+   return await marketingCommand({execute,sql,tenant,user,fail,send},'channel_create',op,{company_id:b.company_id,code,name:label,kind:b.kind},true);
   }
   if(path==='/v1/commercial-attributions'&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=marketingText(b.reason,200),campaign=b.campaign_id||null;if(![b.company_id,b.proposal_id,b.channel_id].every(v=>UUID.test(v||''))||(campaign&&!UUID.test(campaign))||!reason||b.confirmed!==true)fail(400,'Confirme proposta, canal e justificativa.');
-   const r=await execute(sql,tenant,user,`INSERT INTO business.commercial_attributions(tenant_id,company_id,proposal_id,channel_id,campaign_id,reason,operation_id,created_by) SELECT $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6,$7::uuid,$8::uuid WHERE business.hr_admin($1::uuid) AND EXISTS(SELECT 1 FROM business.proposals WHERE tenant_id=$1::uuid AND seller_id=$2::uuid AND id=$3::uuid) AND EXISTS(SELECT 1 FROM business.commercial_channels WHERE tenant_id=$1::uuid AND company_id=$2::uuid AND id=$4::uuid) AND ($5::uuid IS NULL OR EXISTS(SELECT 1 FROM business.marketing_campaigns WHERE tenant_id=$1::uuid AND company_id=$2::uuid AND id=$5::uuid)) ON CONFLICT DO NOTHING RETURNING id`,[tenant,b.company_id,b.proposal_id,b.channel_id,campaign,reason,op,user],true);if(r.role!=='owner')fail(403,'Atribuição restrita ao proprietário.');if(!r.rows.length)fail(409,'Vínculo ativo ou registro incompatível.');return send({item:r.rows[0]},201);
+   return await marketingCommand({execute,sql,tenant,user,fail,send},'attribution_create',op,{company_id:b.company_id,proposal_id:b.proposal_id,channel_id:b.channel_id,campaign_id:campaign,reason},true);
   }
   const channelRevoke=path.match(/^\/v1\/commercial-attributions\/([^/]+)\/revoke$/);
   if(channelRevoke&&UUID.test(channelRevoke[1])&&request.method==='POST'){
    const b=await body(request),op=requestId(b),reason=marketingText(b.reason,200);if(!reason||b.confirmed!==true)fail(400,'Confirme a desvinculação.');
-   const r=await execute(sql,tenant,user,`UPDATE business.commercial_attributions SET revoked_at=now(),revoked_by=$3::uuid,revoke_reason=$4,revoke_op=$5::uuid WHERE tenant_id=$1::uuid AND id=$2::uuid AND revoked_at IS NULL AND business.hr_admin(tenant_id) RETURNING id`,[tenant,channelRevoke[1],user,reason,op],true);if(r.role!=='owner')fail(403,'Atribuição restrita ao proprietário.');if(!r.rows.length)fail(409,'Vínculo indisponível.');return send({item:r.rows[0]},201);
+   return await marketingCommand({execute,sql,tenant,user,fail,send},'attribution_revoke',op,{id:channelRevoke[1],reason},false);
   }
   if(path==='/v1/commercial-dashboard'&&request.method==='GET'){
    const r=await execute(sql,tenant,user,`WITH opp AS (
@@ -2114,8 +2113,8 @@ SELECT COALESCE((SELECT jsonb_agg(to_jsonb(n) ORDER BY n.kind,n.label,n.id) FROM
   if(e?.code==='42501')return send({error:'Operação não autorizada.'},403);
   if(['40001','40P01'].includes(e?.code))return send({error:'Alteração concorrente. Atualize a estrutura antes de tentar novamente.'},409);
   if(e?.code==='23P01')return send({error:'Recurso indisponível ou competência encerrada. Atualize os registros antes de repetir.'},409);
-  if(e?.code==='P0841'||e?.code==='P0861'||e?.code==='P0871'||e?.code==='P0881'||e?.code==='P0891'||e?.code==='P0901'||e?.code==='P0911'||e?.code==='P0921'||e?.code==='P0931')return send({error:'Identificador já utilizado com dados diferentes. Confira e inicie uma nova operação.'},409);
-  if(e?.code==='P0912'||e?.code==='P0922'||e?.code==='P0932')return send({error:'Operação incompatível com concessão, situação, vigência, recurso ou intervalo. Consulte os registros.'},409);
+  if(e?.code==='P0841'||e?.code==='P0861'||e?.code==='P0871'||e?.code==='P0881'||e?.code==='P0891'||e?.code==='P0901'||e?.code==='P0911'||e?.code==='P0921'||e?.code==='P0931'||e?.code==='P0941')return send({error:'Identificador já utilizado com dados diferentes. Confira e inicie uma nova operação.'},409);
+  if(e?.code==='P0912'||e?.code==='P0922'||e?.code==='P0932'||e?.code==='P0942')return send({error:'Operação incompatível com concessão, situação, vigência, recurso ou intervalo. Consulte os registros.'},409);
   if(e?.code==='P0902')return send({error:'Operação de RH ou folha incompatível com a concessão, etapa, vínculo ou dados agregados. Consulte os registros.'},409);
   if(e?.code==='P0892')return send({error:'Operação gerencial incompatível com a revisão, competência, classificação ou partidas. Confira os registros.'},409);
   if(e?.code==='P0882')return send({error:'Operação incompatível com o documento, a evidência, a vigência ou o limite. Confira os registros.'},409);

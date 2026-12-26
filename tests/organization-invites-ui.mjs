@@ -11,13 +11,13 @@ async function pageFor(mode,width=360){
  let d,status=200;
  if(u.pathname.endsWith("/organization-invitation")){
   if(body.action==="inspect"){assert.equal(body.token,token);d=mode==="expired"?{error:"Convite indisponível"}:{invitation:{institution_name:"Escola fictícia",display_name:"Pessoa fictícia",email:recipient,requested_role:"teacher"}};if(mode==="expired")status=409}
-  else {assert.equal(body.action,"accept");assert.equal(route.request().headers().authorization,"Bearer test-jwt");d={ok:true,role:"teacher"}}
+  else {assert.equal(body.action,"accept");assert.equal(route.request().headers().authorization,"Bearer a.b.c");d={ok:true,role:"teacher"}}
  }else if(u.pathname.endsWith("/get-session"))d=session;
  else if(u.pathname.endsWith("/sign-up/email")){assert.equal(body.email,recipient);d={user:{email:recipient,emailVerified:false}}}
  else if(u.pathname.endsWith("/send-verification-otp"))d={ok:true};
  else if(u.pathname.endsWith("/verify-email")){assert.equal(body.otp,"123456");d={ok:true}}
  else if(u.pathname.endsWith("/sign-in/email")){assert.equal(body.email,recipient);session={user:{email:recipient,emailVerified:true}};d=session}
- else if(u.pathname.endsWith("/token"))d={token:"test-jwt"};
+ else if(u.pathname.endsWith("/token"))d={token:"a.b.c"};
  else if(u.pathname.endsWith("/sign-out")){session=null;d={ok:true}}
  else return route.abort();
  return route.fulfill({status,headers,contentType:"application/json",body:JSON.stringify(d)});

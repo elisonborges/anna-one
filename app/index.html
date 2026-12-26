@@ -1,5 +1,6 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0c2646"><title>AnnA Hub | AnnA One</title><link rel="icon" href="../assets/anna-symbol.svg" type="image/svg+xml"><link rel="stylesheet" href="../styles.css?v=dashboard083"><style>html:not(.anna-authenticated) body{visibility:hidden}#master-nav{display:none!important}#login-permissions-nav{display:none!important}#organization-users-nav{display:none!important}html[data-master-authorized="true"] #organization-users-nav,html[data-institution-authorized="true"] #organization-users-nav{display:block!important;visibility:visible!important}html[data-master-authorized="true"] #login-permissions-nav,html[data-institution-authorized="true"] #login-permissions-nav{display:block!important;visibility:visible!important}html[data-master-authorized="true"] #master-nav{display:block!important;visibility:visible!important}.dash-tile[hidden],.dash-group[hidden]{display:none!important}html:not([data-modules-authorized="true"]) .dash-tile,html:not([data-modules-authorized="true"]) .dash-group{display:none!important}.dash-tile .classroom-entry{display:inline-flex;align-items:center;justify-content:center;margin-top:8px;padding:10px 13px;border-radius:9px;background:#086cf3;color:#fff!important;text-decoration:none;font-weight:800;font-size:12px;min-height:38px}.dash-tile .classroom-entry:hover{background:#0756bf}.dash-tile .classroom-entry:focus-visible{outline:3px solid #ffbd36;outline-offset:3px}.hub-access-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:6px 0}.hub-access-row .access-summary{margin:0;flex:1 1 220px}#hub-access-retry{border:1px solid #9bb8d8;border-radius:7px;background:#fff;color:#0c2646;padding:7px 12px;font:inherit;font-size:12px;font-weight:700;white-space:nowrap}#hub-access-retry[hidden]{display:none!important}</style><script type="module">
 import {masterConfirmed,institutionContext,withDedicatedModule,analyticsConfirmed} from './hub-access-policy.mjs?v=1.0';
+import {sessionActor,tokenSubject,freshSdkToken} from './master-session-binding.mjs?v=1.0';
 const root=document.documentElement,account=document.getElementById('anna-account-email'),role=document.getElementById('anna-account-role'),retry=document.getElementById('hub-access-retry'),signout=document.getElementById('anna-signout'),masterNav=document.getElementById('master-nav'),connectNav=document.getElementById('connect-governance-nav');
 const authority='https://anna-one-auditoria.elisonborg.workers.dev',authOrigin='https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth';
 let auth=null,generation=0,signingOut=false,refreshing=false,hiddenAt=0,bus=null;
@@ -13,15 +14,8 @@ function resetAccess(label='Verificando permissões…'){
  role.textContent=label;retry.hidden=true;emit();
 }
 const timeout=(promise,ms=12000)=>new Promise((resolve,reject)=>{const t=setTimeout(()=>reject(Error('Tempo excedido')),ms);Promise.resolve(promise).then(v=>{clearTimeout(t);resolve(v)},e=>{clearTimeout(t);reject(e)});});
-const jwtLike=v=>typeof v==='string'&&v.split('.').length===3&&v.split('.').every(Boolean);
 async function readJson(url,jwt,method='GET'){
  try{const r=await fetch(url,{method,headers:{Authorization:'Bearer '+jwt},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)});return r.ok?await r.json():null;}catch{return null;}
-}
-async function sessionToken(session){
- let jwt=session?.data?.session?.access_token||session?.data?.session?.token;
- if(jwtLike(jwt))return jwt;
- try{const r=await fetch(authOrigin+'/token',{credentials:'include',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)});if(r.ok){const d=await r.json();jwt=typeof d==='string'?d:d?.token||d?.data?.token||d?.access_token;}}catch{}
- return jwtLike(jwt)?jwt:null;
 }
 function login(signedOut=false){location.replace(signedOut?'./login-neon.html?signed_out=1':'./login-neon.html?next=dashboard');}
 async function refreshAccess(){
@@ -35,32 +29,40 @@ async function refreshAccess(){
   const user=session?.data?.user||session?.data?.session?.user;
   if(!user){resetAccess('Sessão encerrada');root.classList.remove('anna-authenticated');login();return;}
   root.classList.add('anna-authenticated');account.textContent=user.email||'Usuário autenticado';
-  const jwt=await sessionToken(session);if(!active())return;
-  if(!jwt){role.textContent='Conta autenticada · não foi possível verificar a autorização';retry.hidden=false;return;}
+  const actor=sessionActor(session);if(!actor)throw Error('Identidade não confirmada');
+  const credential=await freshSdkToken(auth,actor),jwt=credential.token;if(!active())return;
+  if(tokenSubject(jwt)!==actor.id)throw Error('Credencial de outra identidade');
+  const sameActor=async()=>{const current=sessionActor(await timeout(auth.getSession()));return current?.id===actor.id&&current.email===actor.email;};
   // Master and institutional claims are independent, bounded and validated by their source.
   const [master,institutional]=await Promise.all([readJson(authority+'/v1/admin/authorize',jwt),readJson(authority+'/v1/institution/me',jwt)]);
   if(!active())return;
   const isMaster=masterConfirmed(master),context=institutionContext(institutional);
+  let modules=context?.modules||[],connectAllowed=false;
+  if(!isMaster){
+   const [sd,analytics,connect]=await Promise.all([
+    readJson('https://anna-service-desk-api.elisonborg.workers.dev/api/v1/auth/access',jwt,'POST'),
+    readJson('https://anna-analytics.elisonborg.workers.dev/v1/portal/context',jwt),
+    context?.adminIds.length?readJson('https://tnvghprwltbziivlxeod.supabase.co/functions/v1/anna-connect-institutions?mode=governance_context',jwt):Promise.resolve(null)
+   ]);
+   modules=withDedicatedModule(modules,'service-desk',sd?.authorized===true);
+   modules=withDedicatedModule(modules,'anna-analytics',analyticsConfirmed(analytics));
+   connectAllowed=connect?.authorized===true&&Array.isArray(connect.institutions)&&connect.institutions.some(x=>context.adminIds.includes(x?.id||x?.institution_id));
+  }
+  // Never publish the old account's projection after an asynchronous account change.
+  if(!active())return;
+  if(!await sameActor())throw Error('Sessão mudou durante a consulta');
+  if(!active())return;
   root.dataset.masterAuthorized=String(isMaster);
   root.dataset.institutionAuthorized=String(!!context?.adminIds.length);
   if(isMaster){masterNav.hidden=false;role.textContent='Administrador Master · AnnA One';}
   else role.textContent=context?.label||'Conta autenticada · verificação institucional indisponível';
-  if(context){window.annaInstitutions=context.institutions;window.annaInstitution=context.institutions.length===1?context.institutions[0]:null;window.annaAuthorizedModules=context.modules;}
+  if(context){window.annaInstitutions=context.institutions;window.annaInstitution=context.institutions.length===1?context.institutions[0]:null;}
+  window.annaAuthorizedModules=modules;
+  if(connectAllowed){connectNav.hidden=false;connectNav.style.display='block';}
   emit();
-  // Dedicated modules are NEVER taken from the aggregate list; only explicit successful probes.
-  // Service Desk and Analytics remain independent of each other and of a failed aggregate lookup.
-  if(!isMaster){
-   const sd=readJson('https://anna-service-desk-api.elisonborg.workers.dev/api/v1/auth/access',jwt,'POST').then(d=>{if(!active())return;window.annaAuthorizedModules=withDedicatedModule(window.annaAuthorizedModules,'service-desk',d?.authorized===true);emit();});
-   const analytics=readJson('https://anna-analytics.elisonborg.workers.dev/v1/portal/context',jwt).then(scope=>{if(!active())return;window.annaAuthorizedModules=withDedicatedModule(window.annaAuthorizedModules,'anna-analytics',analyticsConfirmed(scope));emit();});
-   const connect=context?.adminIds.length?readJson('https://tnvghprwltbziivlxeod.supabase.co/functions/v1/anna-connect-institutions?mode=governance_context',jwt).then(grant=>{
-    if(!active())return;
-    if(grant?.authorized===true&&Array.isArray(grant.institutions)&&grant.institutions.length){connectNav.hidden=false;connectNav.style.display='block';}
-   }):Promise.resolve();
-   await Promise.all([sd,analytics,connect]);
-  }
   if(active())retry.hidden=false; // manual revalidation is always available, no new polling.
  }catch{
-  if(active()){resetAccess('Não foi possível verificar a sessão. Atualize os acessos.');root.classList.add('anna-authenticated');retry.hidden=false;}
+  if(active()){resetAccess('Não foi possível verificar a sessão. Atualize os acessos.');account.textContent='Conta não confirmada';root.classList.add('anna-authenticated');retry.hidden=false;}
  }finally{if(active())refreshing=false;}
 }
 retry.addEventListener('click',()=>{if(!refreshing&&!signingOut)void refreshAccess();});

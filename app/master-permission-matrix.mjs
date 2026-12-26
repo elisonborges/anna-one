@@ -93,7 +93,7 @@ export function mountModuleMatrix({document,select,host,status,read,write,confir
   if(!id){status.textContent='Selecione uma instituição.';return;}
   status.textContent='Consultando matriz da instituição…';
   try{const data=validateInstitutionPayload(await read(path(id)),id);if(g!==generation||select.value!==id)return;loaded=data;status.textContent='Matriz consultada. Concessões manuais e comerciais não equivalem à autorização individual.';render();if(userSubmit)userSubmit.disabled=busy;}
-  catch{if(g===generation){status.textContent='Não foi possível confirmar a matriz. Atualize a consulta; nenhuma alteração foi feita.';loaded=null;render();}}
+  catch(e){if(g===generation){status.textContent='Não foi possível confirmar a matriz. '+(e instanceof Error?e.message:'Atualize a consulta.')+' Nenhuma alteração foi feita.';loaded=null;render();}}
  }
  async function change(m,observed){
   if(busy||!loaded||!write)return;

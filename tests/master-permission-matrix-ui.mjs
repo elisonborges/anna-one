@@ -7,9 +7,9 @@ const css=masterHtml.match(/<style id="master-permission-matrix-style">([\s\S]*?
 const fixture=String.raw`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:12px;font:14px Arial} ${css}</style></head><body><select id="org"><option value="">Selecione</option><option value="a">AnnA fictícia</option><option value="b">Filial fictícia</option></select><div id="status"></div><form id="lookup"><input id="email" type="email" required><button id="lookup-submit">Consultar login</button></form><p id="lookup-status"></p><div id="host"></div><script type="module">
 import {mountModuleMatrix} from '/app/master-permission-matrix.mjs';
 const orgs={a:{id:'a',name:'AnnA fictícia',status:'active'},b:{id:'b',name:'Filial fictícia',status:'active'}},base={id:'m1',code:'labpc',name:'LabPC',status:'available',enabled:false,commercial_enabled:false,effective_enabled:false,parent_allowed:true};
-let grants={a:false,b:true};window.fixtureWrites=0;window.fixtureConfirm=true;window.fixtureDelay=false;window.fixtureContradiction=false;
+let grants={a:false,b:true};window.fixtureWrites=0;window.fixtureConfirm=true;window.fixtureDelay=false;window.fixtureContradiction=false;window.fixtureReads=[];
 const payload=id=>({institution:orgs[id],modules:[{...base,enabled:grants[id],effective_enabled:grants[id],parent_allowed:id==='a'},{...base,id:'m2',code:'anna-display',name:'AnnA Display',enabled:grants[id],commercial_enabled:true,effective_enabled:true,parent_allowed:id==='a'},{...base,id:'m3',code:'service-desk',name:'Service Desk'},{...base,id:'m4',code:'agenda',name:'Agenda',parent_allowed:false}]});
-async function read(path){if(path.includes('?')){const p=new URLSearchParams(path.split('?')[1]);return {institution_id:p.get('institution_id'),institution_status:'active',user:{id:'u',email:p.get('email'),active:true,role:'institution_admin'},modules:payload(p.get('institution_id')).modules.map(m=>({id:m.id,code:m.code,user_enabled:false,institution_enabled:m.effective_enabled,effective:false}))};}
+async function read(path){window.fixtureReads.push(path);if(path.includes('?')){const p=new URLSearchParams(path.split('?')[1]);return {institution_id:p.get('institution_id'),institution_status:'active',user:{id:'u',email:p.get('email'),active:true,role:'institution_admin'},modules:payload(p.get('institution_id')).modules.map(m=>({id:m.id,code:m.code,user_enabled:false,institution_enabled:m.effective_enabled,effective:false}))};}
  const id=path.split('/')[4];if(window.fixtureDelay&&id==='a')await new Promise(r=>setTimeout(r,300));return payload(id);}
  let separateDisplayManual=true;
  const origin=payload; // act on the manual source of the selected exact module, not the commercial source.
@@ -25,7 +25,7 @@ try{
   const sel=page.locator('#org'),row=code=>page.locator('tr[data-module-code="'+code+'"]');
   // A late response from organization A may not replace the selected organization B.
   await page.evaluate(()=>{window.fixtureDelay=true;});await sel.selectOption('a');await sel.selectOption('b');
-  await page.getByText(/Filial fictícia · Ativa/).waitFor();await page.waitForTimeout(350);
+  try{await page.getByText(/Filial fictícia · Ativa/).waitFor({timeout:5000});}catch(e){console.log('Fixture read state:',await page.evaluate(()=>({reads:window.fixtureReads,body:document.body.innerText,selected:document.querySelector('#org').value})),errors);throw e;}await page.waitForTimeout(350);
   assert.match(await page.locator('.pm-matrix>p').innerText(),/Filial fictícia/);assert.match(await row('labpc').innerText(),/Bloqueio da matriz/);
   await page.evaluate(()=>{window.fixtureDelay=false;});await sel.selectOption('a');await page.getByText(/AnnA fictícia · Ativa/).waitFor();
   assert.equal(await row('service-desk').getByRole('button').isEnabled(),false);assert.equal(await row('agenda').getByRole('button').isEnabled(),false);

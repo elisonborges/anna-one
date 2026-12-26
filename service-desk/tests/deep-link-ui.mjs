@@ -26,7 +26,7 @@ async function pageFor(mode,width){
    if(p.endsWith('/notifications'))return route.fulfill({status:200,headers,body:JSON.stringify({items:[],unread:0})});
    return route.fulfill({status:403,headers,body:'{}'});
   }
-  if(url.origin===site){const path=resolve(repo,'.'+(p.endsWith('/')?p+'index.html':p));if(!path.startsWith(repo+'/')||!existsSync(path))return route.fulfill({status:404,body:''});return route.fulfill({status:200,contentType:({'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml'}[extname(path)]||'text/plain'),body:readFileSync(path)});}
+  if(url.origin===site){const path=resolve(repo,'.'+(p.endsWith('/')?p+'index.html':p));if(!path.startsWith(repo+'/')||!existsSync(path))return route.fulfill({status:404,body:''});return route.fulfill({status:200,contentType:({'.html':'text/html','.css':'text/css','.js':'application/javascript','.mjs':'application/javascript','.svg':'image/svg+xml'}[extname(path)]||'text/plain'),body:readFileSync(path)});}
   return route.fulfill({status:404,body:''});
  });
  return {page,calls,errors};

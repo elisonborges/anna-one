@@ -1,5 +1,5 @@
 # AnnA Classroom — continuidade atual (22/12/2026)
-**Referência vigente: v0.3.7 — piloto institucional publicado.** As anotações abaixo de novembro são históricas, não descrevem a implantação atual.
+**Referência vigente: v0.3.8 — piloto institucional publicado.** Integração EduPlay: referência revogável de jogos, missões, aulas interativas e Study Lab validada no servidor e vinculada como rascunho. Sem sincronização de notas, sem cadastros duplicados. As anotações abaixo de novembro são históricas, não descrevem a implantação atual.
 
 - Repositório oficial: `elisonborges/anna-one/modules/anna-classroom`. API existente Render Free; frontend mesmo domínio Portal e Worker Cloudflare legado para ponte EduPlay. Identidade exclusiva Portal.
 - Etapas 01–07 entregam identidade e escopo institucional, atribuições docentes, acesso estudante/entregas, avaliações e devolutivas, biblioteca, avisos Connect/Display, revisão de privilégios e apresentação. Ver `docs/ETAPA_01_2026-12-22.md` até `docs/ETAPA_07_2026-12-22.md`.

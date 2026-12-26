@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parents[2]
 ORIGIN="https://annaone.com.br"
 AO="2a17b944-5d32-426a-b73d-8ae2a870db86"
 OTHER="00000000-0000-4000-8000-000000000031"
-AUTH_JS="""export function createAuthClient(){return {getSession:async()=>({data:{user:{email:"fixture@example.invalid"},session:{access_token:"abc.def.ghi"}}}),signOut:async()=>({})}}"""
+AUTH_JS="""export function createAuthClient(){return {getSession:async()=>({data:{user:{id:"fixture",email:"fixture@example.invalid"},session:{access_token:"x.eyJzdWIiOiJmaXh0dXJlIiwiZXhwIjo0MTAyNDQ0ODAwfQ.x"}}}),signOut:async()=>({})}}"""
 def run():
  with sync_playwright() as p:
   browser=p.chromium.launch(headless=True,args=["--no-sandbox"])
@@ -28,7 +28,7 @@ def run():
      return answer({"authorized":True,"institutions":[{"id":OTHER,"name":"Outra instituição fictícia","role":"manager"}],"modules":[{"code":"anna-analytics","name":"AnnA Analytics"},{"code":"labmanager","name":"AnnA Infra"}]})
     if path=="/api/v1/auth/access":return answer({"authorized":False},403)
     if path=="/v1/portal/context" and u.hostname=="anna-analytics.elisonborg.workers.dev":
-     assert req.method=="GET" and req.all_headers().get("authorization")=="Bearer abc.def.ghi"
+     assert req.method=="GET" and req.all_headers().get("authorization")=="Bearer x.eyJzdWIiOiJmaXh0dXJlIiwiZXhwIjo0MTAyNDQ0ODAwfQ.x"
      context_calls.append(mode[0])
      if mode[0]=="allow":return answer({"authenticated":True,"master":False,"institutions":[{"id":AO,"role":"consultation","permissions":{"report":True}}]})
      if mode[0]=="malformed":return answer({"authenticated":True,"master":False,"institutions":[{"id":AO,"role":"consultation","permissions":{"report":False}}]})

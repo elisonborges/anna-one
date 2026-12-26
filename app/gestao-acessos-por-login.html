@@ -12,80 +12,86 @@ button:disabled{opacity:.5;cursor:not-allowed}button:focus-visible,input:focus-v
 .module input{width:20px;height:20px;flex:none;margin:2px 0}.module small{display:block;font-weight:400;color:#5c7186}
 #status{white-space:pre-wrap}.error{color:#a32627}.ok{color:#127043}
 @media(max-width:640px){.row,.modules{grid-template-columns:1fr}}
-</style><script defer src="https://annaone.com.br/assets/anna-virtual-widget.js?v=1"></script><link rel="icon" href="https://annaone.com.br/assets/anna-symbol.svg" type="image/svg+xml">
-</head><body><header><h1>AnnA One · Permissões por login</h1><a href="./admin-master-preview.html#permissoes">Voltar à Administração Master</a></header>
+header{padding:12px 4vw;gap:12px}header .brand{display:flex;align-items:center;gap:10px}header .brand img{width:38px;height:38px}.brand small{display:block;color:#c4dff6;font-size:11px}.module{justify-content:space-between;align-items:center;gap:12px;min-width:0}.module>div{min-width:0;overflow-wrap:anywhere}.module button{font-size:12px;padding:7px 9px;white-space:nowrap}main{max-width:1200px;padding:18px 16px}section{padding:16px}footer{text-align:center;padding:16px;color:#506681;font-size:12px}footer a{color:#086cf3}#editor[hidden]{display:none!important} @media(max-width:640px){header h1{font-size:17px}.module{flex-wrap:wrap}.module button{width:auto}}</style><script defer src="https://annaone.com.br/assets/anna-virtual-widget.js?v=1"></script><link rel="icon" href="https://annaone.com.br/assets/anna-symbol.svg" type="image/svg+xml">
+</head><body><header><a class="brand" href="./"><img src="../assets/anna-symbol.svg" alt="AnnA One"><span><strong>AnnA One</strong><small>Tecnologia e educação juntas</small></span></a><h1>Permissões por login</h1><a id="master-back" href="./admin-master-preview.html#permissoes">Voltar ao painel</a></header>
 <main><section><h2>1. Selecionar instituição e usuário</h2>
-<p class="muted">O Master pode gerenciar instituições autorizadas. O administrador institucional só pode atribuir módulos da própria instituição. As regras são validadas no servidor.</p>
+<p class="muted">O Master gerencia o escopo autorizado. O administrador institucional atribui somente os módulos permitidos da organização. Selecione o login e confira o contexto; cada alteração exige confirmação, releitura e validação do servidor.</p>
 <div class="row"><label>Instituição<select id="institution"><option value="">Selecione…</option></select></label><label>Login do usuário<input type="email" id="email" placeholder="usuario@escola.com.br" autocomplete="off"></label></div>
 <button id="consult" type="button">Consultar módulos do login</button><p id="status" role="status" aria-live="polite">Carregando sessão…</p>
 </section><section id="editor" hidden><h2 id="account">2. Módulos do usuário</h2>
-<p class="muted">A marcação individual não altera a autorização da instituição. Somente módulos previamente autorizados podem ser marcados.</p>
-<div id="modules" class="modules"></div><p class="muted" id="changes"></p></section></main>
+<p class="muted">Cada ação altera apenas a concessão individual do vínculo informado, sem alterar a autorização institucional. A condição da matriz e as regras específicas de cada módulo continuam válidas.</p>
+<div id="modules" class="modules"></div><p class="muted" id="changes"></p></section></main><footer>AnnA One · Tecnologia e educação juntas · <a href="./">Portal principal</a></footer>
 <script type="module">
-const worker='https://anna-one-auditoria.elisonborg.workers.dev', $=id=>document.getElementById(id);
-const api='/v1/admin/user-modules';
-let auth,session,loadKey='',institutionId='';
-const status=(message,error=false)=>{ $('status').textContent=message;$('status').className=error?'error':'ok'; };
+import {validateIndividualPayload} from './master-permission-matrix.mjs?v=2.0';
+const worker='https://anna-one-auditoria.elisonborg.workers.dev', authOrigin='https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth', $=id=>document.getElementById(id),api='/v1/admin/user-modules';
+let auth,actorEmail='',master=false,generation=0,busy=false,loaded=null,scope=new Set();
+const status=(message,error=false)=>{$('status').textContent=message;$('status').className=error?'error':'ok';};
+const jwtLike=t=>typeof t==='string'&&t.split('.').length===3&&t.split('.').every(Boolean);
 async function jwt(){
- const result=await auth.getSession(),s=result?.data?.session;
- let t=s?.access_token||s?.token;
- if(typeof t==='string'&&t.split('.').length===3)return t;
- for(const k of ['getJWTToken','getJwtToken','token']){
-  if(typeof auth[k]==='function'){
-   try{const r=await auth[k]();t=typeof r==='string'?r:r?.token||r?.data?.token||r?.data?.jwt||r?.data?.access_token;
-   if(typeof t==='string'&&t.split('.').length===3)return t}catch{}
-  }
- }
+ const result=await auth.getSession(),s=result?.data?.session,u=result?.data?.user||s?.user;if(!u)throw Error('Entre pelo Portal AnnA One.');
+ actorEmail=String(u.email||'').toLowerCase();let t=s?.access_token||s?.token;
+ if(jwtLike(t))return t;
+ for(const k of ['getJWTToken','getJwtToken','token'])if(typeof auth[k]==='function'){try{const r=await auth[k]();t=typeof r==='string'?r:r?.token||r?.data?.token||r?.data?.jwt||r?.data?.access_token;if(jwtLike(t))return t;}catch{}}
+ try{const r=await fetch(authOrigin+'/token',{credentials:'include',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)}),d=await r.json();t=typeof d==='string'?d:d?.token||d?.data?.token||d?.access_token;if(r.ok&&jwtLike(t))return t;}catch{}
  throw Error('Faça login no Portal AnnA One para continuar.');
 }
 async function request(path,method='GET',data){
- const token=await jwt();
- const r=await fetch(worker+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+token,...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
- let body;try{body=await r.json()}catch{body={error:'Resposta inválida do servidor'}}
- if(!r.ok)throw Error(r.status===404&&path.startsWith(api)?'A API de permissões individuais ainda não está ativada no Worker.':(body.error||'HTTP '+r.status));
- return body;
+ const token=await jwt();const r=await fetch(worker+path,{method,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+token,...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+ let body;try{body=await r.json()}catch{throw Error('Resposta inválida do servidor');}
+ if(!r.ok)throw Error('Consulta ou operação não autorizada/indisponível (HTTP '+r.status+').');return body;
+}
+const context=()=>({id:$('institution').value,email:$('email').value.trim().toLowerCase()});
+const endpoint=({id,email})=>api+'?'+new URLSearchParams({institution_id:id,email});
+const canChange=(data,m,desired)=>data.institution_status==='active'&&data.user.active===true&&(master||(actorEmail&&actorEmail!==String(data.user.email).toLowerCase()&&data.user.role!=='institution_admin'))&&(desired?m.code!=='service-desk'&&m.institution_enabled===true&&m.status==='available':m.user_enabled===true);
+function clear(){generation++;loaded=null;$('editor').hidden=true;$('modules').replaceChildren();$('changes').textContent='';}
+function lock(v){busy=v;$('institution').disabled=v;$('email').disabled=v;$('consult').disabled=v||!scope.size;for(const b of $('modules').querySelectorAll('button'))b.disabled=v||b.dataset.eligible!=='true';}
+function span(tag,t,cls){const n=document.createElement(tag);n.textContent=t;if(cls)n.className=cls;return n;}
+function render(){
+ $('modules').replaceChildren();if(!loaded){$('editor').hidden=true;return;}
+ const {data,query}=loaded;$('account').textContent='2. '+data.user.email+' · '+data.user.role+' · vínculo '+(data.user.active?'ativo':'inativo');
+ $('changes').textContent='A concessão individual não altera a autorização institucional. A consulta não confirma a matriz, o acesso Master global nem a validação operacional do módulo.';
+ for(const m of data.modules){
+  const row=span('article','','module'),text=span('div',''),title=span('strong',m.name||m.code);
+  const meta=span('small','Instituição: '+(m.institution_enabled===true?'concedida na consulta':'não confirmada')+' · Individual: '+(m.user_enabled?'concedida':'não concedida')+' · Retorno da API: '+(m.effective?'condição local positiva':'condição local negativa'));
+  const btn=span('button',m.user_enabled?'Revogar individual':'Conceder individual');btn.type='button';const desired=!m.user_enabled;btn.dataset.eligible=String(canChange(data,m,desired));btn.disabled=busy||btn.dataset.eligible!=='true';
+  btn.onclick=()=>void change(query,m,desired);text.append(title,meta);row.append(text,btn);$('modules').append(row);
+ }
+ $('editor').hidden=false;
+}
+async function consult(){
+ if(busy)return;clear();const g=generation,query=context();if(!scope.has(query.id)||!query.email||!$('email').checkValidity()){status('Selecione instituição autorizada e informe login válido.',true);return;}
+ lock(true);status('Consultando concessões do login informado…');
+ try{const data=validateIndividualPayload(await request(endpoint(query)),query.id,query.email);if(g!==generation)return;loaded={data,query};render();status('Consulta concluída. Alterações exigem confirmação e consulta atualizada.');}
+ catch{if(g===generation)status('Login ou instituição não confirmados. Nenhuma alteração foi feita.',true);}
+ finally{lock(false);}
+}
+async function change(query,m,desired){
+ if(busy||!loaded||context().id!==query.id||context().email!==query.email||!canChange(loaded.data,m,desired))return;
+ const name=$('institution').selectedOptions[0]?.textContent||'instituição selecionada';
+ if(!confirm((desired?'Conceder':'Revogar')+' '+(m.name||m.code)+' para '+query.email+' em '+name+'? Apenas a concessão individual deste vínculo será alterada.'))return;
+ const g=generation,prior=loaded.data;let attempted=false;lock(true);status('Revalidando a concessão antes de alterar…');
+ try{
+  const current=validateIndividualPayload(await request(endpoint(query)),query.id,query.email),fresh=current.modules.find(x=>x.id===m.id&&x.code===m.code);
+  if(g!==generation||context().id!==query.id||context().email!==query.email||!fresh||current.user.id!==prior.user.id||current.user.role!==prior.user.role||fresh.user_enabled!==m.user_enabled||fresh.institution_enabled!==m.institution_enabled||fresh.status!==m.status||!canChange(current,fresh,desired))throw Error('A condição mudou. Consulte novamente.');
+  attempted=true;await request(endpoint(query),'PUT',{module_id:m.id,enabled:desired});
+  const after=validateIndividualPayload(await request(endpoint(query)),query.id,query.email);
+  if(after.user.id!==current.user.id||after.modules.find(x=>x.id===m.id)?.user_enabled!==desired)throw Error('Resultado não confirmado.');
+  loaded={data:after,query};render();status('Concessão individual '+(desired?'registrada':'revogada')+' e conferida no servidor.');
+ }catch(e){clear();status(attempted?'Resultado não confirmado. Consulte novamente antes de decidir; não repita automaticamente.':e.message+' Nenhuma alteração enviada.',true);}
+ finally{lock(false);}
 }
 async function init(){
- try{
-  const sdk=await import('https://esm.sh/@neondatabase/auth@0.5.0-beta?bundle');
-  auth=sdk.createAuthClient('https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth');
-  await jwt();
-  status('Sessão encontrada. Escolha a instituição e o login.');
-  try{
-   const res=await request(api);
-   const list=Array.isArray(res)?res:Array.isArray(res.items)?res.items:[];
-   list.forEach(i=>{const o=document.createElement('option');o.value=i.id;o.textContent=i.name;$('institution').append(o)});
-  }catch{
-   status('Não foi possível carregar instituições autorizadas. Verifique se a integração do Worker está ativa.',true);
-  }
- }catch(e){status(e.message,true)}
+ lock(true);try{
+  const sdk=await import('https://esm.sh/@neondatabase/auth@0.5.0-beta?bundle');auth=sdk.createAuthClient(authOrigin);await jwt();
+  const [res,decision]=await Promise.all([request(api),request('/v1/admin/authorize').catch(()=>null)]);
+  master=decision?.authenticated===true&&decision.admin_authorized===true;
+  const list=Array.isArray(res)?res:res?.items;if(!Array.isArray(list)||!list.length)throw Error('Nenhuma instituição autorizada.');
+  for(const i of list){if(!i?.id||!i?.name||scope.has(i.id))continue;scope.add(i.id);$('institution').add(new Option(i.name,i.id));}
+  status('Escolha a instituição e informe o login existente.');if(!master)$('master-back').href='./';
+ }catch(e){status(e.message,true);}finally{lock(false);}
 }
-$('consult').addEventListener('click',async()=>{
- const inst=$('institution').value,email=$('email').value.trim().toLowerCase();
- $('editor').hidden=true;
- if(!inst||!email){status('Selecione a instituição e informe o login.',true);return}
- $('consult').disabled=true;status('Consultando permissões…');
- try{
-  const data=await request(api+'?institution_id='+encodeURIComponent(inst)+'&email='+encodeURIComponent(email));
-  institutionId=inst;loadKey=email;
-  $('modules').replaceChildren();
-  $('account').textContent='2. Módulos de '+data.user.email+' · '+data.user.role;
-  for(const m of data.modules||[]){
-   const allowed=m.institution_enabled&&m.status==='available'&&data.institution_status==='active'&&data.user.active;
-   const l=document.createElement('label');l.className='module';
-   const c=document.createElement('input');c.type='checkbox';c.checked=!!m.user_enabled;c.disabled=!allowed;
-   const v=document.createElement('span');v.textContent=m.name;
-   const hint=document.createElement('small');hint.textContent=allowed?'Autorizado pela instituição':'Não autorizado pela instituição / indisponível';
-   v.append(hint);l.append(c,v);$('modules').append(l);
-   c.addEventListener('change',async()=>{
-    const enabled=c.checked;c.disabled=true;status('Salvando…');
-    try{await request(api+'?institution_id='+encodeURIComponent(institutionId)+'&email='+encodeURIComponent(loadKey),'PUT',{module_id:m.id,enabled});status('Permissão individual salva para '+loadKey+'.');}
-    catch(e){c.checked=!enabled;status('Não foi possível salvar: '+e.message,true)}
-    finally{c.disabled=!allowed}
-   });
-  }
-  $('editor').hidden=false;status('Consulta concluída. Selecione os módulos permitidos para este login.');
- }catch(e){status(e.message,true)}finally{$('consult').disabled=false}
-});
+$('institution').addEventListener('change',()=>{clear();status('Instituição alterada. Faça uma nova consulta.');});
+$('email').addEventListener('input',()=>{clear();status('Login alterado. Faça uma nova consulta.');});
+$('consult').addEventListener('click',()=>void consult());
 init();
 </script></body></html>

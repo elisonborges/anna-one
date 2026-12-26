@@ -1,0 +1,41 @@
+name: AnnA Master e Portal - Matriz de permissões
+on:
+  pull_request:
+    paths:
+      - 'app/admin-master-preview.html'
+      - 'app/gestao-acessos-por-login.html'
+      - 'app/master-permission-matrix.mjs'
+      - 'tests/master-permission-*'
+      - '.github/workflows/master-portal-stage2.yml'
+      - 'security/master-portal/etapa-02.md'
+  push:
+    branches: [main]
+    paths:
+      - 'app/admin-master-preview.html'
+      - 'app/gestao-acessos-por-login.html'
+      - 'app/master-permission-matrix.mjs'
+      - 'tests/master-permission-*'
+      - '.github/workflows/master-portal-stage2.yml'
+permissions:
+  contents: read
+jobs:
+  security-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - working-directory: services/anna-one-business
+        run: npm install --no-package-lock
+      - run: node --test tests/master-permission-matrix.test.mjs tests/master-permission-policy-sql.test.mjs
+      - run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 > /tmp/anna-master-matrix-http.log 2>&1 &
+          node tests/master-permission-matrix-ui.mjs
+          node tests/portal-catalog-audit.mjs
+          node tests/organization-permissions-ui.mjs
+          node tests/organization-lifecycle-ui.mjs

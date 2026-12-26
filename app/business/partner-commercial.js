@@ -1,4 +1,4 @@
-import {portalDate,portalTimestamp} from './portal-display.js?v=119-r17';
+import {portalDate,portalTimestamp} from './portal-display.js?v=119-r18';
 export async function renderPartnerCommercial({host,request,active}){
  const n=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!==undefined)e.textContent=String(txt);if(cls)e.className=cls;return e;};
  const input=(name,type='text',max=100)=>{const e=n('input');e.name=name;e.type=type;e.required=true;if(type==='text')e.maxLength=max;return e;};

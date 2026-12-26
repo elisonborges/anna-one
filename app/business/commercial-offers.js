@@ -1,5 +1,5 @@
-import {portalDate,portalTimestamp} from './portal-display.js?v=119-r16';
-import {commercialToday} from './commercial-retry.js?v=119-r16';
+import {portalDate,portalTimestamp} from './portal-display.js?v=119-r19';
+import {commercialToday} from './commercial-retry.js?v=119-r19';
 export function createOffersPanel({host,status,refresh,request,authorized}){
  let rev=0,seller='',busy=false;
  const n=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!==undefined)e.textContent=String(txt);if(cls)e.className=cls;return e;};
@@ -19,12 +19,12 @@ export function createOffersPanel({host,status,refresh,request,authorized}){
    catch(e){if(alive(r))msg.textContent=e.message;}finally{busy=false;b.disabled=false;}
   });return f;
  }
- async function load(){
+ async function load(focus=null){
   if(!authorized())return;const r=++rev;refresh.disabled=true;host.replaceChildren();host.hidden=true;status.textContent='Consultando catálogo...';
   try{
    const ctx=await request('/v1/context');if(!alive(r))return;if(ctx?.commercial_offers!==true)throw Error('Área restrita ao proprietário.');
    const base=await request('/v1/commercial-offers');if(!alive(r))return;
-   if(!base.companies.some(x=>x.id===seller))seller=base.companies[0]?.id||'';
+   if(focus?.company_id){if(!base.companies.some(x=>x.id===focus.company_id))throw Error('Empresa da pendência indisponível. Atualize a Central.');seller=focus.company_id;}if(!base.companies.some(x=>x.id===seller))seller=base.companies[0]?.id||'';
    if(!seller){host.append(n('p','Cadastre uma empresa ativa.'));host.hidden=false;status.textContent='Nenhuma empresa disponível.';return;}
    const company=select('seller',base.companies.map(x=>[x.id,x.name]));company.value=seller;company.addEventListener('change',()=>{seller=company.value;load();});const bar=n('div',undefined,'filters finance-fields');bar.append(field('Empresa',company));host.append(bar);
    const d=await request('/v1/commercial-offers?seller='+encodeURIComponent(seller));if(!alive(r))return;if(!d.allowed)throw Error('Empresa indisponível.');
@@ -55,7 +55,7 @@ export function createOffersPanel({host,status,refresh,request,authorized}){
    const cents=v=>{if(typeof v!=='string'||!/^\d{1,14}(?:[.,]\d{1,2})?$/.test(v))throw Error('Valor inválido. Informe até duas casas decimais.');const [a,b='']=v.replace(',','.').split('.'),n=Number(BigInt(a)*100n+BigInt(b.padEnd(2,'0')));if(!Number.isSafeInteger(n))throw Error('Valor fora do limite.');return n;};
    if(!pay.configured)checkout.append(n('p','Integração aguardando configuração segura para esta empresa.'));
    if(!pay.create_enabled)checkout.append(n('p','Geração de links reais desabilitada até homologação do lojista. Links já emitidos não são cancelados por esta pausa.'));
-   for(const order of pay.items||[]){const card=n('article',undefined,'corporate-box');card.append(n('p','Pedido '+order.code+' · '+order.title+' · R$ '+String(order.total).replace('.',',')));
+   let focusedOrder=null;for(const order of pay.items||[]){const card=n('article',undefined,'corporate-box');card.append(n('p','Pedido '+order.code+' · '+order.title+' · R$ '+String(order.total).replace('.',',')));
     if(order.checkout_url){const link=n('a','Abrir link InfinitePay');const expired=Date.parse(order.expires_at)<=Date.now();try{const u=new URL(order.checkout_url);if(!expired&&!order.confirmation_id&&u.protocol==='https:'&&u.hostname==='checkout.infinitepay.com.br'&&!u.username&&!u.password&&!u.port){link.href=u.href;link.target='_blank';link.rel='noopener noreferrer';card.append(link);}}catch{}card.append(n('p',(expired?'Link expirado em ':'Link emitido · expira em ')+portalTimestamp(order.expires_at)));}
     else if(order.checkout_id)card.append(n('p','Tentativa reservada; resultado incerto. Confira no provedor; não repita.'));
     else if(pay.create_enabled)form(card,'Gerar link de pagamento',[],'/v1/infinitepay-checkouts/'+order.id,()=>({}));
@@ -70,7 +70,7 @@ export function createOffersPanel({host,status,refresh,request,authorized}){
       formEl.insertBefore(n('p','Bruto: '+br(order.confirmed_cents)+'. A taxa não é a diferença entre o valor pago pelo cliente e o pedido. O caixa será reconhecido pelo líquido; conta bancária requer vínculo explícito.'),formEl.querySelector('.marketing-actions'));
      }else card.append(n('p','Não há recebível integral elegível do contrato deste pedido. Confira o contrato, sua revisão e a parcela única; não selecione recebível avulso.'));
     }
-    checkout.append(card);
+    checkout.append(card);if(order.id===focus?.target_id)focusedOrder=card;
    }
    if(!pay.items?.length)checkout.append(n('p','Nenhum pedido elegível ou checkout registrado nesta empresa.'));
    const integration=n('section',undefined,'corporate-box'),check=n('button','Consultar integração do piloto','btn light'),resultBox=n('div');
@@ -112,7 +112,7 @@ export function createOffersPanel({host,status,refresh,request,authorized}){
     }catch(e){if(alive(r))review.replaceChildren(n('p',e.message));}finally{if(alive(r))button.disabled=false;}});
    }
    if(!result.items?.length)rights.append(n('p','Nenhuma alocação institucional vinculada a módulo.'));}catch{if(alive(r))rights.append(n('p','Consulta Master indisponível.'));}
-   host.hidden=false;status.textContent='Até 200 ofertas e tabelas, 1.000 preços e 100 promoções por oferta.';
+   host.hidden=false;status.textContent=focus?.target_id&&!focusedOrder?'Pedido fora do recorte atual. Atualize a Central de pendências.':'Até 200 ofertas e tabelas, 1.000 preços e 100 promoções por oferta.';if(focusedOrder)focusedOrder.scrollIntoView({block:'start'});
   }catch(e){if(alive(r)){host.replaceChildren();host.hidden=true;status.textContent=e.message;}}finally{if(alive(r))refresh.disabled=false;}
  }
  refresh.addEventListener('click',load);return {load,reset};

@@ -424,3 +424,17 @@ body:has(#painel:not([hidden])) .business-footer{padding:9px 12px;font-size:11px
 #painel #partner-commercial-panel .marketing-actions label{display:flex;gap:8px;align-items:center;margin:0;}
 #painel #partner-commercial-panel .marketing-actions input{width:auto;min-height:0;}
 #painel #partner-commercial-panel article{overflow-wrap:anywhere;min-width:0;}
+
+/* Central de Pendências: linhas compactas, sem rolagem horizontal da página. */
+.pending-list{display:grid;gap:8px;min-width:0}
+.pending-row{display:grid;grid-template-columns:minmax(82px,0.9fr) minmax(115px,1fr) minmax(145px,2.2fr) minmax(100px,1fr) auto;gap:10px;align-items:center;border:1px solid var(--line,#dce4ed);border-radius:12px;padding:10px 12px;min-width:0}
+.pending-row>div{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
+.pending-row>button{white-space:nowrap;justify-self:end}
+.pending-priority{font-size:.78rem;font-weight:700;border-radius:8px;padding:5px 7px;justify-self:start;overflow-wrap:anywhere;background:#e7f1ff;color:#124981}
+.pending-priority.overdue{background:#fde8e8;color:#9a2424}
+.pending-priority.today{background:#fff1d7;color:#7c4b0b}
+.pending-priority.review{background:#e9edf3;color:#36475d}
+.pending-filters{align-items:end}
+.pending-pager{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:12px}
+@media(max-width:820px){.pending-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px 10px;padding:10px}.pending-description{grid-column:1/-1}.pending-priority{justify-self:start}.pending-identity{justify-self:end;text-align:right}.pending-date{grid-column:1}.pending-row>button{grid-column:2;justify-self:end}.pending-pager{justify-content:space-between}.pending-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:821px){.pending-metrics{grid-template-columns:repeat(5,minmax(0,1fr))}}

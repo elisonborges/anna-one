@@ -1,0 +1,76 @@
+name: AnnA Master e Portal - Acessos entre módulos
+on:
+  pull_request:
+    paths:
+      - 'app/index.html'
+      - 'app/flow-acesso.*'
+      - 'app/nexus-acesso.*'
+      - 'app/master-session-binding.mjs'
+      - 'tests/master-cross-module-access-ui.mjs'
+      - 'security/master-portal/etapa-10.md'
+      - '.github/workflows/master-portal-stage10.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'app/index.html'
+      - 'app/flow-acesso.*'
+      - 'app/nexus-acesso.*'
+      - 'app/master-session-binding.mjs'
+      - 'tests/master-cross-module-access-ui.mjs'
+      - 'security/master-portal/etapa-10.md'
+      - '.github/workflows/master-portal-stage10.yml'
+permissions:
+  contents: read
+jobs:
+  access-journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/hub-access-policy.test.mjs tests/master-session-binding.test.mjs
+      - run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 > /tmp/anna-cross-access.log 2>&1 &
+          node tests/master-cross-module-access-ui.mjs
+          node tests/master-operational-journey-ui.mjs
+  public-smoke:
+    if: github.event_name == 'push'
+    needs: access-journey
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node security/central-worker-release/smoke.mjs
+      - run: |
+          node --input-type=module <<'JS'
+          const urls=['https://anna-one-auditoria.elisonborg.workers.dev/v1/institution/me','https://anna-one-auditoria.elisonborg.workers.dev/v1/nexus/context','https://anna-analytics.elisonborg.workers.dev/v1/portal/context'];
+          for(const url of urls){
+            const r=await fetch(url,{method:'GET',headers:{Origin:'https://annaone.com.br',Accept:'application/json'},redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(15000)});
+            console.log(url,r.status);
+            if(![401,403].includes(r.status))throw Error('Negação anônima não confirmada');
+          }
+          JS
+      - run: |
+          node --input-type=module <<'JS'
+          const pages=[['app/index.html','Sessão mudou durante a consulta'],['app/flow-acesso.js','Permissão ou instituição alterada'],['app/nexus-acesso.js','Sessão Nexus não autorizada']];
+          for(const [path,marker] of pages){
+            let ok=false;
+            for(let i=0;i<12;i++){
+              try{
+                const r=await fetch('https://annaone.com.br/'+path+'?stage10='+process.env.GITHUB_SHA,{cache:'no-store',signal:AbortSignal.timeout(10000)});
+                if(r.ok&&(await r.text()).includes(marker)){ok=true;break}
+              }catch{}
+              await new Promise(r=>setTimeout(r,5000));
+            }
+            console.log(path,ok?'publicado':'não confirmado');
+            if(!ok)throw Error('Publicação ainda não confirmada: '+path);
+          }
+          JS

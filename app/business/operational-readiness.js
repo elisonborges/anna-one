@@ -32,6 +32,17 @@ export function renderOperationalReadiness(host,d,{node,metrics,table}){
  ['Homologação institucional','Não confirmada por este painel','Validar operações reais, contador, dados fiscais, contratos e concessões autorizadas']
  ]);
  host.append(node('p','Zero indica ausência de registros visíveis, não aprovação operacional. Recibos são restritos ao operador autenticado. A consulta não testa disponibilidade remota, não altera dados, não libera licenças e não emite documentos fiscais.','muted small'));
+ const homolog=node('details',undefined,'corporate-box');homolog.append(node('summary','Roteiro de homologação operacional'));
+ homolog.append(node('p','Ensaio técnico isolado previsto na validação de publicação. Dados fictícios, respostas de pagamento simuladas e decisão Master simulada; nenhum lançamento ou acesso real é criado pelo roteiro.','notice'));
+ table(homolog,'Conferência do início ao fim',['Etapa','Evidência a conferir'],[
+ ['1 · Cadastro e escopo','Empresa própria, matriz e cliente cadastrados; vínculo institucional e perfis autorizados pelo Portal.'],
+ ['2 · Comercial e contrato','Preço vigente, proposta aprovada e aceita, pedido convertido e contrato assinado/ativo.'],
+ ['3 · Pagamento e conciliação','Confirmar o pagamento na origem, conferir o recebível exato, taxas, líquido e extrato; não repetir checkout incerto.'],
+ ['4 · Licença e Master','Solicitação comercial, aprovação explícita pelo Master e verificação restrita à AnnA One; não equivale a concessão individual.'],
+ ['5 · Revogação e histórico','Revogar a origem comercial sem afetar concessões manuais; conferir decisão, recibos e eventos Connect.'],
+ ['6 · Aceite institucional','Confirmar dados reais, contrato, credencial de lojista, contabilidade/fiscal e operação autorizada; registrar aceite por responsável.']
+ ]);
+ homolog.append(node('p','Pendente: aceite institucional real, homologação do lojista e fiscal, backup institucional e validação com o contador. Este roteiro não executa pagamentos, emissões, concessões nem simulações na produção.','muted small'));host.append(homolog);
  const detail=node('details',undefined,'corporate-box');
  detail.append(node('summary','Detalhes dos recibos por área'));table(detail,'Recibos do operador',['Área','Total','Incompletos'],d.receipts.map(r=>[familyLabels[r.family],n(r,'total'),n(r,'incomplete')]));
  host.append(detail);

@@ -1,6 +1,6 @@
 # Controle de publicação do Worker central AnnA One
 
-**24/12/2026 — versão ativa 60c3d29e, AnnA Auditoria v1.6.**
+**24/12/2026 — a versão 60c3d29e foi a base registrada; a última versão confirmada posteriormente é e048b9d7 (manifesto atual).** A versão efetivamente ativa deve ser reconferida no Cloudflare antes de cada publicação.
 O workflow legado fazia checkout de uma revisão fixa anterior e podia reinstalar um Worker sem as últimas rotas compartilhadas. O workflow foi desativado administrativamente no GitHub (histórico mantido), e o arquivo no branch principal substituído por uma rotina que apenas recusa execução. Não há etapa de deploy, checkout de revisão antiga, secrets, conexão a banco ou operação no Cloudflare nessa rotina. Mesmo se for reativada em main, ela não publica. Não reexecutar execuções históricas. Nenhum outro workflow foi desativado.
 
 A verificação read-only da versão atual no Cloudflare registrou o hash SHA-256, o tamanho em bytes UTF-8 e 17 marcadores de rotas anteriores, incluindo Agenda, Flow, Nexus, Connect, monitoramento, gestão central e Auditoria. O manifesto não contém código, dados ou credenciais. O código vivo permanece no histórico de versões do Worker, e o deploy não foi alterado.
@@ -24,3 +24,12 @@ Os testes no GitHub usam apenas casos sintéticos, sem secrets ou dados de produ
 
 ## Reativação futura
 A publicação central automatizada permanece bloqueada por projeto. Para criar um novo pipeline, primeiro consolidar em fonte revisada toda a aplicação compartilhada, dependências, bindings e configuração de deploy; comparar com a versão viva em ambiente controlado e demonstrar preservação das rotas e regressões dos módulos. Não confundir o manifesto/guard de integridade com um pacote reprodutível do Worker. Não restaure o workflow legado.
+
+## Etapa 5 — substituições pequenas revisadas e conferência pública
+O modo `replacement` confere uma a cinco substituições pequenas e não sobrepostas. O plano privado JSON identifica `schema_version: 1`, `base_version`, `base_sha256`, `candidate_sha256` e `replacements` (cada uma com `label`, `before`, `after`). O SHA-256 do plano deve ser conferido contra a revisão aprovada independentemente do candidato. Trechos devem existir exatamente uma vez na fonte original. O guard não autoriza substituição global, remoção de marcador, upload, alteração de configuração ou deploy. Não guardar o plano/fonte privada no Git.
+
+```sh
+node security/central-worker-release/guard.mjs replacement security/central-worker-release/baseline.json VERSAO_ATIVA BASE_PRIVADA CANDIDATO_PRIVADO PLANO_PRIVADO_JSON SHA256_PLANO
+node security/central-worker-release/smoke.mjs
+```
+A conferência pública solicita somente GET sem credenciais: banco conectado e sete rotas protegidas retornando 401/403. Não imprime corpos protegidos, não comprova autorização por perfil, nem substitui homologação autenticada ou comparação de fonte e bindings. O pipeline central legado continua bloqueado.

@@ -75,6 +75,22 @@ async function execute(sql,tenant,user,statement,params=[],serializable=false){
  if(!results[1]?.length)fail(403,'Acesso Business ainda não concedido.');
  return {role:results[1][0].role,rows:results[3]};
 }
+// This function is called only by the Worker RPC method; the HTTP router does not call it.
+export async function guiaFromBinding(input,env){
+ try{
+  if(!input||typeof input!=='object'||Array.isArray(input)||typeof input.token!=='string'||typeof input.order_id!=='string'||!UUID.test(input.order_id)||typeof input.request_id!=='string'||!UUID.test(input.request_id)||typeof input.lookupOnly!=='boolean'||input.confirmed!==true)fail(400,'Solicitação de origem inválida.');
+  if(!env.DATABASE_URL||!UUID.test(env.INTERNAL_TENANT_ID||''))fail(503,'Serviço cadastral ainda não configurado.');
+  const request=new Request('https://anna-one-business.elisonborg.workers.dev/v1/partner-commercial',{method:'POST',headers:{Authorization:input.token,Origin:ORIGIN,'Content-Type':'application/json'},body:JSON.stringify({source:'guia',order_id:input.order_id,request_id:input.request_id,confirmed:true})});
+  const user=await actor(request,env),tenant=env.INTERNAL_TENANT_ID,sql=neon(env.DATABASE_URL);
+  const response=await partnerRoute({request,path:'/v1/partner-commercial',env,sql,tenant,user,execute,body,fail,send,masterInstitutions,requestId,trustedGuia:{lookupOnly:input.lookupOnly,projection:input.projection}});
+  return {status:response.status,data:await response.json()};
+ }catch(e){
+  if(e instanceof ApiError)return {status:e.status,data:{error:e.message}};
+  if(['40001','40P01','P0981','P0982','23505'].includes(e?.code))return {status:409,data:{error:'Conflito de operação. Consulte a referência antes de repetir.'}};
+  if(e?.code==='42501')return {status:403,data:{error:'Operação não autorizada.'}};
+  return {status:503,data:{error:'Serviço cadastral indisponível. Não reenvie sem consultar o cadastro.'}};
+ }
+}
 export default {async fetch(request,env){
  const origin=request.headers.get('Origin');
  if(origin&&origin!==ORIGIN)return send({error:'Origem não permitida.'},403);

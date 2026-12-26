@@ -2,6 +2,7 @@ name = "anna-one-business"
 main = "src/index.js"
 compatibility_date = "2026-11-25"
 workers_dev = true
+compatibility_flags = ["global_fetch_strictly_public"]
 keep_vars = true
 
 # DATABASE_URL e INTERNAL_TENANT_ID configurados no ambiente autorizado.
@@ -15,3 +16,8 @@ service = "anna-one-auditoria"
 [[services]]
 binding = "SERVICE_DESK"
 service = "anna-service-desk-api"
+
+# Projeção comercial Media consultiva, com chamada interna.
+[[services]]
+binding = "MEDIA_NETWORK"
+service = "anna-media-network"

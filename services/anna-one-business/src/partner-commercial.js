@@ -26,7 +26,7 @@ export function normalizePartnerProjection(target,d,now=Date.now()){
  }
  return {source:target.source,external_key:target.external_key,snapshot,checked_at};
 }
-export async function partnerRoute({request,path,env,sql,tenant,user,execute,body,fail,send,masterInstitutions,requestId,fetcher=fetch}){
+export async function partnerRoute({request,path,env,sql,tenant,user,execute,body,fail,send,masterInstitutions,requestId,fetcher=(input,init)=>fetch(input,init)}){
  const E=(q,p=[],serial=false)=>execute(sql,tenant,user,q,p,serial);
  if((await E('SELECT 1')).role!=='owner')fail(403,'Integração comercial restrita ao proprietário.');
  if(!(await masterInstitutions(request,env)).has(COMMERCIAL_PILOT))fail(403,'Piloto AnnA One fora do escopo Master.');
@@ -46,7 +46,9 @@ export async function partnerRoute({request,path,env,sql,tenant,user,execute,bod
   // A previous receipt is historical evidence; do not repeat the source call on an uncertain response.
   const prior=await E('SELECT operation,result FROM business.partner_commercial_receipts WHERE tenant_id=$1::uuid AND actor_id=$2::uuid AND request_id=$3::uuid',[tenant,user,op]);
   if(prior.rows.length){const x=prior.rows[0];if(x.operation!=='record'||x.result?.source!==target.source||x.result?.external_key!==target.external_key)fail(409,'Operação vinculada a outra referência.');return send({item:x.result,reused:true,financial_posting:false,settlement_authorized:false},200);}
-  let res;try{res=await fetcher(target.url,{headers:{Authorization:request.headers.get('Authorization'),Origin:'https://annaone.com.br'},redirect:'error',signal:AbortSignal.timeout(15000)});}catch{fail(503,'Origem indisponível. Nenhuma referência registrada.');}
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
+  const options={headers:{Authorization:request.headers.get('Authorization'),Origin:'https://annaone.com.br',Accept:'application/json'},redirect:'error',signal:controller.signal};
+  let res;try{res=target.source==='media'&&env.MEDIA_NETWORK?await env.MEDIA_NETWORK.fetch(new Request(target.url,{...options,redirect:'manual'})):await fetcher(target.url,options);}catch{fail(503,'Origem indisponível. Nenhuma referência registrada.');}finally{clearTimeout(timer);}
   if(!res.ok)fail([400,401,403,404,409].includes(res.status)?res.status:503,'Origem não confirmada. Nenhuma referência registrada.');
   try{const raw=await res.text();if(raw.length>8192)throw Error('Limite');payload=normalizePartnerProjection(target,JSON.parse(raw));}catch{fail(503,'Resposta de origem não confirmada.');}
   kind='record';

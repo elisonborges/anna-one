@@ -1,0 +1,44 @@
+name: AnnA Master e Portal - Proteção de concessões críticas
+on:
+  pull_request:
+    paths:
+      - 'security/central-worker/004_master_grant_removal_guard.sql'
+      - 'security/central-worker/master_grant_removal_fixture.sql'
+      - 'security/central-worker/master_grant_concurrency.sh'
+      - 'security/master-portal/etapa-07.md'
+      - '.github/workflows/master-portal-stage7.yml'
+      - 'app/password-recovery.html'
+      - 'app/admin-master-preview.html'
+  push:
+    branches: [main]
+    paths:
+      - 'security/central-worker/004_master_grant_removal_guard.sql'
+      - 'security/central-worker/master_grant_removal_fixture.sql'
+      - 'security/central-worker/master_grant_concurrency.sh'
+      - 'security/master-portal/etapa-07.md'
+      - '.github/workflows/master-portal-stage7.yml'
+      - 'app/password-recovery.html'
+      - 'app/admin-master-preview.html'
+permissions:
+  contents: read
+jobs:
+  critical-grants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      db:
+        image: postgres:18
+        env:
+          POSTGRES_USER: master_test
+          POSTGRES_PASSWORD: master_test
+          POSTGRES_DB: master_test
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U master_test -d master_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DB_URL: postgresql://master_test:master_test@127.0.0.1:5432/master_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Isolated grant preservation and role protections
+        run: psql "$TEST_DB_URL" -f security/central-worker/master_grant_removal_fixture.sql
+      - name: Concurrent removals (read committed and repeatable read)
+        run: bash security/central-worker/master_grant_concurrency.sh

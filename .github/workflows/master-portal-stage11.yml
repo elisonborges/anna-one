@@ -1,0 +1,60 @@
+name: AnnA Master e Portal - Homologação operacional
+on:
+  pull_request:
+    paths:
+      - 'app/admin-master-preview.html'
+      - 'security/master-portal/native-access-smoke*'
+      - 'security/master-portal/etapa-11.md'
+      - 'tests/master-acceptance-ui.mjs'
+      - '.github/workflows/master-portal-stage11.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'app/admin-master-preview.html'
+      - 'security/master-portal/native-access-smoke*'
+      - 'security/master-portal/etapa-11.md'
+      - 'tests/master-acceptance-ui.mjs'
+      - '.github/workflows/master-portal-stage11.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  acceptance-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test security/master-portal/native-access-smoke.test.mjs
+      - run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 > /tmp/anna-acceptance.log 2>&1 &
+          node tests/master-acceptance-ui.mjs
+  public-protected-routes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node security/master-portal/native-access-smoke.mjs
+      - if: github.event_name == 'push'
+        run: |
+          node --input-type=module <<'JS'
+          const url='https://annaone.com.br/app/admin-master-preview.html?v='+process.env.GITHUB_SHA;
+          let published=false;
+          for(let i=0;i<18;i++){
+            try{
+              const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(10000)});
+              if(r.ok&&(await r.text()).includes('id="homologacao-master"')){published=true;break}
+            }catch{}
+            await new Promise(r=>setTimeout(r,5000));
+          }
+          console.log('Painel de homologação publicado:',published);
+          if(!published)throw Error('Deploy não confirmado');
+          JS

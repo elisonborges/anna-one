@@ -7,7 +7,7 @@ test('Cloudflare RPC invokes the private Guide method but the public HTTP path c
  const result=await build({entryPoints:[new URL('../src/worker.js',import.meta.url).pathname],bundle:true,platform:'browser',format:'esm',write:false,external:['cloudflare:workers']});
  const caller="export default {async fetch(request,env){const result=await env.BUSINESS.recordGuia({});return Response.json(result);}}";
  const mf=new Miniflare({workers:[
-  {config:{name:'caller',compatibilityDate:'2026-11-25',manifest:{mainModule:'worker.js',modules:{'worker.js':{type:'esm',contents:caller}}},env:{BUSINESS:{type:'worker',worker:'business'}}}},
+  {config:{name:'caller',compatibilityDate:'2026-11-25',manifest:{mainModule:'worker.js',modules:{'worker.js':{type:'esm',contents:caller}}},env:{BUSINESS:{type:'worker',worker:'business',exportName:'GuiaProjectionEntrypoint'}}}},
   {config:{name:'business',compatibilityDate:'2026-11-25',manifest:{mainModule:'worker.js',modules:{'worker.js':{type:'esm',contents:result.outputFiles[0].text}}}}}
  ]});
  try{

@@ -1,4 +1,4 @@
-import {portalDate} from './portal-display.js?v=119-r21';
+import {portalDate} from './portal-display.js?v=119-r22';
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 const integer=x=>Number.isSafeInteger(x)&&x>=0;
 const keys=['establishments','matrices','institutional_links','price_lists','priced_items','proposals','orders','current_contracts','contract_receivables','current_rights','reconciliations','fiscal_profiles','accounting_grants'];

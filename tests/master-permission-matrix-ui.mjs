@@ -4,7 +4,7 @@ import {chromium} from 'playwright';
 const base='http://127.0.0.1:8080',browser=await chromium.launch({headless:true});
 const masterHtml=readFileSync('app/admin-master-preview.html','utf8');
 const css=masterHtml.match(/<style id="master-permission-matrix-style">([\s\S]*?)<\/style>/)[1];
-const fixture=String.raw`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:12px;font:14px Arial} ${css}</style></head><body><select id="org"><option value="">Selecione</option><option value="a">AnnA fictícia</option><option value="b">Filial fictícia</option></select><div id="status"></div><form id="lookup"><input id="email" type="email" required><button id="lookup-submit">Consultar login</button></form><p id="lookup-status"></p><div id="host"></div><script type="module">
+const fixture=String.raw`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:12px;font:14px Arial} ${css}</style></head><body><select id="org"><option value="">Selecione</option><option value="a">AnnA fictícia</option><option value="b">Filial fictícia</option></select><div id="status"></div><form id="lookup"><input id="email" type="email" required><button id="lookup-submit">Consultar login</button></form><p id="lookup-status"></p><div id="host"></div><script type="module">
 import {mountModuleMatrix} from '/app/master-permission-matrix.mjs';
 const orgs={a:{id:'a',name:'AnnA fictícia',status:'active'},b:{id:'b',name:'Filial fictícia',status:'active'}},base={id:'m1',code:'labpc',name:'LabPC',status:'available',enabled:false,commercial_enabled:false,effective_enabled:false,parent_allowed:true};
 let grants={a:false,b:true};window.fixtureWrites=0;window.fixtureConfirm=true;window.fixtureDelay=false;window.fixtureContradiction=false;window.fixtureReads=[];
@@ -20,7 +20,7 @@ async function read(path){window.fixtureReads.push(path);if(path.includes('?')){
 try{
  for(const width of [390,768,1024,1363,1600]){
   const page=await browser.newPage({viewport:{width,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.route(base+'/__master_permission_fixture',r=>r.fulfill({status:200,contentType:'text/html',body:fixture}));
+  await page.route(base+'/__master_permission_fixture',r=>r.fulfill({status:200,contentType:'text/html; charset=utf-8',body:fixture}));
   await page.goto(base+'/__master_permission_fixture');await page.locator('.pm-tools').waitFor();
   const sel=page.locator('#org'),row=code=>page.locator('tr[data-module-code="'+code+'"]');
   // A late response from organization A may not replace the selected organization B.

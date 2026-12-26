@@ -1,0 +1,5 @@
+# AnnA Classroom v0.3.8 — vínculo de publicações EduPlay
+
+O fluxo mantém a identidade Portal, o escopo de aula e o controle do administrador. GameLab disponibiliza referência revogável para Interactive Games, Mission Lab, Interactive Lessons e Study Lab. O vínculo é rascunho; o usuário escolhe aula e orientações/prazo, confirma e a administração libera. A API valida publicação diretamente com o Worker EduPlay no escopo institucional, sem receber gabarito ou dados do estudante. O título vem da publicação verificada. Link público revogável pode ser encaminhado; retirada no Classroom e revogação no GameLab são controles distintos.
+
+Sem migração: usa resource_source=eduplay e resource_url nas atividades. Requisições repetidas para a mesma aula/link são idempotentes; divergência de orientações/prazo requer revisão. O prazo não pode ultrapassar validade. Visualização e entrega pertencem à turma; não há transferência automática de progresso/nota ou criação de cadastros. Testes isolados, sem alterações em turmas reais.

@@ -7,9 +7,23 @@ export function renderOperationalReadiness(host,d,{node,metrics,table}){
  const bad=n(s,'unprotected_tables'),destructive=n(s,'runtime_destructive'),master=n(s,'isolated_master_tables');
  if(typeof s.master_private!=='boolean')throw Error('Proteção Master não confirmada.');
  const incomplete=d.receipts.reduce((a,r)=>a+n(r,'incomplete'),0),total=d.receipts.reduce((a,r)=>a+n(r,'total'),0);
- const ok=bad===0&&destructive===0&&master===1&&s.master_private===true;
+ const continuity=d.continuity,continuityKeys=['role_memberships','owned_relations','owned_functions','owned_schemas','public_tables','authenticated_tables','exposed_definers'];
+ if(continuity?.schema_version!==1||typeof continuity.role_restricted!=='boolean'||continuity.production_restore_verified!==false||continuity.recovery_automatic!==false)throw Error('Diagnóstico de continuidade indisponível.');
+ const continuitySafe=continuity.role_restricted&&continuityKeys.every(k=>n(continuity,k)===0);
+ const ok=bad===0&&destructive===0&&master===1&&s.master_private===true&&continuitySafe;
  host.append(node('h3','Consolidação operacional'),node('p',ok?'Controles de acesso consultados: nenhuma exposição de tabela ou permissão destrutiva detectada.':'Atenção: configuração de segurança exige revisão antes de operações reais.',ok?'notice':'notice caution'));
  metrics(host,'Proteção do banco e recibos',[['Tabelas auditadas',n(s,'tables')],['RLS forçada',n(s,'forced_rls')],['Tabela Master isolada',master],['Sem proteção esperada',bad],['Permissão de apagar/truncar',destructive],['Recibos do operador',total],['Recibos incompletos',incomplete]]);
+ const protection=node('details',undefined,'corporate-box');protection.append(node('summary','Segurança e continuidade'));
+ protection.append(node('p',continuitySafe?'Privilégios adicionais consultados: nenhuma exposição identificada.':'Revisar privilégios e propriedade antes da operação real.',continuitySafe?'notice':'notice caution'));
+ metrics(protection,'Credencial e isolamento',[['Credencial restrita',continuity.role_restricted?'Sim':'Revisar'],['Associações a outras roles',n(continuity,'role_memberships')],['Relações próprias',n(continuity,'owned_relations')],['Funções próprias',n(continuity,'owned_functions')],['Esquemas próprios',n(continuity,'owned_schemas')],['Tabelas expostas a PUBLIC',n(continuity,'public_tables')],['Tabelas expostas a authenticated',n(continuity,'authenticated_tables')],['Funções privilegiadas expostas',n(continuity,'exposed_definers')]]);
+ table(protection,'Roteiro de recuperação',['Controle','Procedimento'],[
+ ['Ensaio de recuperação','Validação de publicação em banco descartável, com dados fictícios. Não equivale a restauração de backup real do Neon.'],
+ ['Cópia institucional','Master e administrador devem manter cópia autorizada, criptografada e independente; confirmar integridade e guarda em HD externo ou computador institucional.'],
+ ['Recuperação','Restaurar primeiro em ambiente isolado; validar registros, documentos e permissões. Nunca sobrescrever produção durante o ensaio.'],
+ ['Operações simultâneas','Consultar recibo e saldo antes de repetir solicitação com resultado incerto. Não reenviar cobranças nem liberar licenças automaticamente.'],
+ ['Aceite real','Pendente de restauração de cópia institucional, identidade/permissões verificadas e autorização do responsável.']
+ ]);
+ protection.append(node('p','O painel não gera, baixa ou restaura backups reais, não altera credenciais e não confirma RPO/RTO de produção.','muted small'));host.append(protection);
  table(host,'Jornada empresarial · registros no ambiente',['Área','Histórico e situação','A conferir'],[
  ['Comercial e licenças',n(c,'orders')+' pedidos · '+n(c,'active_contracts')+' contratos ativos · '+n(c,'license_rights')+' direitos · '+n(c,'active_allocations')+' distribuições',n(c,'master_review_pending')+' aguardam decisão Master · '+n(c,'master_decision_events')+' eventos históricos de decisão'],
  ['InfinitePay',n(p,'checkouts')+' tentativas · '+n(p,'reconciled_active')+' conciliações vigentes · '+n(p,'reversed')+' estornos',n(p,'reserved_without_url')+' sem link confirmado · '+n(p,'expired_without_confirmation')+' expiradas sem confirmação · '+n(p,'confirmed_not_reconciled')+' confirmadas sem conciliação'],

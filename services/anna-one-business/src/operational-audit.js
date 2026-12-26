@@ -16,6 +16,24 @@ WITH relations AS (
  OR has_table_privilege('public',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
  OR has_any_column_privilege('public',c.oid,'SELECT,INSERT,UPDATE,REFERENCES')) ELSE false END AS master_private
  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('business','core') AND c.relkind IN('r','p')
+), runtime_role AS (
+ SELECT oid,rolsuper,rolbypassrls,rolcreatedb,rolcreaterole,rolreplication,rolinherit FROM pg_roles WHERE rolname='anna_business_runtime'
+), protected_objects AS (
+ SELECT c.oid,c.relowner FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('business','core') AND c.relkind IN ('r','p','v','m','S','f')
+), protected_functions AS (
+ SELECT p.oid,p.proowner,p.prosecdef FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('business','core')
+), continuity AS (
+ SELECT jsonb_build_object(
+ 'schema_version',1,'role_restricted',NOT(rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole OR rolreplication OR rolinherit),
+ 'role_memberships',(SELECT count(*)::int FROM pg_roles x WHERE x.oid<>r.oid AND pg_has_role(r.oid,x.oid,'MEMBER')),
+ 'owned_relations',(SELECT count(*)::int FROM protected_objects WHERE relowner=r.oid),
+ 'owned_functions',(SELECT count(*)::int FROM protected_functions WHERE proowner=r.oid),
+ 'owned_schemas',(SELECT count(*)::int FROM pg_namespace n WHERE n.nspname IN ('business','core') AND n.nspowner=r.oid),
+ 'public_tables',(SELECT count(*)::int FROM relations x WHERE has_table_privilege('public',x.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege('public',x.oid,'SELECT,INSERT,UPDATE,REFERENCES')),
+ 'authenticated_tables',(SELECT count(*)::int FROM relations x WHERE has_table_privilege('authenticated',x.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege('authenticated',x.oid,'SELECT,INSERT,UPDATE,REFERENCES')),
+ 'exposed_definers',(SELECT count(*)::int FROM protected_functions x WHERE x.prosecdef AND (has_function_privilege('public',x.oid,'EXECUTE') OR has_function_privilege('authenticated',x.oid,'EXECUTE'))),
+ 'production_restore_verified',false,'recovery_automatic',false
+ ) AS data FROM runtime_role r
 ), receipt_counts AS (${receipts}),
  fiscal_states AS (
  SELECT COALESCE(e.status,'draft') AS status FROM business.nfse_preparations p
@@ -36,6 +54,7 @@ SELECT jsonb_build_object(
   'unprotected_tables',(SELECT count(*)::int FROM relations WHERE NOT forced AND NOT(private_master AND master_private)),
   'runtime_destructive',(SELECT count(*)::int FROM relations WHERE destructive),
   'master_private',(SELECT count(*)=1 AND bool_and(master_private) FROM relations WHERE private_master)),
+ 'continuity',(SELECT data FROM continuity),
  'commercial',jsonb_build_object(
   'orders',(SELECT count(*)::int FROM business.commercial_orders WHERE tenant_id=$1::uuid),
   'active_contracts',(SELECT count(*)::int FROM business.contracts WHERE tenant_id=$1::uuid AND status='active'),
@@ -125,6 +144,6 @@ export const CONSOLIDATED_INTEGRITY_SQL=`WITH original AS (${BUSINESS_INTEGRITY_
 export async function businessIntegrityRoute({env,sql,tenant,user,execute,fail,send}){
  const r=await execute(sql,tenant,user,CONSOLIDATED_INTEGRITY_SQL,[tenant,user]);
  if(r.role!=='owner')fail(403,'Integridade restrita ao proprietário.');
- if(!r.rows[0]?.data||r.rows[0].data.operational_readiness?.schema_version!==1)fail(503,'Diagnóstico de integridade indisponível.');
+ if(!r.rows[0]?.data||r.rows[0].data.operational_readiness?.schema_version!==1||r.rows[0].data.operational_readiness?.continuity?.schema_version!==1)fail(503,'Diagnóstico de integridade indisponível.');
  return send({...r.rows[0].data,integration_capabilities:{nexus_adapter:true,service_desk_configured:Boolean(serviceDeskAdapter(env).origin),connect_local:true,external_delivery:false,external_homologation:'not_confirmed'}});
 }

@@ -5,6 +5,7 @@ on:
       - 'security/master-portal/continuity/**'
       - 'security/master-portal/etapa-09.md'
       - 'app/admin-master-preview.html'
+      - 'tests/master-backup-ui.mjs'
       - '.github/workflows/master-portal-stage9.yml'
   push:
     branches: [main]
@@ -12,6 +13,7 @@ on:
       - 'security/master-portal/continuity/**'
       - 'security/master-portal/etapa-09.md'
       - 'app/admin-master-preview.html'
+      - 'tests/master-backup-ui.mjs'
       - '.github/workflows/master-portal-stage9.yml'
 permissions:
   contents: read
@@ -50,3 +52,17 @@ jobs:
       - run: |
           pg_dump --version
           bash security/master-portal/continuity/test_recovery.sh
+  panel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 > /tmp/anna-backup-http.log 2>&1 &
+          node tests/master-backup-ui.mjs

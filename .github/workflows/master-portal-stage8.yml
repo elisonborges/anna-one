@@ -1,0 +1,35 @@
+name: AnnA Master e Portal - Central de diagnóstico
+on:
+  pull_request:
+    paths:
+      - 'app/master-diagnosis.mjs'
+      - 'app/admin-master-preview.html'
+      - 'tests/master-diagnosis*'
+      - '.github/workflows/master-portal-stage8.yml'
+      - 'security/master-portal/etapa-08.md'
+  push:
+    branches: [main]
+    paths:
+      - 'app/master-diagnosis.mjs'
+      - 'app/admin-master-preview.html'
+      - 'tests/master-diagnosis*'
+      - '.github/workflows/master-portal-stage8.yml'
+      - 'security/master-portal/etapa-08.md'
+permissions:
+  contents: read
+jobs:
+  diagnosis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check app/master-diagnosis.mjs && node --test tests/master-diagnosis.test.mjs
+      - run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 > /tmp/anna-diagnosis-http.log 2>&1 &
+          node tests/master-diagnosis-ui.mjs

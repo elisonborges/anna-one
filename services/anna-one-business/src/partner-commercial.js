@@ -6,7 +6,7 @@ const stamp=v=>typeof v==='string'&&Number.isFinite(Date.parse(v));
 const tuple=(v)=>v===null||uuid(v);
 const failShape=()=>{throw Error('Resposta de origem incompatível');};
 export function projectionTarget(b){
- if(b?.source==='guia'&&uuid(b.order_id))return {source:'guia',external_key:b.order_id.toLowerCase(),url:'https://anna-guia.pages.dev/api/integrations/business?institution='+COMMERCIAL_PILOT+'&order='+b.order_id.toLowerCase()};
+ if(b?.source==='guia'&&uuid(b.order_id))return {source:'guia',external_key:b.order_id.toLowerCase()};
  if(b?.source==='media'&&num(b.campaign_id,1,2147483647)&&num(b.partner_id,1,2147483647))return {source:'media',external_key:'campaign:'+b.campaign_id+':partner:'+b.partner_id,url:'https://anna-media-network.elisonborg.workers.dev/api/integrations/business?institution='+COMMERCIAL_PILOT+'&campaign='+b.campaign_id+'&partner='+b.partner_id};
  return null;
 }
@@ -26,7 +26,7 @@ export function normalizePartnerProjection(target,d,now=Date.now()){
  }
  return {source:target.source,external_key:target.external_key,snapshot,checked_at};
 }
-export async function partnerRoute({request,path,env,sql,tenant,user,execute,body,fail,send,masterInstitutions,requestId,fetcher=(input,init)=>fetch(input,init)}){
+export async function partnerRoute({request,path,env,sql,tenant,user,execute,body,fail,send,masterInstitutions,requestId,trustedGuia=null,fetcher=(input,init)=>fetch(input,init)}){
  const E=(q,p=[],serial=false)=>execute(sql,tenant,user,q,p,serial);
  if((await E('SELECT 1')).role!=='owner')fail(403,'Integração comercial restrita ao proprietário.');
  if(!(await masterInstitutions(request,env)).has(COMMERCIAL_PILOT))fail(403,'Piloto AnnA One fora do escopo Master.');
@@ -46,6 +46,13 @@ export async function partnerRoute({request,path,env,sql,tenant,user,execute,bod
   // A previous receipt is historical evidence; do not repeat the source call on an uncertain response.
   const prior=await E('SELECT operation,result FROM business.partner_commercial_receipts WHERE tenant_id=$1::uuid AND actor_id=$2::uuid AND request_id=$3::uuid',[tenant,user,op]);
   if(prior.rows.length){const x=prior.rows[0];if(x.operation!=='record'||x.result?.source!==target.source||x.result?.external_key!==target.external_key)fail(409,'Operação vinculada a outra referência.');return send({item:x.result,reused:true,financial_posting:false,settlement_authorized:false},200);}
+  if(target.source==='guia'){
+   // Only the private RPC entrypoint supplies trustedGuia; public request JSON is never used as evidence.
+   if(!trustedGuia)fail(409,'Consulte o pedido pelo conector seguro do Guia.');
+   if(trustedGuia.lookupOnly===true)return send({found:false,financial_posting:false,settlement_authorized:false});
+   try{payload=normalizePartnerProjection(target,trustedGuia.projection);}catch{fail(503,'Resposta de origem não confirmada.');}
+  }else{
+  if(trustedGuia)fail(400,'Conector restrito ao Guia.');
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
   const options={headers:{Authorization:request.headers.get('Authorization'),Origin:'https://annaone.com.br',Accept:'application/json'},redirect:'error',signal:controller.signal};
   let res;try{res=target.source==='media'&&env.MEDIA_NETWORK?await env.MEDIA_NETWORK.fetch(new Request(target.url,{...options,redirect:'manual'})):await fetcher(target.url,options);}catch{fail(503,'Origem indisponível. Nenhuma referência registrada.');}finally{clearTimeout(timer);}
@@ -56,6 +63,7 @@ export async function partnerRoute({request,path,env,sql,tenant,user,execute,bod
    fail(503,'Origem respondeu com indisponibilidade. Nenhum registro criado.');
   }
   try{const raw=await res.text();if(raw.length>8192)throw Error('Limite');payload=normalizePartnerProjection(target,JSON.parse(raw));}catch{fail(503,'Resposta de origem não confirmada.');}
+  }
   kind='record';
  }else if(path==='/v1/partner-commercial/preview'&&request.method==='POST'){
   const assumptions=typeof b.assumptions==='string'?b.assumptions.trim():'';

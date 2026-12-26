@@ -125,7 +125,10 @@ async function registryRequest(path,method='GET',payload){
  const retryHandle=await commercialRetry.prepare(path,method,payload);
  if(retryHandle)payload=retryHandle.payload;
  if(rev!==revision||!authorized)throw new AccessError('Consulta cancelada.');
- const response=await fetch(REGISTRY_URL+path,{method,headers:{Authorization:'Bearer '+jwt,...(payload?{'Content-Type':'application/json'}:{})},...(payload?{body:JSON.stringify(payload)}:{}),cache:'no-store'});
+ const guia=path==='/v1/partner-commercial'&&method==='POST'&&payload?.source==='guia';
+ // Only this explicit, confirmed operation goes to the official Guia origin. Its Pages Function obtains evidence itself and calls Business privately.
+ const url=guia?'https://guia.annaone.com.br/api/integrations/business':REGISTRY_URL+path;
+ const response=await fetch(url,{method,headers:{Authorization:'Bearer '+jwt,...(payload?{'Content-Type':'application/json'}:{})},...(payload?{body:JSON.stringify(payload)}:{}),cache:'no-store',...(guia?{credentials:'omit',redirect:'error'}:{})});
  const data=await response.json().catch(()=>null);
  if(response.status===401){expired();throw new AccessError('Sessão expirada.');}
  if(rev!==revision||!authorized)throw new AccessError('Consulta cancelada.');

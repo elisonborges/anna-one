@@ -4,3 +4,6 @@
 - Comissão Media é simulação explícita: exige correspondência exata de pedido, contrato, direito específico e recebimento conciliado não estornado, evidência de reprodução verificada, vínculo institucional e base limitada ao líquido recebido. Não cria obrigação, carteira, comissão devida, lançamento, transferência ou repasse.
 - Source PRs: Guia #16 e Media Network #1, rotas GET adicionadas sem alterar fluxos existentes. Testes de origem com respostas fictícias, regressão Business e navegador.
 - Pendências: módulos Guia/Media comerciais ainda não cadastrados na autoridade Master, vínculos reais, autorização/contrato e comprovantes reais. Nenhum piloto externo, repasse, pagamento ou faturamento autorizado.
+
+## Correção Guia: conector privado
+A operação Guia parte do Portal para a Function oficial, que revalida o Master e o proprietário do Business, consulta somente o pedido de origem e entrega a projeção mínima mediante RPC de serviço Cloudflare. A rota HTTP Business não aceita projeção fornecida pelo navegador. Recibos existentes retornam antes de uma nova consulta; não há segredos novos, novo serviço, mutação no Guia ou efeito financeiro.

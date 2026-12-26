@@ -28,11 +28,23 @@ let activeRole=null;
 let selectedReview=null;
 let accessToken=null;
 let pendingEduplayQuiz=null;
+let pendingEduplayResource=null;
+const eduplayPaths=new Set(["/interactive-games/","/mission-lab/","/interactive-lessons/","/study-lab/"]);
+function safeEduplayLink(value){try{const u=new URL(value);return u.origin==="https://eduplay.annaone.com.br"&&eduplayPaths.has(u.pathname)&&!u.username&&!u.password&&!u.search&&/^#p=[a-f0-9]{64}$/.test(u.hash)?u.href:null;}catch{return null;}}
 const eduplayOrigins=new Set(["https://eduplay.annaone.com.br","https://elisonborges.github.io"]);
 const shareNonce=new URLSearchParams(location.search).get("share_nonce");
 if(shareNonce&&/^[a-f0-9]{48}$/.test(shareNonce)){
  window.addEventListener("message",event=>{
-  if(!eduplayOrigins.has(event.origin)||event.source!==window.opener||event.data?.type!=="anna-eduplay-share"||event.data?.nonce!==shareNonce)return;
+  if(!eduplayOrigins.has(event.origin)||event.source!==window.opener||event.data?.nonce!==shareNonce)return;
+  if(event.data?.type==="anna-eduplay-resource"){
+   if(event.origin!=="https://eduplay.annaone.com.br")return;
+   const url=safeEduplayLink(event.data.url),org=event.data.organizationId;
+   if(!url||typeof org!=="string"||!org||org.length>100||activeRole==="student")return;
+   pendingEduplayResource={url,organizationId:org};
+   window.opener.postMessage({type:"anna-classroom-resource-received",nonce:shareNonce},event.origin);
+   if(!app.hidden)navigate("atividades");return;
+  }
+  if(event.data?.type!=="anna-eduplay-share")return;
   const quiz=event.data.quiz;
   if(!quiz||typeof quiz!=="object"||typeof quiz.title!=="string"||!Array.isArray(quiz.questions)||quiz.questions.length<1)return;
   if(JSON.stringify(quiz).length>25000)return;
@@ -64,9 +76,9 @@ function show(institution){
  });
  document.querySelector(".notice").hidden=activeRole==='student';
  document.querySelector(".hero .eyebrow").textContent=activeRole==='student'?"Ambiente do estudante":"Gestão escolar";
- if(activeRole==='student')pendingEduplayQuiz=null;
+ if(activeRole==='student'){pendingEduplayQuiz=null;pendingEduplayResource=null;}
  portalBridge.hidden=true;gate.hidden=true;app.hidden=false;
- if(shareNonce&&pendingEduplayQuiz)navigate("atividades");
+ if(shareNonce&&(pendingEduplayQuiz||pendingEduplayResource))navigate("atividades");
  else display(location.hash.slice(1)||"inicio");
 }
 
@@ -139,6 +151,7 @@ function makeForm(pane,fields,buttonText,endpoint,toPayload,refreshView){
     pendingEduplayQuiz=null;
     if(shareNonce)history.replaceState(null,"","#atividades");
    }
+   if(endpoint==="/v1/resources/share"&&data.source==="eduplay"){pendingEduplayResource=null;if(shareNonce)history.replaceState(null,"","#atividades");}
    form.reset();
    navigate(refreshView);
   }catch(error){
@@ -389,6 +402,7 @@ function renderStudentActivities(target,activities){
   pane.append(element("p",a.class_name+(a.subject?" · "+a.subject:"")+(a.due_at?" · Prazo: "+new Date(a.due_at).toLocaleString("pt-BR",{timeZone:"America/Fortaleza"}):" · Sem prazo definido")));
   if(a.instructions)pane.append(element("p",a.instructions));
   if(a.resource_url)renderExternalResourceLink(pane,a.resource_url);
+  if(a.resource_source==="eduplay")pane.append(element("p","Realize a atividade no EduPlay. Registre sua resposta no Classroom quando solicitado; a pontuação do jogo não é uma nota oficial.", "panel-feedback"));
   if(a.submitted_at){
    addStatus(pane,"Entrega registrada em "+new Date(a.submitted_at).toLocaleString("pt-BR",{timeZone:"America/Fortaleza"})+(a.grade===null||a.grade===undefined?" · Aguardando avaliação":" · Nota: "+Number(a.grade).toLocaleString("pt-BR",{maximumFractionDigits:2})));
    if(a.feedback)pane.append(element("p","Devolutiva: "+a.feedback));
@@ -490,7 +504,7 @@ function renderExternalResourceLink(row,url){
    ["https://projetos.annaone.com.br","/"],
    ["https://elisonborges.github.io","/annaone-projetos-escolares/"]
   ];
-  if(!allowed.some(([origin,prefix])=>target.origin===origin&&target.pathname.startsWith(prefix)))return;
+  if(!safeEduplayLink(target.href)&&!allowed.some(([origin,prefix])=>target.origin===origin&&target.pathname.startsWith(prefix)))return;
   const link=element("a","Abrir atividade ↗","classroom-resource-link");
   link.href=target.href;
   link.target="_blank";
@@ -499,6 +513,30 @@ function renderExternalResourceLink(row,url){
  }catch{}
 }
 function renderAtividades(target,{lessons,assignments}){
+ const eduplay=makeCard("Vincular publicação do EduPlay");
+ eduplay.classList.add("classroom-eduplay-bridge");
+ eduplay.append(element("p","Jogos, Mission Lab, Interactive Lessons e Study Lab: selecione um link revogável publicado no GameLab. A atividade permanece rascunho até a liberação pelo administrador; o link não envia notas nem dados de estudantes."));
+ const pending=pendingEduplayResource,matching=!pending||pending.organizationId===activeInstitution?.id;
+ if(pending&&!matching)addStatus(eduplay,"O link recebido pertence a outra organização. Selecione a organização de origem ou descarte a transferência.");
+ if(pending){const cancel=element("button","Descartar transferência","classroom-link-button");cancel.type="button";cancel.onclick=()=>{pendingEduplayResource=null;navigate("atividades")};eduplay.append(cancel);}
+ function verifyLink(input){
+  const verification=element("button","Verificar publicação","classroom-refresh"),status=element("p","","panel-feedback");verification.type="button";status.setAttribute("role","status");
+  verification.onclick=async()=>{const institution=activeInstitution?.id;verification.disabled=true;status.textContent="Conferindo...";
+   try{const data=await apiRequest("/v1/eduplay/inspect",{method:"POST",body:JSON.stringify({url:input.value})});if(activeInstitution?.id===institution)status.textContent="Publicação autorizada: "+data.resource.title+" · v"+data.resource.version+" · válida até "+new Date(data.resource.expiresAt).toLocaleDateString("pt-BR",{timeZone:"America/Fortaleza"});}
+   catch(e){status.textContent=e.message;}finally{verification.disabled=false;}};
+  eduplay.append(verification,status);
+ }
+ if(matching){
+  const field=makeField("Link revogável do EduPlay","url","url");const input=field.querySelector("input");input.maxLength=250;if(pending)input.value=pending.url;
+  if(!lessons.length){eduplay.append(field);addStatus(eduplay,"Crie uma aula antes de vincular um conteúdo. Você já pode verificar a publicação.");verifyLink(input);}
+  else{
+   const source=element("input");source.type="hidden";source.name="source";source.value="eduplay";
+   makeForm(eduplay,[source,field,makeSelect("Aula de destino","lesson_id",lessons.map(x=>({id:x.id,label:x.title+" · "+x.class_name})),"Selecione uma aula"),makeField("Orientações (opcional)","instructions","textarea",3000),makeField("Prazo (opcional, horário de Brasília)","due_at","datetime-local")],"Vincular rascunho EduPlay","/v1/resources/share",data=>({source:"eduplay",url:data.url,lesson_id:data.lesson_id,instructions:data.instructions,due_at:data.due_at?new Date(data.due_at+"-03:00").toISOString():null}),"atividades");
+   eduplay.querySelector('[name="instructions"]').required=false;verifyLink(input);
+  }
+ }
+ target.append(eduplay);
+
  if(pendingEduplayQuiz){
   const quiz=pendingEduplayQuiz;
   const bridge=makeCard("Compartilhar atividade do AnnA EduPlay");
@@ -569,7 +607,7 @@ function renderAtividades(target,{lessons,assignments}){
  const list=makeCard("Atividades cadastradas");
  renderList(list,assignments,x=>[
   x.title,
-  (x.from_eduplay?"AnnA EduPlay · ":x.resource_source==="labpc"?"Central LabPC · ":x.resource_source==="projetos-escolares"?"Projetos Escolares · ":"")+x.lesson_title+(x.due_at?" · Prazo: "+new Date(x.due_at).toLocaleString("pt-BR",{timeZone:"America/Fortaleza",dateStyle:"short",timeStyle:"short"}):"")+" · "+(x.student_visible?"Disponível aos estudantes":"Rascunho / não disponibilizada"),
+  (x.from_eduplay||x.resource_source==="eduplay"?"AnnA EduPlay · ":x.resource_source==="labpc"?"Central LabPC · ":x.resource_source==="projetos-escolares"?"Projetos Escolares · ":"")+x.lesson_title+(x.due_at?" · Prazo: "+new Date(x.due_at).toLocaleString("pt-BR",{timeZone:"America/Fortaleza",dateStyle:"short",timeStyle:"short"}):"")+" · "+(x.student_visible?"Disponível aos estudantes":"Rascunho / não disponibilizada"),
   x.resource_url||null
  ],"Nenhuma atividade cadastrada.",activeRole==="institution_admin"?(row,a)=>{
   const button=element("button",a.student_visible?"Retirar dos estudantes":"Disponibilizar aos estudantes","classroom-refresh");button.type="button";
@@ -907,7 +945,7 @@ async function verifyInstitution(jwt,preferredId){
  const result=await response.json();
  const scopes=Array.isArray(result?.institutions)?result.institutions.filter(item=>typeof item?.id==="string"&&typeof item?.name==="string"):[];
  if(result?.authorized!==true||!scopes.length)throw Error("Esta conta não possui instituição autorizada.");
- const institution=preferredId?scopes.find(item=>item.id===preferredId):scopes[0];
+ const institution=preferredId?scopes.find(item=>item.id===preferredId):scopes.find(item=>item.id===pendingEduplayResource?.organizationId)||scopes[0];
  if(!institution)throw Error("A instituição selecionada não está mais autorizada.");
  const permissionResponse=await fetch(API_BASE+(institution.student===true&&!institution.administrator?"/v1/student/activities":"/v1/classes"),{
   headers:{"Authorization":"Bearer "+jwt,"X-Institution-Id":institution.id},cache:"no-store"
@@ -949,13 +987,13 @@ async function authenticate(){
 const signoutButton=document.querySelector("#classroom-signout");
 signoutButton.addEventListener("click",async()=>{
  if(signoutButton.disabled)return;
- if(legacyWorker&&shareNonce){pendingEduplayQuiz=null;blocked("Sessão local encerrada. Finalize também a sessão no Portal.");location.replace("https://annaone.com.br/app/classroom-sessao.html?mode=logout");return;}
+ if(legacyWorker&&shareNonce){pendingEduplayQuiz=null;pendingEduplayResource=null;blocked("Sessão local encerrada. Finalize também a sessão no Portal.");location.replace("https://annaone.com.br/app/classroom-sessao.html?mode=logout");return;}
  if(!authClient)return;
  signoutButton.disabled=true;
  try{
   const result=await authClient.signOut();
   if(result?.error)throw Error("Erro ao sair");
-  pendingEduplayQuiz=null;
+  pendingEduplayQuiz=null;pendingEduplayResource=null;
   blocked("Sessão encerrada.");
   location.replace("https://annaone.com.br/app/login-neon.html?next=classroom&signed_out=1");
  }catch{window.alert("Não foi possível encerrar a sessão. Tente novamente.");}

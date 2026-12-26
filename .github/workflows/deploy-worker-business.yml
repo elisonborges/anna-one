@@ -36,8 +36,29 @@ jobs:
           ANNA_BROWSER_REQUIRED=1 npm test
       - working-directory: services/anna-one-business
         run: npx wrangler deploy --dry-run --outdir /tmp/anna-business-build
+  continuity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: fixture-only-not-a-production-secret
+          POSTGRES_DB: anna_business_continuity_fixture
+        options: >-
+          --health-cmd "pg_isready -U postgres -d anna_business_continuity_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensaiar concorrência e recuperação PostgreSQL
+        env:
+          ANNA_CONTINUITY_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash services/anna-one-business/test/continuity-119.sh
   deploy:
-    needs: validate
+    needs: [validate, continuity]
     if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish) || github.event_name == 'push')
     runs-on: ubuntu-latest
     steps:

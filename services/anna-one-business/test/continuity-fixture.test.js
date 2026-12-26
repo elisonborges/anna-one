@@ -1,0 +1,12 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {PGlite} from '@electric-sql/pglite';import {readFileSync,readdirSync} from 'node:fs';import {createHash} from 'node:crypto';
+const fixture=f=>readFileSync(new URL('./fixtures/continuity-'+f+'.sql',import.meta.url),'utf8');
+const root=new URL('../../../app/business/db/',import.meta.url);
+const owner='21000000-0000-4000-8000-000000000001',tenant='21000000-0000-4000-8000-000000000005';
+const read=async(db)=>{await db.exec(`SET SESSION AUTHORIZATION anna_business_runtime; SELECT set_config('anna.tenant_id','${tenant}',false),set_config('anna.actor_id','${owner}',false)`);const rows=(await db.query("SELECT amount::text,remaining::text,status FROM business.financial_installments")).rows;const pdf=(await db.query("SELECT sha256_hex,size_bytes FROM business.document_versions")).rows;const receipts=(await db.query("SELECT request_id,operation,result FROM business.financial_command_receipts ORDER BY request_id")).rows;await db.exec('RESET SESSION AUTHORIZATION');return {rows,pdf,receipts};};
+test('continuidade: esquema integral, recibos e PDF sobrevivem à cópia isolada PGlite',{timeout:120000},async()=>{
+ const db=new PGlite();let restored;try{await db.waitReady;await db.exec(fixture('bootstrap'));const migrations=readdirSync(root).filter(f=>/^\d{3}-.+\.sql$/.test(f)).sort();assert.equal(migrations.length,98);for(const f of migrations){await db.exec(readFileSync(new URL(f,root),'utf8'));if(f==='002-registry-write.sql')await db.exec(readFileSync(new URL('../provisioning.example.sql',import.meta.url),'utf8'));}
+ const parts=fixture('seed').split('BEGIN ISOLATION LEVEL SERIALIZABLE;');await db.exec(parts[0]);await db.exec('BEGIN ISOLATION LEVEL SERIALIZABLE;'+parts[1]);const initial=await read(db);assert.deepEqual(initial.rows,[{amount:'100.01',remaining:'100.01',status:'open'}]);assert.equal(initial.pdf[0].sha256_hex,createHash('sha256').update('%PDF-1.4 synthetic fixture only').digest('hex'));assert.equal(initial.pdf.length,1);assert.equal(initial.receipts.length,1);assert.ok(initial.receipts[0].result.obligation_id);
+ const dump=await db.dumpDataDir('gzip');assert.ok(dump.size>0);restored=new PGlite({loadDataDir:dump});await restored.waitReady;assert.deepEqual(await read(restored),initial);assert.deepEqual(await read(db),initial);
+ console.log('Continuidade: cópia PGlite restaurada; valor, recibos e hash de PDF fictício preservados.');
+ }finally{await restored?.close();await db.close();}
+});

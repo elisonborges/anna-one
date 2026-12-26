@@ -6,6 +6,7 @@ const cycle='asset_links asset_review order_finance_links project_finance_links 
 const integration='nexus_active service_desk_active api_checked_active manual_active legacy_active revoked local_receipts queued_with_receipt queued_without_receipt failed manual_reconciled'.split(' ');
 const zero=a=>Object.fromEntries(a.map(k=>[k,0]));
 const readiness={schema_version:1,security:{tables:161,forced_rls:160,isolated_master_tables:1,unprotected_tables:0,runtime_destructive:0,master_private:true},
+continuity:{schema_version:1,role_restricted:true,role_memberships:0,owned_relations:0,owned_functions:0,owned_schemas:0,public_tables:0,authenticated_tables:0,exposed_definers:0,production_restore_verified:false,recovery_automatic:false},
 commercial:{orders:1,active_contracts:1,license_rights:1,active_allocations:0,master_review_pending:0,master_decision_events:0},
 payments:{checkouts:1,reserved_without_url:0,expired_without_confirmation:0,confirmed_not_reconciled:0,reconciled_active:1,reversed:0},
 fiscal:{preparations:1,pending_review:0,reviewed:1,rejected:0,withdrawn:0},partners:{guia_references:1,media_references:3,hypothetical_commissions:1},
@@ -25,6 +26,7 @@ test('Consolidation dashboard: five resolutions, no false institutional acceptan
    assert.ok((await host.innerText()).includes('Não confirmada por este painel'));
    assert.equal(await host.locator('details[open]').count(),0);
    let layout=await host.evaluate(()=>({viewport:innerWidth,width:document.documentElement.scrollWidth}));assert.ok(layout.width<=width+2,JSON.stringify(layout));
+   await host.locator('summary').filter({hasText:'Segurança e continuidade'}).click();await host.getByText('Roteiro de recuperação',{exact:true}).waitFor();assert.ok((await host.innerText()).includes('Não equivale a restauração de backup real do Neon.'));layout=await host.evaluate(()=>({viewport:innerWidth,width:document.documentElement.scrollWidth}));assert.ok(layout.width<=width+2,JSON.stringify(layout));await host.locator('summary').filter({hasText:'Segurança e continuidade'}).click();
    await host.locator('summary').filter({hasText:'Conferências complementares'}).click();
    await host.getByText(/Pontos de conferência · 25\/12\/2026/).waitFor();layout=await host.evaluate(()=>({viewport:innerWidth,width:document.documentElement.scrollWidth}));assert.ok(layout.width<=width+2,JSON.stringify(layout));
    assert.equal(errors.length,0,errors.join('\n'));console.log('Consolidation layout',width,JSON.stringify(layout));await page.close();

@@ -107,7 +107,11 @@ SELECT format('SELECT %L||''|''||count(*)||''|''||encode(sha256(convert_to(COALE
 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE (n.nspname IN ('business','core') OR (n.nspname='public' AND c.relname IN ('app_users','platform_admins','institution_groups','institutions','modules','institution_modules'))) AND c.relkind IN ('r','p') ORDER BY n.nspname,c.relname
 \gexec
 SELECT 'policy|'||schemaname||'.'||tablename||'|'||policyname||'|'||permissive||'|'||roles::text||'|'||cmd||'|'||COALESCE(qual,'')||'|'||COALESCE(with_check,'') FROM pg_policies WHERE schemaname IN ('business','core') ORDER BY schemaname,tablename,policyname;
-SELECT 'acl|'||n.nspname||'.'||c.relname||'|'||c.relrowsecurity||'|'||c.relforcerowsecurity||'|'||COALESCE((SELECT string_agg(a::text,',' ORDER BY a::text) FROM unnest(c.relacl) a),'') FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('business','core') AND c.relkind IN ('r','p','v','S') ORDER BY n.nspname,c.relname;
+SELECT 'acl|'||n.nspname||'.'||c.relname||'|'||c.relrowsecurity||'|'||c.relforcerowsecurity||'|'||COALESCE((SELECT string_agg(a.grantor::text||':'||a.grantee::text||':'||a.privilege_type||':'||a.is_grantable::text,',' ORDER BY a.grantor,a.grantee,a.privilege_type,a.is_grantable) FROM aclexplode(COALESCE(c.relacl,acldefault(CASE WHEN c.relkind='S' THEN 'S'::"char" ELSE 'r'::"char" END,c.relowner))) a),'') FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('business','core') AND c.relkind IN ('r','p','v','S') ORDER BY n.nspname,c.relname;
+SELECT 'column_acl|'||n.nspname||'.'||c.relname||'.'||att.attname||'|'||x.grantor||':'||x.grantee||':'||x.privilege_type||':'||x.is_grantable FROM pg_attribute att JOIN pg_class c ON c.oid=att.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace CROSS JOIN LATERAL aclexplode(att.attacl) x WHERE n.nspname IN ('business','core') AND att.attnum>0 AND NOT att.attisdropped ORDER BY n.nspname,c.relname,att.attname,x.grantor,x.grantee,x.privilege_type,x.is_grantable;
+SELECT 'constraint|'||n.nspname||'.'||c.relname||'|'||con.conname||'|'||pg_get_constraintdef(con.oid) FROM pg_constraint con JOIN pg_class c ON c.oid=con.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('business','core') ORDER BY n.nspname,c.relname,con.conname;
+SELECT format('SELECT %L||''|''||last_value||''|''||is_called FROM %I.%I','sequence|'||n.nspname||'.'||c.relname,n.nspname,c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('business','core') AND c.relkind='S' ORDER BY n.nspname,c.relname
+\gexec
 SQL
 }
 manifest "$src" > "$tmp/before.manifest"
@@ -115,7 +119,7 @@ docker exec "$container" pg_dump -h /var/run/postgresql -U postgres --format=cus
 sha256sum "$tmp/fixture.dump" > "$tmp/fixture.sha256";sha256sum -c "$tmp/fixture.sha256"
 docker exec "$container" createdb -h /var/run/postgresql -U postgres "$dst"
 docker exec -i "$container" pg_restore -h /var/run/postgresql -U postgres --exit-on-error --single-transaction --dbname="$dst" < "$tmp/fixture.dump" > "$tmp/restore.log" 2>&1 || { tail -35 "$tmp/restore.log"; exit 1; }
-manifest "$dst" > "$tmp/restored.manifest";cmp "$tmp/before.manifest" "$tmp/restored.manifest"
+manifest "$dst" > "$tmp/restored.manifest";cmp "$tmp/before.manifest" "$tmp/restored.manifest" || { diff -u "$tmp/before.manifest" "$tmp/restored.manifest" | head -80 || true; exit 1; }
 [[ "$(replay "$dst")" == "$receipt" ]]
 for db in "$dst"; do roles "$db" "$editor" "$tenant"; roles "$db" "$viewer" "$tenant"; roles "$db" "$other" "$otherTenant"; roles "$db" "$other" "$tenant"; done >> "$tmp/roles.log"
 check "$dst" "SELECT remaining||':'||revision FROM business.financial_installments" '10.01:3'

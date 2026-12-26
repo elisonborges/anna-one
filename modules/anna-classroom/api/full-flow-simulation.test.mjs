@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import http from 'node:http';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {Pool,Client} from 'pg';
 import {generateKeyPair,exportJWK,SignJWT,createLocalJWKSet} from 'jose';
 import {createHandler} from './server.js';
@@ -55,7 +55,9 @@ test('Simulação integrada: UI real, API real, PostgreSQL descartável e identi
  const {privateKey,publicKey}=await generateKeyPair('EdDSA',{extractable:true});
  const key={...await exportJWK(publicKey),kid:'classroom-test',alg:'EdDSA',use:'sig'};
  const issuer='https://classroom-test.invalid',jwks=createLocalJWKSet({keys:[key]});
- const server=http.createServer(createHandler({pool:scopedPool,jwks,authIssuer:issuer,allowedOrigins:new Set(['https://annaone.com.br','http://127.0.0.1:8080'])}));
+ const eduToken='a'.repeat(64),eduLink='https://eduplay.annaone.com.br/study-lab/#p='+eduToken;let publicationActive=true,sourceCalls=0;
+ const eduplayFetcher=async(url,options)=>{sourceCalls++;assert.equal(url,'https://anna-eduplay-live.elisonborg.workers.dev/studies/inspect');assert.equal(options.redirect,'error');const data=JSON.parse(options.body);assert.ok(options.headers.Authorization.startsWith('Bearer '));if(data.organizationId!==a||data.token!==eduToken||!publicationActive)return Response.json({error:'not found'},{status:404});return Response.json({kind:'studies',id:createHash('sha256').update(eduToken).digest('hex'),title:'Study Lab Alfa Fictício',version:1,expiresAt:Date.now()+86400000*90});};
+ const server=http.createServer(createHandler({pool:scopedPool,jwks,authIssuer:issuer,eduplayFetcher,allowedOrigins:new Set(['https://annaone.com.br','http://127.0.0.1:8080'])}));
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
  const base='http://127.0.0.1:'+server.address().port;
  let directCalls=0;
@@ -174,6 +176,21 @@ test('Simulação integrada: UI real, API real, PostgreSQL descartável e identi
  const projectId=(await call(teacher,'resources/share','POST',{lesson_id:lesson,source:'projetos-escolares',url:'https://projetos.annaone.com.br/',title:'Recurso Projetos Alfa'},201)).item.id;
  const expired=(await call(teacher,'assignments','POST',{lesson_id:lesson,title:'Atividade expirada',due_at:'2020-01-01T10:00:00Z'},201)).item.id;
  await call(teacher,'resources/share','POST',{lesson_id:lesson,source:'labpc',url:'https://example.invalid/',title:'Endereço indevido'},400);
+ await view(tutor,'atividades','Vincular publicação do EduPlay');
+ const edu=card(tutor,'Vincular publicação do EduPlay');await edu.getByLabel('Link revogável do EduPlay').fill(eduLink);
+ await edu.getByRole('button',{name:'Verificar publicação'}).click();await edu.getByText(/Publicação autorizada: Study Lab Alfa Fictício/).waitFor();
+ await edu.getByLabel('Aula de destino').selectOption(lesson);await edu.getByLabel('Orientações (opcional)').fill('Faça a revisão individual.');
+ const eduAssignment=(await post(tutor,edu,'Vincular rascunho EduPlay','resources/share',201)).item.id;
+ const eduPayload={source:'eduplay',url:eduLink,lesson_id:lesson,instructions:'Faça a revisão individual.'};
+ const duplicate=await call(teacher,'resources/share','POST',eduPayload,200);assert.equal(duplicate.item.id,eduAssignment);assert.equal(duplicate.reused,true);
+ await call(teacher,'resources/share','POST',{...eduPayload,instructions:'Diferente'},409);
+ await call(teacher,'resources/share','POST',{...eduPayload,lesson_id:foreignLesson},403);
+ await call(teacher,'resources/share','POST',{...eduPayload,url:eduLink.replace('#p=','#j=')},400);
+ await call(teacher,'resources/share','POST',{...eduPayload,due_at:new Date(Date.now()+86400000*100).toISOString()},400);
+ await call(master,'eduplay/inspect','POST',{url:eduLink},403,b);
+ await call(student1,'eduplay/inspect','POST',{url:eduLink},403);
+ publicationActive=false;await call(teacher,'eduplay/inspect','POST',{url:eduLink},403);publicationActive=true;
+ assert.ok(sourceCalls>=7);
  await call(teacher,'assignments/visibility','POST',{assignment_id:activity,visible:true,confirmed:true},403);
  assert.equal((await call(student1,'student/activities')).items.length,0);
  await view(adminPage,'atividades','Atividades cadastradas');
@@ -181,11 +198,11 @@ test('Simulação integrada: UI real, API real, PostgreSQL descartável e identi
  await row(adminPage,'Atividade textual Alfa').getByRole('button',{name:'Retirar dos estudantes'}).waitFor();
  await post(adminPage,row(adminPage,'Quiz Ciências Alfa'),'Disponibilizar aos estudantes','assignments/visibility');
  await row(adminPage,'Quiz Ciências Alfa').getByRole('button',{name:'Retirar dos estudantes'}).waitFor();
- for(const id of [resourceId,projectId,expired])await call(manager,'assignments/visibility','POST',{assignment_id:id,visible:true,confirmed:true});
- step('04 Distribuição de conteúdos','Texto, quiz EduPlay, links LabPC/Projetos e desafio expirado registrados. Rascunhos e publicação indevida bloqueados; administrador liberou.');
+ for(const id of [resourceId,projectId,expired,eduAssignment])await call(manager,'assignments/visibility','POST',{assignment_id:id,visible:true,confirmed:true});
+ step('04 Distribuição de conteúdos','Texto, quiz EduPlay, links LabPC/Projetos, Study Lab verificado e desafio expirado registrados. Rascunhos e publicação indevida bloqueados; administrador liberou.');
  const student=await pageFor(student1);assert.equal(await student.locator('[data-view=correcoes]').isVisible(),false);
  const studentPeer=await pageFor(student2);await studentPeer.getByRole('heading',{name:'Nenhuma atividade disponível'}).waitFor();
- const available=(await call(student1,'student/activities')).items;assert.equal(available.length,5);
+ const available=(await call(student1,'student/activities')).items;assert.equal(available.length,6);assert.equal(available.find(x=>x.id===eduAssignment).resource_url,eduLink);assert.equal(available.find(x=>x.id===eduAssignment).questions,null);await card(student,"Study Lab Alfa Fictício").getByRole("link",{name:"Abrir atividade ↗"}).waitFor();
  assert.ok(!JSON.stringify(available.find(x=>x.id===quizId)).includes('"correct"'));
  assert.equal(available.find(x=>x.id===expired).can_submit,false);
  const textCard=card(student,'Atividade textual Alfa');await textCard.getByLabel('Sua resposta').fill('A água sustenta a vida e deve ser preservada.');await textCard.locator('[name=confirmed]').check();
@@ -303,7 +320,7 @@ test('Simulação integrada: UI real, API real, PostgreSQL descartável e identi
  (SELECT count(*)::int FROM anna_classroom.evaluation_reviews WHERE state='released') evaluations,
  (SELECT count(*)::int FROM anna_classroom.materials) materials,(SELECT count(*)::int FROM anna_classroom.display_notices) notices,
  (SELECT count(*)::int FROM anna_classroom.display_notice_history) notice_history`)).rows[0];
- assert.deepEqual(final,{classes:3,students:2,enrollments:2,teaching:2,linked:2,lessons:2,activities:5,submissions:2,evaluations:2,materials:1,notices:1,notice_history:4});
+ assert.deepEqual(final,{classes:3,students:2,enrollments:2,teaching:2,linked:2,lessons:2,activities:6,submissions:2,evaluations:2,materials:1,notices:1,notice_history:4});
  step('09 Encerramento e revogação','Retirar atividade preservou recibo e nota 94; conta revogada perdeu acesso; docente perdeu atribuição sem apagar entregas; concessão central revogada bloqueou o segundo estudante.');
  // Sign-out tests the application path using a simulated central session, without contacting the real portal.
  let centralSignoutRedirect=false;
@@ -312,7 +329,7 @@ test('Simulação integrada: UI real, API real, PostgreSQL descartável e identi
  await tutor.waitForURL('https://annaone.com.br/app/login-neon.html?next=classroom&signed_out=1');
  assert.ok(centralSignoutRedirect);
  step('10 Saída da sessão','Interface encerrou sessão simulada e encaminhou ao login central; nenhuma sessão real foi encerrada.');
- const result={version:'0.3.7',checks,browserCalls,directCalls,widgetChecked,final,scope:'Banco e contas sintéticos; UI e API reais do código publicado. Login/Portal e registro do dispositivo simulados; sem autenticação externa real nem TV física.'};
+ const result={version:'0.3.8',checks,browserCalls,directCalls,widgetChecked,final,scope:'Banco e contas sintéticos; UI e API reais do código publicado. Login/Portal e registro do dispositivo simulados; sem autenticação externa real nem TV física.'};
  await writeFile(join(dir,'resultado.json'),JSON.stringify(result,null,2));
  console.log('RESULTADO '+JSON.stringify(result));
 });

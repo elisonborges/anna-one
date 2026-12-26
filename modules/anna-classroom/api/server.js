@@ -2,6 +2,7 @@ import http from 'node:http';
 import {pathToFileURL} from 'node:url';
 import { Pool } from 'pg';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import {inspectEduplayResource,linkEduplayResource} from './eduplay-resource.mjs';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const send=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));};
@@ -70,7 +71,7 @@ async function permission(db,userId,institutionId,pathname,method){
  (pathname==='/v1/materials/action'&&method==='POST')||(pathname==='/v1/classes'&&method==='GET')||
  (pathname==='/v1/lessons'&&['GET','POST'].includes(method))||
  (pathname==='/v1/assignments'&&['GET','POST'].includes(method))||
- (pathname==='/v1/eduplay/share'&&method==='POST')||
+ (['/v1/eduplay/share','/v1/eduplay/inspect'].includes(pathname)&&method==='POST')||
  (pathname==='/v1/resources/share'&&method==='POST')||
  (pathname==='/v1/teaching-assignments'&&method==='GET')||
  (pathname==='/v1/rubrics'&&['GET','POST'].includes(method))||
@@ -86,7 +87,7 @@ async function permission(db,userId,institutionId,pathname,method){
   throw Object.assign(new Error('Acesso institucional ou módulo não autorizado'),{status:403});
  return access;
 }
-export function createHandler({pool,jwks,authIssuer,allowedOrigins}){
+export function createHandler({pool,jwks,authIssuer,allowedOrigins,eduplayFetcher=fetch}){
 return async function handler(req,res){
  res.setHeader('Vary','Origin');
  const requestedOrigin=req.headers.origin;
@@ -99,9 +100,9 @@ return async function handler(req,res){
  res.setHeader('X-Frame-Options','DENY');
  if(req.method==='OPTIONS')return requestedOrigin&&allowedOrigins.has(requestedOrigin)?send(res,204,{}):send(res,403,{error:'Origem não autorizada'});
  const requestUrl=new URL(req.url||'/', 'http://localhost'),pathname=requestUrl.pathname;
- if(pathname==='/health'&&req.method==='GET')return send(res,200,{status:'ok',service:'anna-classroom-api',version:'0.3.7'});
+ if(pathname==='/health'&&req.method==='GET')return send(res,200,{status:'ok',service:'anna-classroom-api',version:'0.3.8'});
  if(!['GET','POST'].includes(req.method))return send(res,405,{error:'Método não permitido'});
- if(!['/v1/classes','/v1/students','/v1/enrollments','/v1/lessons','/v1/assignments','/v1/submissions','/v1/overview','/v1/access','/v1/eduplay/share','/v1/resources/share','/v1/teaching-assignments','/v1/teaching-assignments/status','/v1/teaching-assignments/history','/v1/teacher-directory','/v1/student-directory','/v1/student-accounts','/v1/student-accounts/status','/v1/student-accounts/history','/v1/assignments/visibility','/v1/student/activities','/v1/student/submissions','/v1/student/receipts','/v1/rubrics','/v1/evaluations','/v1/evaluations/history','/v1/evaluations/save','/v1/evaluations/action','/v1/materials','/v1/materials/history','/v1/materials/action','/v1/student/materials','/v1/display','/v1/display/policy','/v1/display/revoke'].includes(pathname))return send(res,404,{error:'Rota inexistente'});
+ if(!['/v1/classes','/v1/students','/v1/enrollments','/v1/lessons','/v1/assignments','/v1/submissions','/v1/overview','/v1/access','/v1/eduplay/share','/v1/eduplay/inspect','/v1/resources/share','/v1/teaching-assignments','/v1/teaching-assignments/status','/v1/teaching-assignments/history','/v1/teacher-directory','/v1/student-directory','/v1/student-accounts','/v1/student-accounts/status','/v1/student-accounts/history','/v1/assignments/visibility','/v1/student/activities','/v1/student/submissions','/v1/student/receipts','/v1/rubrics','/v1/evaluations','/v1/evaluations/history','/v1/evaluations/save','/v1/evaluations/action','/v1/materials','/v1/materials/history','/v1/materials/action','/v1/student/materials','/v1/display','/v1/display/policy','/v1/display/revoke'].includes(pathname))return send(res,404,{error:'Rota inexistente'});
  try{
   let userId;
   try { userId=await authenticate(req,jwks,authIssuer); }
@@ -382,8 +383,20 @@ return async function handler(req,res){
     if(result.rows[0]?.ok!==true)return send(res,403,{error:'Vínculo inexistente ou não autorizado'});
     return send(res,200,{changed:true});
    }
+   if(pathname==='/v1/eduplay/inspect'){
+    const resource=await inspectEduplayResource(data.url,{authorization:req.headers.authorization,institutionId,fetcher:eduplayFetcher});
+    // Return only metadata and no raw capability.
+    return send(res,200,{resource:{kind:resource.kind,title:resource.title,version:resource.version,expiresAt:resource.expiresAt}});
+   }
    if(pathname==='/v1/resources/share'){
     if(typeof data.lesson_id!=='string'||!UUID.test(data.lesson_id))return send(res,400,{error:'Selecione uma aula válida'});
+    if(data.source==='eduplay'){
+     if(typeof(data.instructions??'')!=='string'||(data.instructions||'').length>3000)return send(res,400,{error:'Orientações inválidas'});
+     const dueAt=parseDeadline(data.due_at);
+     const resource=await inspectEduplayResource(data.url,{authorization:req.headers.authorization,institutionId,fetcher:eduplayFetcher});
+     const result=await linkEduplayResource(client,{institutionId,userId,lessonId:data.lesson_id,resource,instructions:(data.instructions||'').trim(),dueAt});
+     return send(res,result.reused?200:201,{...result,origin:'eduplay',student_visible:result.item.student_visible});
+    }
     if(!['labpc','projetos-escolares'].includes(data.source))return send(res,400,{error:'Origem da atividade inválida'});
     const grant=await client.query('SELECT anna_classroom.can_link_source($1::uuid,$2::uuid,$3::text) AS allowed',[userId,institutionId,data.source]);
     if(grant.rows[0]?.allowed!==true)return send(res,403,{error:'Módulo de origem não autorizado para esta instituição'});

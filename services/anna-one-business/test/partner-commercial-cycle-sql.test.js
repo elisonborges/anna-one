@@ -1,0 +1,117 @@
+// Operational simulation using production foundation migrations on disposable PGlite.
+// No production connection, customer data, external calls, provider checkout or fiscal operation.
+import {PGlite} from '@electric-sql/pglite';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+const db=new PGlite();await db.waitReady;await db.exec("SET TIME ZONE 'America/Fortaleza'");
+const ids=Object.fromEntries(['owner','editor','viewer','other','tenant','otherTenant','seller','customer','wrongCustomer','module','otherModule','institution','otherInstitution'].map((k,i)=>[k,'10000000-0000-4000-8000-'+String(i+1).padStart(12,'0')]));
+ids.institution='2a17b944-5d32-426a-b73d-8ae2a870db86';
+const path=f=>new URL('../../../app/business/db/'+f,import.meta.url);
+const q=(s,p=[])=>db.query(s,p);
+let checks=0;
+const check=(v,msg)=>{assert.ok(v,msg);checks++};
+const equal=(a,b,msg)=>{assert.deepEqual(a,b,msg);checks++};
+const reject=async(p,code)=>{await assert.rejects(p,e=>e.code===code);checks++};
+const as=async(actor,tenant=ids.tenant)=>db.exec(`SET SESSION AUTHORIZATION anna_business_runtime; SELECT set_config('anna.actor_id','${actor}',false),set_config('anna.tenant_id','${tenant}',false)`);
+const cmd=async(k,p,id=randomUUID())=>(await q('SELECT * FROM business.run_commercial_command($1,$2::uuid,$3::jsonb)',[k,id,JSON.stringify(p)])).rows[0];
+const count=async(t)=>Number((await q('SELECT count(*) n FROM '+t)).rows[0].n);
+try{
+ await db.exec(`CREATE ROLE anna_business_runtime LOGIN NOINHERIT NOBYPASSRLS NOSUPERUSER;
+ CREATE TABLE public.app_users(id uuid PRIMARY KEY);
+ CREATE TABLE public.institutions(id uuid PRIMARY KEY,name text,status text); CREATE TABLE public.modules(id uuid PRIMARY KEY);
+ CREATE TABLE public.platform_admins(user_id uuid PRIMARY KEY REFERENCES public.app_users);
+ INSERT INTO public.app_users VALUES ('${ids.owner}'),('${ids.editor}'),('${ids.viewer}'),('${ids.other}');`);
+ for(const f of ['001-foundation.sql','002-registry-write.sql'])await db.exec(readFileSync(path(f),'utf8'));
+ await db.exec(readFileSync(new URL('../provisioning.example.sql',import.meta.url),'utf8'));
+ for(const f of ['003-company-classifications.sql','004-institution-links.sql','010-crm.sql','011-catalog.sql','012-price-lists.sql','013-proposals.sql','014-proposal-workflow.sql','015-contracts.sql','016-contract-lifecycle.sql','017-contract-amendments.sql','018-license-rights.sql','019-license-allocations.sql'])await db.exec(readFileSync(path(f),'utf8'));
+ await db.exec(readFileSync(path('050-hr-foundation.sql'),'utf8').split('CREATE TABLE business.hr_access_grants')[0].replace('BEGIN;',''));
+ await db.exec(readFileSync(path('074-unified-commercial-offers.sql'),'utf8'));
+ await db.exec(readFileSync(path('075-offer-contracting.sql'),'utf8'));
+ await db.exec(readFileSync(path('084-commercial-command-receipts.sql'),'utf8'));
+ await db.exec(readFileSync(path('085-contract-command-receipts.sql'),'utf8'));
+ for(const f of ['020-finance-foundation.sql','021-financial-settlements.sql','022-treasury.sql','024-cashflow-reconciliation.sql','076-infinitepay-checkout.sql','077-infinitepay-confirmation.sql','078-infinitepay-contract-origin.sql'])await db.exec(readFileSync(path(f),'utf8'));
+ const critical=readFileSync(path('069-critical-concurrency.sql'),'utf8').split('CREATE FUNCTION business.require_critical_serializable()')[1].split('CREATE TRIGGER stock_movement_serial')[0].split('CREATE TRIGGER financial_reversal_serial')[0];
+ await db.exec('CREATE FUNCTION business.require_critical_serializable()'+critical);
+ await db.exec(readFileSync(path('095-infinitepay-secure-reconciliation.sql'),'utf8'));await db.exec(readFileSync(path('098-partner-commercial-evidence.sql'),'utf8'));
+ await db.exec(`INSERT INTO public.modules VALUES ('${ids.module}'),('${ids.otherModule}'); INSERT INTO public.institutions VALUES ('${ids.institution}','Piloto Fictício','active'),('${ids.otherInstitution}','Outra instituição','active');
+ INSERT INTO business.tenants(id,code,name,kind) VALUES ('${ids.tenant}','TST_COM','Ambiente Comercial Fictício','internal'),('${ids.otherTenant}','TST_EXT','Outro contexto','customer');
+ INSERT INTO business.tenant_memberships(tenant_id,user_id,role) VALUES ('${ids.tenant}','${ids.owner}','owner'),('${ids.tenant}','${ids.editor}','registry_editor'),('${ids.tenant}','${ids.viewer}','registry_viewer'),('${ids.otherTenant}','${ids.other}','owner');
+ INSERT INTO core.parties(id,tenant_id,kind,legal_name,cnpj_root,created_by) VALUES
+ ('${ids.seller}','${ids.tenant}','PJ','Empresa Emissora Fictícia','12ABC345','${ids.owner}'),
+ ('${ids.customer}','${ids.tenant}','PJ','Cliente Fictício','22ABC345','${ids.owner}'),
+ ('${ids.wrongCustomer}','${ids.tenant}','PJ','Outro Cliente Fictício','32ABC345','${ids.owner}');
+ INSERT INTO business.companies(tenant_id,party_id) VALUES ('${ids.tenant}','${ids.seller}');
+ INSERT INTO business.party_roles(tenant_id,party_id,role) VALUES ('${ids.tenant}','${ids.customer}','customer');`);
+ const run=async(k,p,id=randomUUID())=>(await q('SELECT * FROM business.run_contract_command($1,$2::uuid,$3::jsonb)',[k,id,JSON.stringify(p)])).rows[0];
+ const twice=async(k,p)=>{const id=randomUUID(), first=await run(k,p,id);equal(first.reused,false,k+' initial');equal(await run(k,p,id),{item:first.item,reused:true},k+' retry');return first.item;};
+ await db.exec(`INSERT INTO core.institution_links(tenant_id,institution_id,party_id,valid_from,created_by) VALUES ('${ids.tenant}','${ids.institution}','${ids.customer}',current_date,'${ids.owner}');`);
+
+ await as(ids.owner);await db.exec("SET default_transaction_isolation TO 'serializable'");
+ const day=(await q("SELECT (now() AT TIME ZONE 'America/Fortaleza')::date::text d,((now() AT TIME ZONE 'America/Fortaleza')::date+30)::text d30")).rows[0];
+ const cat=(await cmd('category_create',{name:'Fictício'})).item.category_id;
+ const item=(await cmd('item_create',{category_id:cat,kind:'license',name:'Licença fictícia',description:'Teste',unit:'institution'})).item.item_id;
+ const list=(await cmd('list_create',{seller_id:ids.seller,name:'Tabela fictícia',segment:null,payment_terms:null})).item.list_id;
+ await cmd('price_create',{list_id:list,item_id:item,unit_price:'100.01',valid_from:day.d,valid_until:null});
+ const offer=(await run('offer_create',{seller_id:ids.seller,list_id:list,code:'FICTICIO',name:'Oferta fictícia',kind:'plan',scope_unit:'institution',min_quantity:1,max_quantity:1,valid_from:day.d,valid_until:day.d30,discount_bp:0,items:[{item_id:item,price_from:day.d,quantity:1,module_id:ids.module,module_code:'anna-media-network'}]})).item;
+ const prop=(await run('offer_propose',{id:offer.offer_id,customer_id:ids.customer,quantity:1,coupon:''})).item;equal(prop.total,'100.01');
+ let order;for(const [revision,status,reference] of [[1,'submitted',null],[2,'approved',null],[3,'issued',null],[4,'accepted','Aceite fictício'],[5,'converted',null]]){const r=await cmd('proposal_advance',{id:prop.proposal_id,revision,status,reference});if(status==='converted')order=r.item.order_id;}
+ const reserve=(id=randomUUID())=>q('SELECT * FROM business.reserve_infinitepay_checkout($1,$2,$3)',[order,ids.seller,id]);
+ const op=randomUUID(),checkout=(await reserve(op)).rows[0];equal(checkout.claimed,true);equal(String(checkout.amount_cents),'10001');
+ equal((await reserve()).rows[0].claimed,false);equal((await reserve()).rows[0].checkout_url,null);
+ equal(await count('business.infinitepay_checkouts'),1);
+ const record=(amt=10001,tx='fixture-tx',req=randomUUID())=>q('SELECT * FROM business.record_infinitepay_confirmation($1,$2,$3,$4,$5,$6,$7,$8)',[checkout.checkout_id,tx,'fixture-slug',amt,10001,1,'pix',req]);
+ equal((await record()).rows.length,0);
+ await q('SELECT * FROM business.complete_infinitepay_checkout($1,$2,$3)',[checkout.checkout_id,'https://checkout.infinitepay.com.br/fixture',op]);
+ equal((await reserve()).rows[0].checkout_url,'https://checkout.infinitepay.com.br/fixture');
+ equal((await record(10000)).rows.length,0);
+ const confirm=(await record()).rows[0].confirmation_id;equal((await record()).rows[0].confirmation_id,confirm);equal((await record(10001,'different')).rows.length,0);
+ equal(await count('business.infinitepay_confirmations'),1);equal(await count('business.financial_settlements'),0);equal(await count('business.license_rights'),0);
+ const candidates=()=>q('SELECT * FROM business.infinitepay_receivable($1,$2)',[ids.tenant,confirm]);equal((await candidates()).rows.length,0);
+ const contract={order_id:order,payer_id:null,title:'Contrato fictício',contract_kind:'license',valid_from:day.d,valid_until:day.d30,payment_terms:'Teste',instrument_ref:'MINUTA-TESTE',notes:null};
+ const cid=(await run('contract_create',contract)).item.contract_id;
+ for(const [revision,status,reference,signed_on] of [[1,'submitted',null,null],[2,'approved',null,null],[3,'signed','Assinatura fictícia',day.d],[4,'active',null,null]])await run('contract_advance',{id:cid,revision,status,reference,signed_on});
+ const obligation=async(contractId,revision,company,counterparty,amt,title)=> (await q('SELECT * FROM business.create_financial_obligation($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)', ['receivable',company,counterparty,contractId,revision,title,'Teste',amt,day.d,day.d,1,randomUUID()])).rows[0].obligation_id;
+ const exact=await obligation(cid,5,null,null,null,'Recebível do contrato');
+ const wrong=await obligation(null,null,ids.seller,ids.customer,'100.01','Avulso de mesmo valor');
+ const getInstallment=async o=>(await q('SELECT id,revision,remaining::text FROM business.financial_installments WHERE obligation_id=$1',[o])).rows[0];
+ const good=await getInstallment(exact),bad=await getInstallment(wrong);
+ const candidate=(await candidates()).rows;equal(candidate.length,1);equal(candidate[0].installment_id,good.id);equal(String(candidate[0].amount_cents),'10001');
+ const rec=(installment,fee=301,net=9700,req=randomUUID(),ref='Extrato fictício')=>q('SELECT * FROM business.reconcile_infinitepay($1,$2,$3,$4,$5,$6,$7,$8)',[confirm,installment,10001,fee,net,day.d,ref,req]);
+ equal((await rec(bad.id)).rows.length,0);equal((await rec(good.id,301,9701)).rows.length,0);equal(await count('business.financial_settlements'),0);
+ const req=randomUUID(),recId=(await rec(good.id,301,9700,req)).rows[0].reconciliation_id;
+ equal((await rec(good.id,301,9700,req)).rows[0].reconciliation_id,recId);equal((await rec(good.id,301,9700)).rows[0].reconciliation_id,recId);
+ equal((await rec(good.id,300,9701,req)).rows.length,0);
+ equal(await count('business.financial_settlements'),1);equal(await count('business.infinitepay_reconciliations'),1);equal((await getInstallment(exact)).remaining,'0.00');equal((await getInstallment(wrong)).remaining,'100.01');
+ const cash=(await q("SELECT id,gross_cash_amount::text,provider_fee::text,cash_amount::text FROM business.financial_settlement_cash")).rows[0];
+ equal(cash.gross_cash_amount,'100.01');equal(cash.provider_fee,'3.01');equal(cash.cash_amount,'97.00');
+ equal((await candidates()).rows.length,0);equal(await count('business.license_rights'),0);
+
+ const line=(await q('SELECT id FROM business.proposal_lines WHERE proposal_id=$1',[prop.proposal_id])).rows[0].id;
+ const right=(await run('right_create',{contract_id:cid,line_id:line,module_id:ids.module,module_code:'anna-media-network',scope_label:'institution',valid_from:day.d,valid_until:day.d30,reference:'Instrumento fictício'})).item.right_id;
+ const evidence=async(k,p,req=randomUUID())=>(await q('SELECT * FROM business.run_partner_commercial($1,$2,$3::jsonb)',[k,req,JSON.stringify(p)])).rows[0];
+ const pilot=ids.institution;
+ const guia={schema:'anna-guia-business-v1',institution_id:pilot,order_id:randomUUID(),plan:'featured',duration_days:30,amount_cents:10001,currency:'BRL',payment_status:'paid',payment_recorded:true,applied:true,ad_status:'active',ad_starts_at:'2026-12-01T00:00:00Z',ad_ends_at:'2026-12-31T00:00:00Z',financial_posting:false};
+ const g={source:'guia',external_key:guia.order_id,checked_at:new Date().toISOString(),snapshot:guia};
+ const gid=randomUUID(),gr=await evidence('record',g,gid);equal(gr.reused,false);equal((await evidence('record',g,gid)).reused,true);equal((await evidence('record',{...g,checked_at:new Date().toISOString()})).item.id,gr.item.id);equal(await count('business.partner_commercial_evidence'),1);
+ await reject(evidence('record',{...g,snapshot:{...guia,financial_posting:true}}),'P0982');
+ await reject(evidence('record',{...g,snapshot:{...guia,plan:'catalog'}},gid),'P0981');
+ await reject(evidence('preview',{evidence_id:gr.item.id,base_cents:9700,rate_bps:2500,assumptions:'Teste'}),'P0982');
+ const m={schema:'anna-media-business-v1',institution_id:pilot,campaign_id:1,partner_id:2,start_date:day.d,end_date:day.d30,campaign_status:'approved',partner_active:true,business_order_id:order,business_contract_id:cid,business_right_id:right,pilot_screens:1,verified_plays:4,billable:false,settlement_authorized:false};
+ const mp={source:'media',external_key:'campaign:1:partner:2',checked_at:new Date().toISOString(),snapshot:m};
+ const mr=(await evidence('record',mp)).item.id;
+ const partnerBase=(await q('SELECT net_cents::text AS net FROM business.media_partner_base($1,$2::jsonb)',[ids.tenant,JSON.stringify(m)])).rows[0];equal(partnerBase.net,'9700');
+ const preview={evidence_id:mr,base_cents:9700,rate_bps:2500,assumptions:'Hipótese fictícia, não repasse'};
+ await reject(evidence('preview',{...preview,base_cents:9701}),'P0982');
+ const pr=randomUUID(),pv=await evidence('preview',preview,pr);equal(pv.item.commission_cents,'2425');equal((await evidence('preview',preview,pr)).item.id,pv.item.id);
+ equal(await count('business.partner_commission_previews'),1);equal(await count('business.financial_settlements'),1);equal(await count('business.financial_obligations'),2);
+ const badM={...m,campaign_id:3,business_contract_id:randomUUID()};const badId=(await evidence('record',{...mp,external_key:'campaign:3:partner:2',snapshot:badM})).item.id;
+ await reject(evidence('preview',{...preview,evidence_id:badId}),'P0982');
+ const zeroM={...m,campaign_id:4,verified_plays:0};const zeroId=(await evidence('record',{...mp,external_key:'campaign:4:partner:2',snapshot:zeroM})).item.id;
+ await reject(evidence('preview',{...preview,evidence_id:zeroId}),'P0982');
+ await as(ids.editor);equal(await count('business.partner_commercial_evidence'),0);await reject(evidence('record',g),'42501');
+ await as(ids.owner);equal(await count('business.partner_commission_previews'),1);
+ const api=readFileSync(new URL('../src/partner-commercial.js',import.meta.url),'utf8'),statement=api.slice(api.indexOf("if(path==='/v1/partner-commercial'&&request.method==='GET')")).split('`')[1];
+ const projection=(await q(statement,[ids.tenant])).rows[0].data;equal(projection.items.length,4);equal(projection.previews.length,1);
+ console.log('Partner integration:',checks,'SQL checks; Guia evidence, Media exact source, R$ 97.00 net and R$ 24.25 simulated commission; no real transfer.');
+}finally{await db.close();}

@@ -1,5 +1,5 @@
-import {portalDate,portalTimestamp} from './portal-display.js?v=119-r16';
-import {commercialToday} from './commercial-retry.js?v=119-r16';
+import {portalDate,portalTimestamp} from './portal-display.js?v=119-r17';
+import {commercialToday} from './commercial-retry.js?v=119-r17';
 export async function renderNfsePreparation({host,request,active}){
  const n=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!==undefined)e.textContent=String(txt);if(cls)e.className=cls;return e;};
  const input=(name,type='text',max=100,required=true)=>{const e=n('input');e.name=name;e.type=type;e.required=required;if(type==='text')e.maxLength=max;return e;};

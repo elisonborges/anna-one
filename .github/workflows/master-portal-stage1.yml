@@ -1,0 +1,41 @@
+name: AnnA Master e Portal - Validação de acesso ao Hub
+on:
+  pull_request:
+    paths:
+      - 'app/index.html'
+      - 'app/hub-access-policy.mjs'
+      - 'assets/hub-v2.*'
+      - 'tests/hub-access-*'
+      - 'tests/portal-catalog-audit.mjs'
+      - 'tests/organization-portal-p9.mjs'
+      - '.github/workflows/master-portal-stage1.yml'
+      - 'security/master-portal/**'
+  push:
+    branches: [main]
+    paths:
+      - 'app/index.html'
+      - 'app/hub-access-policy.mjs'
+      - 'assets/hub-v2.*'
+      - 'tests/hub-access-*'
+      - 'tests/portal-catalog-audit.mjs'
+      - 'tests/organization-portal-p9.mjs'
+      - '.github/workflows/master-portal-stage1.yml'
+permissions:
+  contents: read
+jobs:
+  access-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/hub-access-policy.test.mjs && node tests/portal-catalog-audit.mjs
+      - run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 > /tmp/anna-hub-http.log 2>&1 &
+          node tests/hub-access-stage1-ui.mjs
+          node tests/organization-portal-p9.mjs

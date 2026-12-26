@@ -14,7 +14,7 @@ try{
    else return route.abort();
    return route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify(d)});
   });
-  await page.goto(base+"/app/");await page.waitForFunction(()=>document.documentElement.dataset.institutionAuthorized!==undefined);
+  await page.goto(base+"/app/");await page.locator('#hub-access-retry').waitFor({state:'visible'});
   const nav=page.locator("#organization-users-nav");assert.equal(await nav.evaluate(e=>getComputedStyle(e).display!=="none"),mode!=="teacher");
   assert.equal(await nav.getAttribute("href"),"./gestao-usuarios.html");
   assert.equal(await page.locator('[data-module-code="labmanager"]').isVisible(),true);

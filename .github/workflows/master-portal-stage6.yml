@@ -1,0 +1,54 @@
+name: AnnA Master e Portal - Homologação integral
+on:
+  pull_request:
+    paths:
+      - 'app/master-session-binding.mjs'
+      - 'app/admin-master-preview.html'
+      - 'app/gestao-acessos-por-login.html'
+      - 'app/gestao-usuarios.html'
+      - 'app/gestao-usuarios-auditoria.html'
+      - 'tests/master-session-binding.test.mjs'
+      - 'tests/master-operational-journey-ui.mjs'
+      - '.github/workflows/master-portal-stage6.yml'
+      - 'security/master-portal/etapa-06.md'
+  push:
+    branches: [main]
+    paths:
+      - 'app/master-session-binding.mjs'
+      - 'app/admin-master-preview.html'
+      - 'app/gestao-acessos-por-login.html'
+      - 'app/gestao-usuarios.html'
+      - 'app/gestao-usuarios-auditoria.html'
+      - 'tests/master-session-binding.test.mjs'
+      - 'tests/master-operational-journey-ui.mjs'
+      - '.github/workflows/master-portal-stage6.yml'
+permissions:
+  contents: read
+jobs:
+  operational:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check app/master-session-binding.mjs && node --test tests/master-session-binding.test.mjs
+      - run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 > /tmp/anna-operational-http.log 2>&1 &
+          node tests/master-operational-journey-ui.mjs
+          node tests/organization-audit-ui.mjs
+  public-read-only-smoke:
+    if: github.event_name == 'push'
+    needs: operational
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node security/central-worker-release/smoke.mjs

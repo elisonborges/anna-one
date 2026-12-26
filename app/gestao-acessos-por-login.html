@@ -23,18 +23,11 @@ header{padding:12px 4vw;gap:12px}header .brand{display:flex;align-items:center;g
 <div id="modules" class="modules"></div><p class="muted" id="changes"></p></section></main><footer>AnnA One · Tecnologia e educação juntas · <a href="./">Portal principal</a></footer>
 <script type="module">
 import {validateIndividualPayload} from './master-permission-matrix.mjs?v=2.0';
+import {createBoundCredential,freshSdkToken,sessionActor,watchSession} from './master-session-binding.mjs?v=6.0';
 const worker='https://anna-one-auditoria.elisonborg.workers.dev', authOrigin='https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth', $=id=>document.getElementById(id),api='/v1/admin/user-modules';
-let auth,actorEmail='',master=false,generation=0,busy=false,loaded=null,scope=new Set();
+let auth,credential,actorEmail='',master=false,generation=0,busy=false,loaded=null,scope=new Set();
 const status=(message,error=false)=>{$('status').textContent=message;$('status').className=error?'error':'ok';};
-const jwtLike=t=>typeof t==='string'&&t.split('.').length===3&&t.split('.').every(Boolean);
-async function jwt(){
- const result=await auth.getSession(),s=result?.data?.session,u=result?.data?.user||s?.user;if(!u)throw Error('Entre pelo Portal AnnA One.');
- actorEmail=String(u.email||'').toLowerCase();let t=s?.access_token||s?.token;
- if(jwtLike(t))return t;
- for(const k of ['getJWTToken','getJwtToken','token'])if(typeof auth[k]==='function'){try{const r=await auth[k]();t=typeof r==='string'?r:r?.token||r?.data?.token||r?.data?.jwt||r?.data?.access_token;if(jwtLike(t))return t;}catch{}}
- try{const r=await fetch(authOrigin+'/token',{credentials:'include',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)}),d=await r.json();t=typeof d==='string'?d:d?.token||d?.data?.token||d?.access_token;if(r.ok&&jwtLike(t))return t;}catch{}
- throw Error('Faça login no Portal AnnA One para continuar.');
-}
+async function jwt(){if(!credential)throw Error('Sessão central indisponível.');return credential.get();}
 async function request(path,method='GET',data){
  const token=await jwt();const r=await fetch(worker+path,{method,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+token,...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
  let body;try{body=await r.json()}catch{throw Error('Resposta inválida do servidor');}
@@ -71,6 +64,7 @@ async function change(query,m,desired){
  if(!confirm((desired?'Conceder':'Revogar')+' '+(m.name||m.code)+' para '+query.email+' em '+name+'? Apenas a concessão individual deste vínculo será alterada.'))return;
  const g=generation,prior=loaded.data;let attempted=false;lock(true);status('Revalidando a concessão antes de alterar…');
  try{
+  if(master){const approval=await request('/v1/admin/authorize');if(approval?.authenticated!==true||approval?.admin_authorized!==true){credential.invalidate();throw Error('Autorização Master mudou.');}}
   const current=validateIndividualPayload(await request(endpoint(query)),query.id,query.email),fresh=current.modules.find(x=>x.id===m.id&&x.code===m.code);
   if(g!==generation||context().id!==query.id||context().email!==query.email||!fresh||current.user.id!==prior.user.id||current.user.role!==prior.user.role||fresh.user_enabled!==m.user_enabled||fresh.institution_enabled!==m.institution_enabled||fresh.status!==m.status||!canChange(current,fresh,desired))throw Error('A condição mudou. Consulte novamente.');
   attempted=true;await request(endpoint(query),'PUT',{module_id:m.id,enabled:desired});
@@ -82,7 +76,9 @@ async function change(query,m,desired){
 }
 async function init(){
  lock(true);try{
-  const sdk=await import('https://esm.sh/@neondatabase/auth@0.5.0-beta?bundle');auth=sdk.createAuthClient(authOrigin);await jwt();
+  const sdk=await import('https://esm.sh/@neondatabase/auth@0.5.0-beta?bundle');auth=sdk.createAuthClient(authOrigin);
+  const actor=sessionActor(await auth.getSession());if(!actor)throw Error('Entre pelo Portal AnnA One.');actorEmail=actor.email;
+  credential=createBoundCredential({expectedSubject:actor.id,read:()=>freshSdkToken(auth,actor),onInvalidate:message=>{clear();scope.clear();$('institution').replaceChildren(new Option('Abra novamente pelo Portal',''));$('email').value='';status(message,true);}});watchSession(credential);await jwt();
   const [res,decision]=await Promise.all([request(api),request('/v1/admin/authorize').catch(()=>null)]);
   master=decision?.authenticated===true&&decision.admin_authorized===true;
   const list=Array.isArray(res)?res:res?.items;if(!Array.isArray(list)||!list.length)throw Error('Nenhuma instituição autorizada.');

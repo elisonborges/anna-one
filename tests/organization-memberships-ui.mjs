@@ -12,7 +12,7 @@ try{
   const u=new URL(route.request().url()),method=route.request().method(),headers={"access-control-allow-origin":base,"access-control-allow-credentials":"true","access-control-allow-headers":"authorization,content-type","access-control-allow-methods":"GET,POST,OPTIONS"};
   if(method==="OPTIONS")return route.fulfill({status:204,headers});
   let body;
-  if(u.pathname.endsWith("/token"))body={token:"fake-token"};
+  if(u.pathname.endsWith("/token"))body={token:'x.'+Buffer.from(JSON.stringify({sub:'fixture-admin',exp:Date.now()/1000+3600})).toString('base64url')+'.x'};
   else if(u.pathname.endsWith("/organization-users")){
    const id=u.searchParams.get("institution_id");
    if(method==="GET")body=id?{institution:id==="a"?school:unit,people:id==="a"?[profile,locked,admin]:[],pending:[]}: {institutions:[school,unit]};

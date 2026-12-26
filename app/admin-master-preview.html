@@ -188,6 +188,7 @@ show(location.hash.slice(1));
 })();
 </script>
 <script type="module">
+import {createBoundCredential,freshSdkToken,sessionActor,watchSession} from './master-session-binding.mjs?v=6.0';
 const status=document.getElementById('status'),diagnostic=document.getElementById('auth-diagnostic');
 const worker='https://anna-one-auditoria.elisonborg.workers.dev';
 async function checkWorker(){
@@ -209,32 +210,15 @@ const workerButton=document.getElementById('jwt-worker-check');
 workerButton.disabled=!user;
 const masterButton=document.getElementById('master-worker-check');
 masterButton.disabled=!user;
-let activeJwt=null;
-function jwtCurrent(candidate){
- if(typeof candidate!=='string'||candidate.split('.').length!==3)return false;
- try{const p=candidate.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');const claims=JSON.parse(atob(p.padEnd(Math.ceil(p.length/4)*4,'=')));return Number.isFinite(claims.exp)&&claims.exp>Date.now()/1000+30;}catch{return false;}
-}
-async function obtainJwt(){
- if(jwtCurrent(activeJwt))return activeJwt;
- let current;
- try{current=await auth.getSession();}catch{}
- const session=current?.data?.session;
- for(const candidate of [session?.access_token,session?.token]){
-  if(jwtCurrent(candidate))return activeJwt=candidate;
- }
- for(const method of jwtMethods){
-  try{
-   const r=await auth[method]();
-   const candidate=typeof r==='string'?r:r?.token||r?.data?.token||r?.data?.jwt||r?.data?.access_token||r?.data?.session?.access_token||r?.data?.session?.token;
-   if(jwtCurrent(candidate))return activeJwt=candidate;
-  }catch{}
- }
- try{
-  const r=await fetch('https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth/token',{credentials:'include',cache:'no-store'});
-  if(r.ok){const d=await r.json(),candidate=typeof d==='string'?d:d?.token||d?.data?.token||d?.access_token||d?.data?.access_token;if(jwtCurrent(candidate))return activeJwt=candidate;}
- }catch{}
- throw Error('JWT válido não disponível. Entre novamente pelo Portal AnnA One.');
-}
+const actor=sessionActor(result);
+const credential=createBoundCredential({expectedSubject:actor?.id||null,read:()=>freshSdkToken(auth,actor),onInvalidate:message=>{
+ document.getElementById('app').hidden=true;
+ document.getElementById('master-public-invite').hidden=true;
+ document.getElementById('master-identity').textContent=message;
+ status.textContent=message;
+}});
+watchSession(credential);
+async function obtainJwt(){return credential.get();}
 function readJwtIssuerLocally(jwt){
  try{
   const part=jwt.split('.')[1];

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { sha256,validateManifest,verifySnapshot,verifyInsertion } from './guard.mjs';
+import { sha256,validateManifest,verifySnapshot,verifyInsertion,verifyReviewedReplacements } from './guard.mjs';
 
 const snapshot=Buffer.from('const routes=["/health","/v1/admin/audit-logs"];\nfunction anchor(){}\n','utf8');
 const anchor='function anchor(){}';
@@ -27,3 +27,12 @@ test('manifesto real e 17 marcadores verificados',()=>{const m=JSON.parse(readFi
 test('workflow legado não pode publicar nem receber segredos, mesmo reativado',()=>{const y=readFileSync(new URL('../../.github/workflows/deploy-worker-auditoria.yml',import.meta.url),'utf8');assert.match(y,/workflow_dispatch:/);assert.match(y,/exit 1/);assert.doesNotMatch(y,/\b(?:push|schedule|pull_request|uses|secrets|wrangler|CLOUDFLARE_API_TOKEN)\s*[:.@]/i);assert.doesNotMatch(y,/\b(?:wrangler\s+deploy|git\s+checkout|curl\s+|\bsecrets\.)/i);});
 
 test('marcador RPC privado obrigatório não pode ser perdido',()=>{const m={...manifest,required_private_rpc_markers:['async analyticsInstitutionContextV1(input)']};assert.throws(()=>verifySnapshot({...snapshotArgs,manifest:m}),/Marcador/);const s=Buffer.from(snapshot.toString()+'\nasync analyticsInstitutionContextV1(input){}');assert.equal(verifySnapshot({manifest:{...m,sha256:sha256(s),utf8_bytes:s.length},activeVersion:version,snapshot:s}).valid,true)});
+
+const before='function anchor(){}',after='function anchor(){return true;}';
+const revised=Buffer.from(snapshot.toString().replace(before,after));
+const spec={schema_version:1,base_version:version,base_sha256:manifest.sha256,candidate_sha256:sha256(revised),replacements:[{label:'Testar validação',before,after}]};
+const planArgs=(s=spec,c=revised)=>{const plan=Buffer.from(JSON.stringify(s));return {...snapshotArgs,candidate:c,plan,planSha256:sha256(plan)}};
+test('substituição exata revisada preserva demais bytes e não publica',()=>assert.equal(verifyReviewedReplacements(planArgs()).automatic_deploy,false));
+test('plano e candidato exigem digest e versão exatos',()=>{assert.throws(()=>verifyReviewedReplacements({...planArgs(),planSha256:'0'.repeat(64)}),/digest/);assert.throws(()=>verifyReviewedReplacements(planArgs({...spec,base_version:'aaaaaaaa'})),/base/);assert.throws(()=>verifyReviewedReplacements(planArgs({...spec,candidate_sha256:'0'.repeat(64)})),/digest/);});
+test('substituição não autorizada fora do recorte e marcadores perdidos são bloqueados',()=>{assert.throws(()=>verifyReviewedReplacements(planArgs(spec,Buffer.from(revised.toString().replace('/health','/healtX')))),/fora/);const bad=Buffer.from(snapshot.toString().replace('/health','/healtX'));assert.throws(()=>verifyReviewedReplacements(planArgs({...spec,candidate_sha256:sha256(bad),replacements:[{label:'Trecho inseguro',before:'/health',after:'/healtX'}]},bad)),/Marcador/);});
+test('âncoras repetidas, sobreposição, plano amplo e remoção vazia são recusados',()=>{for(const rows of [[{label:'Não exclusivo',before:'/',after:'x'}],[{label:'Trecho total',before,after},{label:'Trecho aninhado',before:'anchor()',after:'changed()'}],[{label:'Remoção vazia',before,after:''}],[{label:'Plano muito extenso',before,after:'x'.repeat(9000)}]])assert.throws(()=>verifyReviewedReplacements(planArgs({...spec,replacements:rows})),/exclusivo|sobrepostas|inválida|limite/);});

@@ -1,0 +1,34 @@
+name: AnnA Master e Portal - Governança comercial
+on:
+  pull_request:
+    paths:
+      - 'app/master-governance.mjs'
+      - 'app/admin-master-preview.html'
+      - 'tests/master-governance*.mjs'
+      - '.github/workflows/master-portal-stage4.yml'
+      - 'security/master-portal/etapa-04.md'
+  push:
+    branches: [main]
+    paths:
+      - 'app/master-governance.mjs'
+      - 'app/admin-master-preview.html'
+      - 'tests/master-governance*.mjs'
+      - '.github/workflows/master-portal-stage4.yml'
+permissions:
+  contents: read
+jobs:
+  governance-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check app/master-governance.mjs && node --test tests/master-governance.test.mjs
+      - run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 > /tmp/anna-governance-http.log 2>&1 &
+          node tests/master-governance-ui.mjs

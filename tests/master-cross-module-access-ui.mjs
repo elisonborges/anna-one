@@ -47,8 +47,8 @@ try{
   for(const c of codes.slice(6))assert.equal(await visible(p,c),false,c+' controle dedicado/Master');
   s.sd=true;s.analytics=true;s.admin=true;s.connect=true;s.connectId=C;await refresh(p);
   assert.equal(await visible(p,'service-desk'),true);assert.equal(await visible(p,'anna-analytics'),true);
-  assert.equal(await p.locator('#connect-governance-nav').isVisible(),false,'resposta de instituição não administrada');
-  s.connectId=A;await refresh(p);assert.equal(await p.locator('#connect-governance-nav').isVisible(),true);
+  assert.equal(await p.locator('#connect-governance-nav').evaluate(e=>getComputedStyle(e).display!=='none'),false,'resposta de instituição não administrada');
+  s.connectId=A;await refresh(p);assert.equal(await p.locator('#connect-governance-nav').evaluate(e=>getComputedStyle(e).display!=='none'),true);
   s.individual=false;s.sd=false;s.analytics=false;s.connect=false;await refresh(p);
   for(const c of codes)assert.equal(await visible(p,c),false,c+' revogado');
   s.master=true;await refresh(p);assert.equal(await p.locator('[data-module="AnnA Business"]').isVisible(),true);

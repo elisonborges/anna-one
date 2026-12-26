@@ -4,6 +4,7 @@ on:
     paths:
       - 'security/central-worker/003_master_verified_identity_guard.sql'
       - 'security/central-worker/master_verified_fixture.sql'
+      - 'security/central-worker/master_restore_fixture.sql'
       - 'security/central-worker-release/**'
       - 'security/master-portal/etapa-05.md'
       - '.github/workflows/master-portal-stage5.yml'
@@ -12,6 +13,7 @@ on:
     paths:
       - 'security/central-worker/003_master_verified_identity_guard.sql'
       - 'security/central-worker/master_verified_fixture.sql'
+      - 'security/central-worker/master_restore_fixture.sql'
       - 'security/central-worker-release/**'
       - '.github/workflows/master-portal-stage5.yml'
 permissions:
@@ -38,6 +40,14 @@ jobs:
         run: node --test security/central-worker-release/guard.test.mjs security/central-worker-release/smoke.test.mjs
       - name: Verify new Master grants in isolated database
         run: psql 'postgresql://master_test:master_test@127.0.0.1:5432/master_test' -f security/central-worker/master_verified_fixture.sql
+      - name: Restore synthetic logical backup to a separate database
+        env:
+          DB_CONTAINER: ${{ job.services.db.id }}
+        run: |
+          docker exec "$DB_CONTAINER" pg_dump -U master_test -d master_test -Fc > /tmp/anna-master-fixture.dump
+          docker exec "$DB_CONTAINER" createdb -U master_test master_restore
+          docker exec -i "$DB_CONTAINER" pg_restore -U master_test -d master_restore --exit-on-error < /tmp/anna-master-fixture.dump
+          docker exec -i "$DB_CONTAINER" psql -U master_test -d master_restore -f - < security/central-worker/master_restore_fixture.sql
   public-read-only-smoke:
     if: github.event_name == 'push'
     needs: isolated-security

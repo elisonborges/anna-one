@@ -42,7 +42,7 @@ SET ROLE anna_central_runtime;
 WITH accepted AS (UPDATE public.master_invitations SET accepted_at=now() WHERE id='00000000-0000-4000-8000-000000000011' AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>now() RETURNING id),
 granted AS (INSERT INTO public.platform_admins(user_id) SELECT '00000000-0000-4000-8000-000000000002'::uuid FROM accepted ON CONFLICT DO NOTHING RETURNING user_id)
 SELECT count(*) FROM accepted;
-DO $DECLARE dummy bigint; BEGIN
+DO $$DECLARE dummy bigint; BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.platform_admins WHERE user_id='00000000-0000-4000-8000-000000000002') THEN RAISE EXCEPTION 'verified grant missing'; END IF;
  BEGIN
  WITH accepted AS (UPDATE public.master_invitations SET accepted_at=now() WHERE id='00000000-0000-4000-8000-000000000012' RETURNING id),

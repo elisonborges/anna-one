@@ -1,4 +1,4 @@
-const VERSION='1.2.0-dev.119-r18';
+const VERSION='1.2.0-dev.119-r19';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ROLE_QUERY="SELECT current_user AS role, rolbypassrls, rolsuper, has_table_privilege(current_user,'business.tenants','SELECT') AS tenant_read, has_table_privilege(current_user,'business.tenant_memberships','SELECT') AS membership_read FROM pg_roles WHERE rolname=current_user";
 export const businessRoleQuery=ROLE_QUERY;

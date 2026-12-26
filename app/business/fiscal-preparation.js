@@ -1,6 +1,6 @@
-import {portalDate,portalTimestamp} from './portal-display.js?v=119-r18';
-import {commercialToday} from './commercial-retry.js?v=119-r18';
-export async function renderNfsePreparation({host,request,active}){
+import {portalDate,portalTimestamp} from './portal-display.js?v=119-r19';
+import {commercialToday} from './commercial-retry.js?v=119-r19';
+export async function renderNfsePreparation({host,request,active,focusId=null}){
  const n=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!==undefined)e.textContent=String(txt);if(cls)e.className=cls;return e;};
  const input=(name,type='text',max=100,required=true)=>{const e=n('input');e.name=name;e.type=type;e.required=required;if(type==='text')e.maxLength=max;return e;};
  const select=(name,items,optional=false)=>{const e=n('select');e.name=name;e.required=!optional;fill(e,items,optional);return e;};
@@ -31,7 +31,7 @@ export async function renderNfsePreparation({host,request,active}){
    route.addEventListener('change',()=>fill(layout,route.value==='national'?[['1.02','1.02 — referência NT 009'],['1.01','1.01 — transição']]:route.value==='municipal'?[['municipal','Leiaute municipal documentado']]:route.value==='unconfirmed'?[['unconfirmed','Ainda não confirmado']]:[]));
    form(host,'Nova preparação (não é nota fiscal)',[['Perfil fiscal do prestador',profile],['Tomador cadastrado',customer],['Contrato de serviço (opcional)',contract],['Referência interna única',input('internal_reference')],['Data da prestação',serviceDay],['Código de serviço declarado',input('service_code','text',40)],['Descrição do serviço',input('description','text',1000)],['Valor bruto declarado (R$)',gross],['Rota documentada',route],['Leiaute de referência',layout],['Referência da fonte / município',input('source_reference','text',500)]],'/v1/fiscal-preparations',p=>({...p,contract_id:p.contract_id||null}));
   }else host.append(n('p','Cadastre um estabelecimento com perfil fiscal e um cliente ativo para preparar uma NFS-e.'));
-  for(const x of d.items){const card=n('article',undefined,'business-card');card.append(n('h4',x.internal_reference+' · '+stateNames[x.status]),n('p',x.company_name+' / '+x.establishment_name+' → '+x.customer_name+' · '+portalDate(x.service_on)),n('p',x.service_code+' · '+x.description+' · '+money(x.gross_amount)),n('p',routeNames[x.provider_route]+' · leiaute '+x.layout_reference+' · '+x.source_reference),n('p','Perfil '+portalDate(x.profile_effective)+(x.contract_code?' · CT-'+x.contract_code:'')));
+  let focused=null;for(const x of d.items){const card=n('article',undefined,'business-card');card.append(n('h4',x.internal_reference+' · '+stateNames[x.status]),n('p',x.company_name+' / '+x.establishment_name+' → '+x.customer_name+' · '+portalDate(x.service_on)),n('p',x.service_code+' · '+x.description+' · '+money(x.gross_amount)),n('p',routeNames[x.provider_route]+' · leiaute '+x.layout_reference+' · '+x.source_reference),n('p','Perfil '+portalDate(x.profile_effective)+(x.contract_code?' · CT-'+x.contract_code:'')));
    if(!x.context_valid)card.append(n('p','Contexto alterado ou perfil fora da vigência. Não utilizar; retire e registre uma nova preparação.','notice'));
    if(x.status==='reviewed'&&x.context_valid)card.append(n('p','Revisão documental registrada para preparação. Ainda exige validação técnica do XML, certificado/autorização, parâmetros municipais e homologação. Não habilita emissão.'));
    for(const h of x.history||[])card.append(n('p','Revisão '+h.revision+' · '+stateNames[h.status]+' · '+portalTimestamp(h.created_at)+' · '+h.reason+(h.professional_reference?' · '+h.professional_reference:'')+(h.evidence_title?' · GED '+h.evidence_title+' v'+h.evidence_version:'')));
@@ -42,9 +42,9 @@ export async function renderNfsePreparation({host,request,active}){
     form(card,'Rejeitar preparação',[['Motivo',input('reason','text',500)]],'/v1/fiscal-preparations/'+x.id+'/review',p=>({...p,status:'rejected',revision:x.revision+1}));
    }
    if(['draft','reviewed'].includes(x.status))form(card,'Retirar preparação (preserva histórico)',[['Motivo',input('reason','text',500)]],'/v1/fiscal-preparations/'+x.id+'/withdraw',p=>({...p,revision:x.revision+1}));
-   host.append(card);
+   host.append(card);if(x.id===focusId)focused=card;
   }
   if(!d.items.length)host.append(n('p','Nenhuma preparação registrada.'));
-  status.textContent='Consulta concluída. '+d.items.length+' preparações internas (até 200); emissão oficial desabilitada.';
+  status.textContent=focusId&&!focused?'Preparação fora do recorte atual. Atualize a Central.':'Consulta concluída. '+d.items.length+' preparações internas (até 200); emissão oficial desabilitada.';if(focused)focused.scrollIntoView({block:'start'});
  }catch(e){if(active())status.textContent=e.message;}
 }

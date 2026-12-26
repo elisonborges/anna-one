@@ -4,9 +4,10 @@ import {PGlite} from '@electric-sql/pglite';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {OPERATIONAL_AUDIT_SQL,businessIntegrityRoute} from '../src/operational-audit.js';
+import {PENDING_SQL,pendingCenterRoute} from '../src/pending-center.js';
 import {randomUUID} from 'node:crypto';
 const db=new PGlite();await db.waitReady;await db.exec("SET TIME ZONE 'America/Fortaleza'");
-const ids=Object.fromEntries(['owner','editor','viewer','other','tenant','otherTenant','seller','customer','wrongCustomer','module','otherModule','institution','otherInstitution','est','customerUser'].map((k,i)=>[k,'10000000-0000-4000-8000-'+String(i+1).padStart(12,'0')]));
+const ids=Object.fromEntries(['owner','editor','viewer','other','tenant','otherTenant','seller','customer','wrongCustomer','module','otherModule','institution','otherInstitution','est','customerUser','accountantUser'].map((k,i)=>[k,'10000000-0000-4000-8000-'+String(i+1).padStart(12,'0')]));
 ids.institution='2a17b944-5d32-426a-b73d-8ae2a870db86';
 const path=f=>new URL('../../../app/business/db/'+f,import.meta.url);
 const q=(s,p=[])=>db.query(s,p);
@@ -26,7 +27,7 @@ try{
  CREATE TABLE public.institutions(id uuid PRIMARY KEY,name text,status text,client_code text,organization_kind text,parent_institution_id uuid,group_id uuid);
  CREATE TABLE public.modules(id uuid PRIMARY KEY,code text,status text);
  CREATE TABLE public.institution_modules(institution_id uuid,module_id uuid,enabled boolean,PRIMARY KEY(institution_id,module_id));
- INSERT INTO public.app_users VALUES ('${ids.owner}'),('${ids.editor}'),('${ids.viewer}'),('${ids.other}'),('${ids.customerUser}');
+ INSERT INTO public.app_users VALUES ('${ids.owner}'),('${ids.editor}'),('${ids.viewer}'),('${ids.other}'),('${ids.customerUser}'),('${ids.accountantUser}');
  INSERT INTO public.platform_admins VALUES ('${ids.owner}');`);
  const migrations=readdirSync(new URL('../../../app/business/db/',import.meta.url)).filter(f=>/^\d{3}-.+\.sql$/.test(f)).sort();
  equal(migrations.length,98);
@@ -39,7 +40,7 @@ try{
  ('${ids.customer}','${ids.tenant}','PJ','Cliente Fictício','22ABC345','${ids.owner}'),
  ('${ids.wrongCustomer}','${ids.tenant}','PJ','Outro Cliente Fictício','32ABC345','${ids.owner}');
  INSERT INTO business.companies(tenant_id,party_id) VALUES ('${ids.tenant}','${ids.seller}');
- INSERT INTO business.party_roles(tenant_id,party_id,role) VALUES ('${ids.tenant}','${ids.customer}','customer'),('${ids.tenant}','${ids.customer}','supplier');
+ INSERT INTO business.party_roles(tenant_id,party_id,role) VALUES ('${ids.tenant}','${ids.customer}','customer'),('${ids.tenant}','${ids.customer}','supplier'),('${ids.tenant}','${ids.wrongCustomer}','service_provider');
  INSERT INTO core.establishments(id,tenant_id,party_id,cnpj_root,cnpj,name,kind,created_by) SELECT '${ids.est}','${ids.tenant}','${ids.seller}','12ABC345',x,'Matriz fictícia','matrix','${ids.owner}' FROM (SELECT '12ABC3450001'||lpad(n::text,2,'0') x FROM generate_series(0,99) n) t WHERE core.valid_cnpj(x);`);
  const run=async(k,p,id=randomUUID())=>(await q('SELECT * FROM business.run_contract_command($1,$2::uuid,$3::jsonb)',[k,id,JSON.stringify(p)])).rows[0];
  const twice=async(k,p)=>{const id=randomUUID(), first=await run(k,p,id);equal(first.reused,false,k+' initial');equal(await run(k,p,id),{item:first.item,reused:true},k+' retry');return first.item;};
@@ -47,7 +48,9 @@ try{
 
  await as(ids.owner);await db.exec("SET default_transaction_isolation TO 'serializable'");
  const audit=async()=>(await q(OPERATIONAL_AUDIT_SQL,[ids.tenant,ids.owner])).rows[0].data;
+ const pending=async(category='',priority='',search='',offset=0,tenant=ids.tenant)=>(await q(PENDING_SQL,[tenant,category,priority,search,offset])).rows[0].data;
  const initial=await audit();equal(initial.security.tables,161);equal(initial.security.forced_rls,160);equal(initial.security.isolated_master_tables,1);equal(initial.security.unprotected_tables,0);equal(initial.security.runtime_destructive,0);equal(initial.security.master_private,true);equal(initial.payments.checkouts,0);equal(initial.receipts.length,13);check(initial.receipts.every(r=>r.total===0&&r.incomplete===0),'no production data');
+ equal((await pending()).total,0);equal((await pending()).read_only,true);
  const day=(await q("SELECT (now() AT TIME ZONE 'America/Fortaleza')::date::text d,((now() AT TIME ZONE 'America/Fortaleza')::date+30)::text d30")).rows[0];
  const cat=(await cmd('category_create',{name:'Fictício'})).item.category_id;
  const item=(await cmd('item_create',{category_id:cat,kind:'license',name:'Licença fictícia',description:'Teste',unit:'institution'})).item.item_id;
@@ -56,8 +59,9 @@ try{
  const offer=(await run('offer_create',{seller_id:ids.seller,list_id:list,code:'FICTICIO',name:'Oferta fictícia',kind:'plan',scope_unit:'institution',min_quantity:1,max_quantity:1,valid_from:day.d,valid_until:day.d30,discount_bp:0,items:[{item_id:item,price_from:day.d,quantity:1,module_id:ids.module,module_code:'anna-media-network'}]})).item;
  const prop=(await run('offer_propose',{id:offer.offer_id,customer_id:ids.customer,quantity:1,coupon:''})).item;equal(prop.total,'100.01');
  let order;for(const [revision,status,reference] of [[1,'submitted',null],[2,'approved',null],[3,'issued',null],[4,'accepted','Aceite fictício'],[5,'converted',null]]){const r=await cmd('proposal_advance',{id:prop.proposal_id,revision,status,reference});if(status==='converted')order=r.item.order_id;}
+ check((await pending('contracts')).items.some(x=>x.kind==='order_without_contract'&&x.target_id===order),'pending order opens exact request');
  const reserve=(id=randomUUID())=>q('SELECT * FROM business.reserve_infinitepay_checkout($1,$2,$3)',[order,ids.seller,id]);
- const op=randomUUID(),checkout=(await reserve(op)).rows[0];equal(checkout.claimed,true);equal(String(checkout.amount_cents),'10001');
+ const op=randomUUID(),checkout=(await reserve(op)).rows[0];equal(checkout.claimed,true);equal(String(checkout.amount_cents),'10001');check((await pending('integrations')).items.some(x=>x.kind==='checkout_review'&&x.company_id===ids.seller),'uncertain checkout visible');
  equal((await reserve()).rows[0].claimed,false);equal((await reserve()).rows[0].checkout_url,null);
  equal(await count('business.infinitepay_checkouts'),1);
  const record=(amt=10001,tx='fixture-tx',req=randomUUID())=>q('SELECT * FROM business.record_infinitepay_confirmation($1,$2,$3,$4,$5,$6,$7,$8)',[checkout.checkout_id,tx,'fixture-slug',amt,10001,1,'pix',req]);
@@ -66,7 +70,7 @@ try{
  equal((await reserve()).rows[0].checkout_url,'https://checkout.infinitepay.com.br/fixture');
  equal((await record(10000)).rows.length,0);
  const confirm=(await record()).rows[0].confirmation_id;equal((await record()).rows[0].confirmation_id,confirm);equal((await record(10001,'different')).rows.length,0);
- equal(await count('business.infinitepay_confirmations'),1);equal(await count('business.financial_settlements'),0);equal(await count('business.license_rights'),0);
+ check((await pending('integrations')).items.some(x=>x.reason==='Pagamento confirmado sem conciliação'),'confirmation is not settlement');equal(await count('business.infinitepay_confirmations'),1);equal(await count('business.financial_settlements'),0);equal(await count('business.license_rights'),0);
  const candidates=()=>q('SELECT * FROM business.infinitepay_receivable($1,$2)',[ids.tenant,confirm]);equal((await candidates()).rows.length,0);
  const contract={order_id:order,payer_id:null,title:'Contrato fictício',contract_kind:'license',valid_from:day.d,valid_until:day.d30,payment_terms:'Teste',instrument_ref:'MINUTA-TESTE',notes:null};
  const cid=(await run('contract_create',contract)).item.contract_id;
@@ -113,7 +117,7 @@ try{
  await as(ids.owner);equal(await count('business.partner_commission_previews'),1);
  const api=readFileSync(new URL('../src/partner-commercial.js',import.meta.url),'utf8'),statement=api.slice(api.indexOf("if(path==='/v1/partner-commercial'&&request.method==='GET')")).split('`')[1];
  const projection=(await q(statement,[ids.tenant])).rows[0].data;equal(projection.items.length,4);equal(projection.previews.length,1);
- const afterCommercial=await audit();equal(afterCommercial.commercial.orders,1);equal(afterCommercial.commercial.active_contracts,1);equal(afterCommercial.commercial.license_rights,1);equal(afterCommercial.commercial.active_allocations,0);equal(afterCommercial.commercial.master_decision_events,0);equal(afterCommercial.payments.checkouts,1);equal(afterCommercial.payments.reconciled_active,1);equal(afterCommercial.payments.confirmed_not_reconciled,0);equal(afterCommercial.partners.guia_references,1);equal(afterCommercial.partners.media_references,3);equal(afterCommercial.partners.hypothetical_commissions,1);check(afterCommercial.receipts.every(r=>r.incomplete===0),'all confirmed receipts');
+ const afterCommercial=await audit();equal((await pending('integrations')).filtered_total,0,'reconciled checkout excluded');check((await pending('finance','today')).items.some(x=>x.target_id===bad.id&&x.amount==='100.01'),'open installment today');check(!(await pending('finance')).items.some(x=>x.target_id===good.id),'settled installment excluded');check((await pending('contracts','upcoming')).items.some(x=>x.target_id===cid),'expiring contract');check((await pending('licenses','upcoming')).items.some(x=>x.target_id===right),'expiring license');equal(afterCommercial.commercial.orders,1);equal(afterCommercial.commercial.active_contracts,1);equal(afterCommercial.commercial.license_rights,1);equal(afterCommercial.commercial.active_allocations,0);equal(afterCommercial.commercial.master_decision_events,0);equal(afterCommercial.payments.checkouts,1);equal(afterCommercial.payments.reconciled_active,1);equal(afterCommercial.payments.confirmed_not_reconciled,0);equal(afterCommercial.partners.guia_references,1);equal(afterCommercial.partners.media_references,3);equal(afterCommercial.partners.hypothetical_commissions,1);check(afterCommercial.receipts.every(r=>r.incomplete===0),'all confirmed receipts');
 
  // Correctly include regularized receipts in the consolidated integrity queue.
  const supply=async(k,p,op=randomUUID())=>(await q('SELECT * FROM business.run_supply_command($1,$2::uuid,$3::jsonb)',[k,op,JSON.stringify(p)])).rows[0].item;
@@ -128,11 +132,11 @@ try{
  const integrity=async()=>await businessIntegrityRoute({env:{SERVICE_DESK:{fetch:()=>{throw Error('Audit never calls origin');}}},sql:db,tenant:ids.tenant,user:ids.owner,execute:async(_sql,_tenant,_user,statement,params)=>({role:'owner',rows:(await q(statement,params)).rows}),fail:(status,message)=>{throw Object.assign(Error(message),{status});},send:d=>d});
  const integrityBefore=await integrity();equal(integrityBefore.integration_capabilities.service_desk_configured,true);equal(integrityBefore.operational_readiness.security.unprotected_tables,0);
  await assert.rejects(businessIntegrityRoute({env:{},sql:db,tenant:ids.tenant,user:ids.editor,execute:async()=>({role:'registry_editor',rows:[]}),fail:(status,message)=>{throw Object.assign(Error(message),{status});},send:d=>d}),{status:403});checks++;
- equal((await integrity()).matched_receipts_without_obligation,0);
+ equal((await integrity()).matched_receipts_without_obligation,0);check((await pending('purchases')).items.some(x=>x.entry_id===receipt&&x.target_id===purchase&&x.reason.includes('divergente')),'divergence points to request');
  await supply('receipt_review',{id:receipt,corrected_total:'99.99',reference:'DOC-CORRIGIDO',reason:'Documento sintético corrigido'});
- equal((await integrity()).matched_receipts_without_obligation,1,'regularized receipt is flagged before payable');
+ equal((await integrity()).matched_receipts_without_obligation,1,'regularized receipt is flagged before payable');check((await pending('purchases')).items.some(x=>x.entry_id===receipt&&x.reason.includes('sem obrigação')),'regularized without payable');
  const pay=(await supply('purchase_payable',{id:receipt,first_due:day.d30,count:1})).obligation_id;
- equal((await integrity()).matched_receipts_without_obligation,0,'created payable clears the review indicator');
+ equal((await integrity()).matched_receipts_without_obligation,0,'created payable clears the review indicator');equal((await pending('purchases')).filtered_total,0);
  equal((await q('SELECT status FROM business.purchase_receipts WHERE id=$1',[receipt])).rows[0].status,'divergent','original discrepancy preserved');
  equal((await q('SELECT amount::text FROM business.financial_obligations WHERE id=$1',[pay])).rows[0].amount,'99.99');
 
@@ -144,20 +148,46 @@ try{
  const pdf=Buffer.from('%PDF-1.4\n% Documento sintético\n%%EOF\n').toString('base64');
  const version=(await fiscal('ged_upload',{id:gd,filename:'parecer.pdf',content:pdf,note:'Teste'})).version_id;
  const draft=(await prep('preparation_create',{profile_id:fp,counterparty_id:ids.customer,contract_id:null,internal_reference:'PREP-TESTE',service_on:day.d,service_code:'FICTICIO',description:'Serviço fictício sem emissão',gross_amount:'100.01',provider_route:'national',layout_reference:'1.02',source_reference:'Referência fictícia'})).id;
- equal((await audit()).fiscal.pending_review,1);
+ equal((await audit()).fiscal.pending_review,1);check((await pending('fiscal','review')).items.some(x=>x.target_id===draft),'draft preparation');
  await prep('preparation_review',{id:draft,revision:1,status:'reviewed',reason:'Revisão fictícia',professional_reference:'Parecer fictício',evidence_version_id:version});
- equal((await audit()).fiscal.reviewed,1);equal(await count('business.fiscal_documents'),0);
+ equal((await audit()).fiscal.reviewed,1);equal((await pending('fiscal','review')).filtered_total,0,'reviewed preparation excluded');check((await pending('documents','upcoming')).items.some(x=>x.target_id===gd),'expiring GED');equal(await count('business.fiscal_documents'),0);
  const portal=async(k,p)=>(await q('SELECT * FROM business.run_portal_command($1,$2::uuid,$3::jsonb)',[k,randomUUID(),JSON.stringify(p)])).rows[0].item;
  const grant=(await portal('grant_create',{company_id:ids.seller,party_id:ids.customer,user_id:ids.customerUser,portal_role:'customer',valid_from:day.d,valid_until:day.d30,reason:'Concessão fictícia'})).grant_id;
+ check((await pending('portal','upcoming')).items.some(x=>x.target_id===grant),'portal renewal warning without new grant');
  const publication=(await portal('publish',{grant_id:grant,version_id:version,reason:'Cópia fictícia',competence:null,accounting_kind:null})).publication_id;
  await as(ids.customerUser);await db.exec("SELECT set_config('anna.portal_read','yes',false)");equal(await count('business.portal_publications'),1);
- await as(ids.owner);await db.exec("SELECT set_config('anna.portal_read','no',false)");await portal('grant_revoke',{id:grant,reason:'Revogação fictícia'});
+ await as(ids.owner);await db.exec("SELECT set_config('anna.portal_read','no',false)");await portal('grant_revoke',{id:grant,reason:'Revogação fictícia'});equal((await pending('portal')).filtered_total,0,'revoked grant excluded');
  await as(ids.customerUser);await db.exec("SELECT set_config('anna.portal_read','yes',false)");equal(await count('business.portal_publications'),0);
  await as(ids.owner);await db.exec("SELECT set_config('anna.portal_read','no',false)");equal(await count('business.portal_publications'),1);
  equal((await integrity()).publications_with_revoked_grant,1);
  const final=await audit();check(final.receipts.every(r=>r.incomplete===0),'no unfinished operations');equal(final.institutional_acceptance_confirmed,false);equal(final.automatic_external_delivery,false);equal(final.official_fiscal_emission,false);
  equal(await count('business.financial_settlements'),1);equal(await count('business.financial_obligations'),3);
  equal(final.partners.hypothetical_commissions,1);
- await as(ids.editor);const denied=(await q(OPERATIONAL_AUDIT_SQL,[ids.tenant,ids.editor])).rows[0].data;equal(denied.payments.checkouts,0);equal(denied.partners.guia_references,0);equal(denied.fiscal.preparations,0);
+ // Additional actionable cases: overdue vs upcoming, fiscal declared and accounting with explicit close.
+ const priorDay=(await q("SELECT ((now() AT TIME ZONE 'America/Fortaleza')::date-1)::text d")).rows[0].d;
+ const overdueId=(await q('SELECT * FROM business.create_financial_obligation($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',['payable',ids.seller,ids.customer,null,null,'Vencimento sintético','Teste','5.00',priorDay,priorDay,1,randomUUID()])).rows[0].obligation_id;
+ const overdueInstallment=await getInstallment(overdueId);check((await pending('finance','overdue')).items.some(x=>x.target_id===overdueInstallment.id&&x.due_on===priorDay),'overdue classified by local date');
+ const acGrant=(await portal('grant_create',{company_id:ids.seller,party_id:ids.wrongCustomer,user_id:ids.accountantUser,portal_role:'accountant',valid_from:day.d,valid_until:day.d30,reason:'Contabilidade fictícia'})).grant_id;
+ const month=day.d.slice(0,7)+'-01';
+ const ac=(await portal('pendency_create',{grant_id:acGrant,competence:month,title:'Conferência contábil fictícia',description:'Sem obrigação real',due_on:null})).pendency_id;
+ check((await pending('accounting','review')).items.some(x=>x.target_id===ac),'accounting without date is review, not overdue');
+ await portal('pendency_close',{id:ac,reason:'Conferência fictícia'});equal((await pending('accounting')).filtered_total,0);
+ const fiscalDue=(await fiscal('obligation_create',{establishment_id:ids.est,title:'Prazo fiscal fictício',kind:'declaration',period:day.d.slice(0,7),due_on:day.d,source_reference:'Documento sintético',document_id:null}));check((await pending('fiscal','today')).items.some(x=>x.title==='Prazo fiscal fictício'),'declared fiscal deadline');
+ const event=(await q('SELECT * FROM business.manual_connect_enqueue($1,$2,$3,$4,$5,$6)',['other','fixture.review','fixture:pending',null,'Evento sintético sem entrega',randomUUID()])).rows[0].event_id;
+ check(!(await pending('integrations')).items.some(x=>x.target_id===event),'ordinary local queue is not an alert');
+ await q('SELECT * FROM business.manual_connect_transition($1,$2,$3,$4)',[event,'fail','Falha simulada',randomUUID()]);
+ check((await pending('integrations','review')).items.some(x=>x.target_id===event),'failed event appears');
+ equal((await q('SELECT * FROM business.manual_connect_transition($1,$2,$3,$4)',[event,'retry','Revisão fictícia da falha',randomUUID()])).rows[0].event_id,event);
+ equal((await q('SELECT * FROM business.manual_connect_transition($1,$2,$3,$4)',[event,'reconcile','Conferência sintética, sem envio',randomUUID()])).rows[0].event_id,event);
+ check(!(await pending('integrations')).items.some(x=>x.target_id===event),'reconciled event excluded');
+ // 51 records with no PDF to exercise exact pages and a literal query.
+ await q("INSERT INTO business.documents(tenant_id,company_id,company_name,category,title,reference,operation_id,created_by) SELECT $1,$2,'Empresa fictícia','operational','Lote pendente '||n,'LOTE-'||n,gen_random_uuid(),$3 FROM generate_series(1,51) n",[ids.tenant,ids.seller,ids.owner]);
+ const page1=await pending('documents','review','Lote pendente'),page2=await pending('documents','review','Lote pendente',50);
+ equal(page1.filtered_total,51);equal(page1.items.length,50);equal(page2.items.length,1);equal(new Set([...page1.items,...page2.items].map(x=>x.entry_id)).size,51);equal((await pending('documents','review','%')).filtered_total,0);
+ check(page1.counts.overdue>=1&&page1.counts.today>=1,'counts are for entire queue');equal(Object.values(page1.category_counts).reduce((a,b)=>a+b,0),page1.total);
+ const snapshot=await count('business.financial_obligations');await pending();equal(await count('business.financial_obligations'),snapshot,'queue is read only');
+ const route=await pendingCenterRoute({request:new Request('https://example.test/v1/pending-center?category=documents&priority=review&q=Lote%20pendente&page=2'),sql:db,tenant:ids.tenant,user:ids.owner,execute:async(_sql,_t,_u,statement,params)=>({role:'owner',rows:(await q(statement,params)).rows}),fail:(status,message)=>{throw Object.assign(Error(message),{status});},send:d=>d});
+ equal(route.page,2);equal(route.items.length,1);
+ await as(ids.editor);const denied=(await q(OPERATIONAL_AUDIT_SQL,[ids.tenant,ids.editor])).rows[0].data;equal(denied.payments.checkouts,0);equal(denied.partners.guia_references,0);equal(denied.fiscal.preparations,0);equal((await pending()).total,0,'non-owner cannot derive queue');await as(ids.other,ids.otherTenant);equal((await pending('','','',0,ids.otherTenant)).total,0,'different tenant cannot see pilot queue');
  console.log('Consolidation: 98 migrations, 161 tables, '+checks+' checks; commercial, finance, Media/Guia, purchase regularization, fiscal preparation and revocable portal.');
 }finally{await db.close();}

@@ -1,0 +1,62 @@
+name: AnnA Master e Portal - Identidade e convites
+on:
+  pull_request:
+    paths:
+      - 'app/login-neon.html'
+      - 'app/password-recovery.html'
+      - 'app/convite-*.html'
+      - 'app/activate-invitation.html'
+      - 'app/gestao-usuarios.html'
+      - 'app/admin-master-preview.html'
+      - 'app/identity-flow-policy.mjs'
+      - 'tests/identity-flow-policy.test.mjs'
+      - 'tests/master-identity-stage3-ui.mjs'
+      - 'tests/organization-invites-ui.mjs'
+      - '.github/workflows/master-portal-stage3.yml'
+      - 'security/master-portal/etapa-03.md'
+  push:
+    branches: [main]
+    paths:
+      - 'app/login-neon.html'
+      - 'app/password-recovery.html'
+      - 'app/convite-*.html'
+      - 'app/activate-invitation.html'
+      - 'app/gestao-usuarios.html'
+      - 'app/admin-master-preview.html'
+      - 'app/identity-flow-policy.mjs'
+      - 'tests/identity-flow-policy.test.mjs'
+      - 'tests/master-identity-stage3-ui.mjs'
+      - 'tests/organization-invites-ui.mjs'
+      - '.github/workflows/master-portal-stage3.yml'
+permissions:
+  contents: read
+jobs:
+  identity-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/identity-flow-policy.test.mjs
+      - run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+          python -m pip install openpyxl
+      - run: |
+          python - <<'PY'
+          from openpyxl import Workbook
+          w=Workbook()
+          w.active.append(['nome','email','perfil','departamento','cargo'])
+          w.active.append(['Pessoa fictícia','xlsx@example.invalid','Professor','Ensino','Professor'])
+          w.save('/tmp/anna-people.xlsx')
+          w.active['A2']='=1+1'
+          w.save('/tmp/anna-people-formula.xlsx')
+          PY
+          python3 -m http.server 8080 --bind 127.0.0.1 > /tmp/anna-identity-http.log 2>&1 &
+          node tests/master-identity-stage3-ui.mjs
+          node tests/organization-invites-ui.mjs
+          node tests/organization-users-ui.mjs
+          node tests/organization-memberships-ui.mjs
+          node tests/organization-lifecycle-ui.mjs

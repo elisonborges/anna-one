@@ -8,7 +8,7 @@ const url='https://anna-one-business.example';
 const request=(path,method='GET')=>new Request(url+path,{method,headers:{Authorization:'Bearer '+token}});
 const env={DATABASE_URL:'postgresql://fixture:fixture@example.invalid/fixture',INTERNAL_TENANT_ID:tenant};
 const json=(data,status=200)=>Response.json(data,{status});
-const targets=[['/v1/business-integrity','GET'],['/v1/operations/asset-links','GET'],['/v1/operations/external-links','POST'],['/v1/tax/rules','POST'],['/v1/tax/simulations','POST'],['/v1/ledger/entries','POST'],['/v1/connect/events','GET']];
+const targets=[['/v1/implementation-guide','GET'],['/v1/implementation-guide','POST'],['/v1/business-integrity','GET'],['/v1/operations/asset-links','GET'],['/v1/operations/external-links','POST'],['/v1/tax/rules','POST'],['/v1/tax/simulations','POST'],['/v1/ledger/entries','POST'],['/v1/connect/events','GET']];
 test('108: nega acesso central antes de consultar banco em todos os fluxos',async()=>{
  for(const [path,method] of targets){
   for(const [status,expected] of [[401,401],[403,403],[503,503]]){

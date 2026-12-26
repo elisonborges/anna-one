@@ -9,7 +9,7 @@ test('Source facts strictly scoped; minimization strips unrequested fields and r
 });
 const payload={source:'guia',order_id:order,confirmed:true,request_id:op,snapshot:{financial_posting:true}};
 const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
-const invoke=({b=payload,scope=new Set([COMMERCIAL_PILOT]),execute,fetcher})=>partnerRoute({request:new Request('https://business.example/v1/partner-commercial',{method:'POST',headers:{Authorization:'Bearer fixture'}}),path:'/v1/partner-commercial',env:{},sql:null,tenant:'t',user:'u',execute,body:async()=>b,fail,send:(body,status=200)=>({body,status}),masterInstitutions:async()=>scope,requestId:x=>x.request_id,fetcher});
+const invoke=({b=payload,scope=new Set([COMMERCIAL_PILOT]),execute,fetcher,env={}})=>partnerRoute({request:new Request('https://business.example/v1/partner-commercial',{method:'POST',headers:{Authorization:'Bearer fixture'}}),path:'/v1/partner-commercial',env,sql:null,tenant:'t',user:'u',execute,body:async()=>b,fail,send:(body,status=200)=>({body,status}),masterInstitutions:async()=>scope,requestId:x=>x.request_id,fetcher});
 test('Source unavailable or wrong context never creates snapshot; receipt replay never repeats call',async()=>{
  let calls=0;const exec=async(s,t,u,q)=>{if(q==='SELECT 1')return {role:'owner',rows:[]};if(q.includes('partner_commercial_receipts'))return {role:'owner',rows:[]};throw Error('Unexpected write');};
  await assert.rejects(invoke({scope:new Set(),execute:exec,fetcher:()=>{throw Error('unexpected');}}),e=>e.status===403);
@@ -21,4 +21,11 @@ test('Server fetches exact source and ignores caller-provided snapshot',async()=
  let writes=0;const exec=async(s,t,u,q,args,serial)=>{if(q==='SELECT 1')return {role:'owner',rows:[]};if(q.includes('partner_commercial_receipts'))return {role:'owner',rows:[]};assert.match(q,/run_partner_commercial/);assert.equal(serial,true);const p=JSON.parse(args[2]);assert.equal(p.snapshot.financial_posting,false);assert.equal(p.snapshot.amount_cents,10001);writes++;return {role:'owner',rows:[{item:{id},reused:false}]};};
  const r=await invoke({execute:exec,fetcher:async(url,opt)=>{assert.equal(url,projectionTarget(payload).url);assert.equal(opt.redirect,'error');return Response.json(guia);}});
  assert.equal(r.status,201);assert.equal(writes,1);assert.equal(r.body.settlement_authorized,false);
+});
+
+test('Media uses the internal service binding and never leaks authorization to another origin',async()=>{
+ const exec=async(s,t,u,q)=>{if(q==='SELECT 1')return {role:'owner',rows:[]};if(q.includes('partner_commercial_receipts'))return {role:'owner',rows:[]};throw Error('Unexpected write');};
+ let called=0;
+ await assert.rejects(invoke({b:{source:'media',campaign_id:1,partner_id:2,confirmed:true,request_id:op},execute:exec,env:{MEDIA_NETWORK:{fetch:async req=>{called++;assert.equal(req.url,projectionTarget({source:'media',campaign_id:1,partner_id:2}).url);assert.equal(req.headers.get('Authorization'),'Bearer fixture');assert.equal(req.redirect,'manual');return Response.json({error:'Not found'},{status:404});}}},fetcher:()=>{throw Error('Public network must not be used');}}),e=>e.status===404);
+ assert.equal(called,1);
 });

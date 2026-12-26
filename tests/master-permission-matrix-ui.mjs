@@ -39,11 +39,12 @@ try{
   assert.deepEqual(errors,[]);await page.close();console.log('Matriz Master '+width+' px: consulta, corrida entre instituições, confirmação, revogação seletiva, perfil e layout OK.');
  }
  // Real legacy entry point, mocked network and authenticated identity; no real login or API write.
+ const fixtureJwt='x.'+Buffer.from(JSON.stringify({sub:'master-fixture',exp:Date.now()/1000+3600})).toString('base64url')+'.x';
  const page=await browser.newPage({viewport:{width:390,height:850}});let individual=false,writes=0,viewer='fixture@example.invalid',selected='a';
  await page.route('https://**/*',async route=>{
   const u=new URL(route.request().url()),headers={'access-control-allow-origin':base,'access-control-allow-headers':'authorization,content-type','access-control-allow-credentials':'true','access-control-allow-methods':'GET,PUT,OPTIONS'};
   if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
-  if(u.hostname==='esm.sh')return route.fulfill({status:200,headers,contentType:'application/javascript',body:'export function createAuthClient(){return {getSession:async()=>({data:{user:{email:"master@example.invalid"},session:{access_token:"a.b.c"}}})}}'});
+  if(u.hostname==='esm.sh')return route.fulfill({status:200,headers,contentType:'application/javascript',body:'export function createAuthClient(){return {getSession:async()=>({data:{user:{id:"master-fixture",email:"master@example.invalid"},session:{access_token:'+JSON.stringify(fixtureJwt)+'}}})}}'});
   let data;
   if(u.pathname.endsWith('/admin/authorize'))data={authenticated:true,admin_authorized:true};
   else if(u.pathname.endsWith('/admin/user-modules')&&!u.search)data={items:[{id:'a',name:'Organização A'},{id:'b',name:'Organização B'}]};

@@ -9,7 +9,7 @@ try{
   const u=new URL(route.request().url()),headers={"access-control-allow-origin":base,"access-control-allow-credentials":"true","access-control-allow-headers":"authorization,content-type","access-control-allow-methods":"GET,OPTIONS"};
   if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
   let d;
-  if(u.pathname.endsWith("/token"))d={token:"test-token"};
+  if(u.pathname.endsWith("/token"))d={token:'x.'+Buffer.from(JSON.stringify({sub:'fixture-admin',exp:Date.now()/1000+3600})).toString('base64url')+'.x'};
   else if(u.pathname.endsWith("/organization-users"))d={institutions:[a,b]};
   else if(u.pathname.endsWith("/organization-audit")){
    const q=Object.fromEntries(u.searchParams);calls.push(q);

@@ -5,7 +5,7 @@ import {PILOT,CONTRACTS} from '../app/master-governance.mjs';
 const base='http://127.0.0.1:8080',browser=await chromium.launch({headless:true}),B='00000000-0000-4000-8000-000000000002',mid='00000000-0000-4000-8000-000000000003',allocation='00000000-0000-4000-8000-000000000004';
 const orgs=[{id:PILOT,name:'AnnA One fictícia',status:'active',organization_kind:'independent'},{id:B,name:'Filial fictícia',status:'active',organization_kind:'branch'}],org=id=>orgs.find(x=>x.id===id);
 const m={id:mid,code:'anna-display',name:'AnnA Display',enabled:true,commercial_enabled:false,effective_enabled:true,status:'available',parent_allowed:true};
-const sdkToken='x.'+Buffer.from(JSON.stringify({exp:Date.now()/1000+3600})).toString('base64url')+'.x';
+const sdkToken='x.'+Buffer.from(JSON.stringify({sub:'fixture',exp:Date.now()/1000+3600})).toString('base64url')+'.x';
 const sdk='export function createAuthClient(){return {getSession:async()=>({data:{user:{id:"fixture",name:"Master fictício",email:"fixture@example.invalid"},session:{access_token:'+JSON.stringify(sdkToken)+'}}})}}';
 async function fixture(width,options={}){
  const page=await browser.newPage({viewport:{width,height:900}}),calls=[];let deny=false;

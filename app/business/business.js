@@ -1,17 +1,18 @@
-import {renderNfsePreparation} from './fiscal-preparation.js?v=119-r16';
-import {portalDate,portalMonth,portalTimestamp} from './portal-display.js?v=119-r16';
-import {createCommercialRetry,commercialDateBr,commercialToday} from './commercial-retry.js?v=119-r16';
-import {createOffersPanel} from './commercial-offers.js?v=119-r16';
-import { createMarketingPanel } from './marketing.js?v=119-r16';
-import { createFieldPanel } from './field-operations.js?v=119-r16';
-import { createRentalsPanel } from './rentals.js?v=119-r16';
-import { createProjectsPanel } from './projects.js?v=119-r16';
-import { createOpsResourcesPanel } from './ops-resources.js?v=119-r16';
-import { createOperationsPanel } from './operations.js?v=119-r16';
-import { createWorkPanel } from './work-access.js?v=119-r16';
-import { createPayrollPanel } from './payroll.js?v=119-r16';
-import { createDpPanel } from './dp.js?v=119-r16';
-import { createHrPanel } from './hr.js?v=119-r16';
+import {renderPartnerCommercial} from './partner-commercial.js?v=119-r17';
+import {renderNfsePreparation} from './fiscal-preparation.js?v=119-r17';
+import {portalDate,portalMonth,portalTimestamp} from './portal-display.js?v=119-r17';
+import {createCommercialRetry,commercialDateBr,commercialToday} from './commercial-retry.js?v=119-r17';
+import {createOffersPanel} from './commercial-offers.js?v=119-r17';
+import { createMarketingPanel } from './marketing.js?v=119-r17';
+import { createFieldPanel } from './field-operations.js?v=119-r17';
+import { createRentalsPanel } from './rentals.js?v=119-r17';
+import { createProjectsPanel } from './projects.js?v=119-r17';
+import { createOpsResourcesPanel } from './ops-resources.js?v=119-r17';
+import { createOperationsPanel } from './operations.js?v=119-r17';
+import { createWorkPanel } from './work-access.js?v=119-r17';
+import { createPayrollPanel } from './payroll.js?v=119-r17';
+import { createDpPanel } from './dp.js?v=119-r17';
+import { createHrPanel } from './hr.js?v=119-r17';
 // AnnA Business — incremento 01: consultas protegidas, sem escrita.
 const commercialRetry=createCommercialRetry();
 const WORKER='https://anna-one-auditoria.elisonborg.workers.dev';
@@ -1365,9 +1366,9 @@ acPendencyForm.addEventListener('submit',async e=>{e.preventDefault();if(acPende
 
 const connectForm=$('connect-form');let connectRevision=0,connectDetailRevision=0,connectRows=[],connectBusy=false,connectOp=null,connectKey=null;
 const connectLabels={queued:'Na fila',failed:'Falha',reconciled:'Conciliado manualmente',enqueue:'Registro',fail:'Falha',retry:'Reprocessamento',reconcile:'Conciliação'};
-function resetConnect(){connectRevision++;connectDetailRevision++;connectRows=[];connectForm.reset();$('connect-batch-confirm').checked=false;$('connect-content').hidden=true;$('connect-detail').hidden=true;$('connect-filter').value='';for(const id of ['connect-list','connect-metrics','connect-detail'])$(id).replaceChildren();$('connect-refresh').disabled=false;txt('connect-status','Aguardando consulta.');}
+function resetConnect(){$('partner-commercial-panel')?.remove();connectRevision++;connectDetailRevision++;connectRows=[];connectForm.reset();$('connect-batch-confirm').checked=false;$('connect-content').hidden=true;$('connect-detail').hidden=true;$('connect-filter').value='';for(const id of ['connect-list','connect-metrics','connect-detail'])$(id).replaceChildren();$('connect-refresh').disabled=false;txt('connect-status','Aguardando consulta.');}
 function renderConnect(){const host=$('connect-list'),metrics=$('connect-metrics');host.replaceChildren();metrics.replaceChildren();for(const status of ['queued','failed','reconciled'])proposalMetric(metrics,connectLabels[status],String(connectRows.filter(x=>x.status===status).length));proposalMetric(metrics,'Processados localmente',String(connectRows.filter(x=>x.local_processed_at).length));for(const e of connectRows.filter(e=>!$('connect-filter').value||e.status===$('connect-filter').value)){const card=node('article',undefined,'business-card'),button=node('button','Consultar histórico','btn light');button.type='button';card.append(node('h3',e.event_type),node('p',e.source+' · '+e.event_key),node('p',e.reference),node('p',(e.managed_source&&e.status==='reconciled'?'Decisão Master registrada':connectLabels[e.status])+' · Tentativa '+e.attempt),node('p',e.local_processed_at?'Processamento interno: '+portalTimestamp(e.local_processed_at)+' · '+(e.local_mode==='automatic'?'Automático':'Lote'):'Sem comprovante local nesta tentativa'),button);button.addEventListener('click',()=>showConnectEvent(e));host.append(card);}if(!host.children.length)host.append(node('p','Nenhum evento neste recorte.'));}
-async function refreshConnect(){if(!authorized)return;resetConnect();const rev=connectRevision;$('connect-refresh').disabled=true;try{const ctx=await registryRequest('/v1/context');if(rev!==connectRevision||!authorized)return;if(ctx?.connect_events!==true)throw Error('AnnA Connect restrito ao proprietário.');const d=await registryRequest('/v1/connect/events');if(rev!==connectRevision||!authorized)return;if(!Array.isArray(d?.items)||d.automatic_delivery!==false||d.automatic_local_processing!==true)throw Error('Resposta inválida.');connectRows=d.items;renderConnect();$('connect-content').hidden=false;txt('connect-status','Últimos '+d.items.length+' eventos (até '+d.limit+'). Processamento local automático; sem entrega externa automática.');}catch(e){if(rev===connectRevision)txt('connect-status',e.message);}finally{if(rev===connectRevision)$('connect-refresh').disabled=false;}}
+async function refreshConnect(){if(!authorized)return;resetConnect();const rev=connectRevision;$('connect-refresh').disabled=true;try{const ctx=await registryRequest('/v1/context');if(rev!==connectRevision||!authorized)return;if(ctx?.connect_events!==true)throw Error('AnnA Connect restrito ao proprietário.');const d=await registryRequest('/v1/connect/events');if(rev!==connectRevision||!authorized)return;if(!Array.isArray(d?.items)||d.automatic_delivery!==false||d.automatic_local_processing!==true)throw Error('Resposta inválida.');connectRows=d.items;renderConnect();$('connect-content').hidden=false;txt('connect-status','Últimos '+d.items.length+' eventos (até '+d.limit+'). Processamento local automático; sem entrega externa automática.');const partner=node('section',undefined,'corporate-box');partner.id='partner-commercial-panel';$('connect-content').append(partner);await renderPartnerCommercial({host:partner,request:registryRequest,active:()=>authorized&&rev===connectRevision&&partner.isConnected});}catch(e){if(rev===connectRevision)txt('connect-status',e.message);}finally{if(rev===connectRevision)$('connect-refresh').disabled=false;}}
 async function showConnectEvent(e){const host=$('connect-detail'),rev=connectRevision,detail=++connectDetailRevision;host.replaceChildren();host.hidden=false;host.append(node('h3',e.event_type),node('p',e.reference),node('p',e.result_reference||'Nenhum resultado informado'));const status=node('p','Consultando histórico...');host.append(status);
  try{const d=await registryRequest('/v1/connect/events/'+e.id+'/history');if(rev!==connectRevision||detail!==connectDetailRevision||!authorized)return;if(!Array.isArray(d?.items)||!Array.isArray(d.local_receipts))throw Error('Histórico inválido.');status.textContent='Histórico registrado';host.append(node('h4','Comprovantes de processamento interno'));for(const x of d.local_receipts)host.append(node('p','Tentativa '+x.attempt+' · '+portalTimestamp(x.processed_at)+' · '+(x.mode==='automatic'?'Automático':'Lote')));if(!d.local_receipts.length)host.append(node('p','Sem comprovante local.'));const list=node('ul');for(const a of d.items)list.append(node('li',connectLabels[a.action]+' · tentativa '+a.attempt+' · '+portalTimestamp(a.created_at)+' · '+a.note));host.append(list);
  const exportButton=node('button','Exportar referência JSON','btn light');exportButton.type='button';exportButton.addEventListener('click',()=>{if(!authorized||rev!==connectRevision||detail!==connectDetailRevision)return;const envelope={schema:'anna.connect.event.v1',id:e.id,source:e.source,type:e.event_type,entity_id:e.entity_id,created_at:e.created_at,attempt:e.attempt};const url=URL.createObjectURL(new Blob([JSON.stringify(envelope,null,2)],{type:'application/json'}));const a=node('a');a.href=url;a.download='anna-connect-'+e.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});host.append(node('p','Exportação manual de metadados mínimos. Não representa entrega confirmada nem concede acesso ao sistema externo.'),exportButton);

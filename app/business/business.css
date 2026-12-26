@@ -417,3 +417,10 @@ body:has(#painel:not([hidden])) .business-footer{padding:9px 12px;font-size:11px
 #painel :is(#nfse-preparation-panel,#tax-engine-panel) .marketing-actions label{display:flex;gap:8px;align-items:center;margin:0;}
 #painel :is(#nfse-preparation-panel,#tax-engine-panel) .marketing-actions input{width:auto;min-height:0;}
 #painel :is(#nfse-preparation-panel,#tax-engine-panel) article{overflow-wrap:anywhere;min-width:0;}
+
+#painel #partner-commercial-panel .finance-fields{gap:9px 12px;margin:8px 0;}
+#painel #partner-commercial-panel .finance-fields label{min-width:0;}
+#painel #partner-commercial-panel .marketing-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;}
+#painel #partner-commercial-panel .marketing-actions label{display:flex;gap:8px;align-items:center;margin:0;}
+#painel #partner-commercial-panel .marketing-actions input{width:auto;min-height:0;}
+#painel #partner-commercial-panel article{overflow-wrap:anywhere;min-width:0;}

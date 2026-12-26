@@ -1,3 +1,4 @@
+import {partnerRoute} from './partner-commercial.js';
 import {commercialCommand,contractCommand,financialCommand,supplyCommand,fiscalCommand,managementCommand,personnelCommand,workopsCommand,advancedCommand,portalCommand,marketingCommand,fiscalPreparationCommand} from './commercial-command.js';
 import {masterRegistryRoute} from './master-registry.js';
 import {liveness,cachedDatabaseHealth} from './health.js';
@@ -140,6 +141,7 @@ export default {async fetch(request,env){
   }
   const crmDate=v=>{if(v===null||v===undefined||v==='')return null;if(typeof v!=='string'||! /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v)||v.slice(0,4)==='0000'||Number.isNaN(Date.parse(v+'T00:00:00Z'))||new Date(v+'T00:00:00Z').toISOString().slice(0,10)!==v)fail(400,'Data inválida.');return v;};
   const crmValue=v=>{if(v===null||v===undefined||v==='')return null;if(typeof v!=='string'||! /^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(v))fail(400,'Valor estimado inválido.');return v;};
+  if(path==='/v1/partner-commercial'||path==='/v1/partner-commercial/preview')return await partnerRoute({request,path,env,sql,tenant,user,execute,body,fail,send,masterInstitutions,requestId});
   if(path==='/v1/connect/display/v1')return await displayConnectRoute({request,env,sql,tenant,user,execute,fail,send,masterInstitutions});
   if(path==='/v1/commercial-entitlements')return await entitlementRoute({request,env,sql,tenant,user,execute,fail,send,masterInstitutions,masterLicenseModules,body});
   if(path.startsWith('/v1/infinitepay-checkouts'))return await checkoutRoute({path,request,env,sql,tenant,user,execute,body,fail,send});
@@ -2139,8 +2141,8 @@ SELECT COALESCE((SELECT jsonb_agg(to_jsonb(n) ORDER BY n.kind,n.label,n.id) FROM
   if(e?.code==='42501')return send({error:'Operação não autorizada.'},403);
   if(['40001','40P01'].includes(e?.code))return send({error:'Alteração concorrente. Atualize a estrutura antes de tentar novamente.'},409);
   if(e?.code==='23P01')return send({error:'Recurso indisponível ou competência encerrada. Atualize os registros antes de repetir.'},409);
-  if(e?.code==='P0841'||e?.code==='P0861'||e?.code==='P0871'||e?.code==='P0881'||e?.code==='P0891'||e?.code==='P0901'||e?.code==='P0911'||e?.code==='P0921'||e?.code==='P0931'||e?.code==='P0941'||e?.code==='P0961'||e?.code==='P0971')return send({error:'Identificador já utilizado com dados diferentes. Confira e inicie uma nova operação.'},409);
-  if(e?.code==='P0912'||e?.code==='P0922'||e?.code==='P0932'||e?.code==='P0942'||e?.code==='P0952'||e?.code==='P0962'||e?.code==='P0972')return send({error:'Operação incompatível com concessão, situação, vigência, recurso ou intervalo. Consulte os registros.'},409);
+  if(e?.code==='P0841'||e?.code==='P0861'||e?.code==='P0871'||e?.code==='P0881'||e?.code==='P0891'||e?.code==='P0901'||e?.code==='P0911'||e?.code==='P0921'||e?.code==='P0931'||e?.code==='P0941'||e?.code==='P0961'||e?.code==='P0971'||e?.code==='P0981')return send({error:'Identificador já utilizado com dados diferentes. Confira e inicie uma nova operação.'},409);
+  if(e?.code==='P0912'||e?.code==='P0922'||e?.code==='P0932'||e?.code==='P0942'||e?.code==='P0952'||e?.code==='P0962'||e?.code==='P0972'||e?.code==='P0982')return send({error:'Operação incompatível com concessão, situação, vigência, recurso ou intervalo. Consulte os registros.'},409);
   if(e?.code==='P0902')return send({error:'Operação de RH ou folha incompatível com a concessão, etapa, vínculo ou dados agregados. Consulte os registros.'},409);
   if(e?.code==='P0892')return send({error:'Operação gerencial incompatível com a revisão, competência, classificação ou partidas. Confira os registros.'},409);
   if(e?.code==='P0882')return send({error:'Operação incompatível com o documento, a evidência, a vigência ou o limite. Confira os registros.'},409);

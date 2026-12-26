@@ -1,0 +1,6 @@
+# Business 1.2.0-dev.119-r17 — Etapa 17
+- AnnA Guia e AnnA Media Network: projeções consultivas mínimas por referência, autenticadas pelo Master, limitadas ao piloto AnnA One. Guia não expõe dados pessoais, link de checkout, transação ou credencial; somente plano, valor, status e vigência vinculada. Media exige vínculo de tela no piloto, retorna campanha/parceiro, vínculos Business e contagem de reprodução verificada; não expõe nomes de anunciantes, mídias ou observações individuais.
+- Business registra fatos verificados pela consulta à origem, com recibos, deduplicação e histórico; não duplica cadastro ou pedidos, não cria anúncio ou licença.
+- Comissão Media é simulação explícita: exige correspondência exata de pedido, contrato, direito específico e recebimento conciliado não estornado, evidência de reprodução verificada, vínculo institucional e base limitada ao líquido recebido. Não cria obrigação, carteira, comissão devida, lançamento, transferência ou repasse.
+- Source PRs: Guia #16 e Media Network #1, rotas GET adicionadas sem alterar fluxos existentes. Testes de origem com respostas fictícias, regressão Business e navegador.
+- Pendências: módulos Guia/Media comerciais ainda não cadastrados na autoridade Master, vínculos reais, autorização/contrato e comprovantes reais. Nenhum piloto externo, repasse, pagamento ou faturamento autorizado.

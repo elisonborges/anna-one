@@ -1,0 +1,68 @@
+name: AnnA Master e Portal - Backup e recuperação
+on:
+  pull_request:
+    paths:
+      - 'security/master-portal/continuity/**'
+      - 'security/master-portal/etapa-09.md'
+      - 'app/admin-master-preview.html'
+      - 'tests/master-backup-ui.mjs'
+      - '.github/workflows/master-portal-stage9.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'security/master-portal/continuity/**'
+      - 'security/master-portal/etapa-09.md'
+      - 'app/admin-master-preview.html'
+      - 'tests/master-backup-ui.mjs'
+      - '.github/workflows/master-portal-stage9.yml'
+permissions:
+  contents: read
+jobs:
+  encrypted-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      source:
+        image: postgres:18
+        env:
+          POSTGRES_USER: master_test
+          POSTGRES_PASSWORD: master_test
+          POSTGRES_DB: source_db
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U master_test -d source_db" --health-interval 5s --health-timeout 5s --health-retries 10
+      restore:
+        image: postgres:18
+        env:
+          POSTGRES_USER: master_test
+          POSTGRES_PASSWORD: master_test
+          POSTGRES_DB: postgres
+        ports: ['5433:5432']
+        options: --health-cmd "pg_isready -U master_test -d postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq
+          if ! apt-cache show postgresql-client-18 >/dev/null 2>&1; then
+            sudo apt-get install -y postgresql-common ca-certificates
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          fi
+          sudo apt-get install -y age postgresql-client-18
+          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+      - run: python3 -m py_compile security/master-portal/continuity/backup.py
+      - run: |
+          pg_dump --version
+          bash security/master-portal/continuity/test_recovery.sh
+  panel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 > /tmp/anna-backup-http.log 2>&1 &
+          node tests/master-backup-ui.mjs

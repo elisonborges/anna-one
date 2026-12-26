@@ -20,7 +20,7 @@ test('all 68 workspace views are retained in 13 navigable groups; versioned CSS 
  assert.equal(views.length,68);assert.equal(new Set(views).size,68);
  assert.equal((nav.match(/name="business-areas"/g)||[]).length,13);
  for(const view of views)assert.ok(html.includes('id="view-'+view+'"'),view);
- assert.match(html,/business\.css\?v=119-r15/);
+ assert.match(html,/business\.css\?v=119-r16/);
  assert.match(js,/syncBusinessNavigation\(view\)/);assert.match(js,/window\.scrollTo\(0,0\)/);
  assert.match(css,/max-height:calc\(100dvh - 94px\)/);assert.match(css,/ab-field-narrow\{grid-column:span 1/);
  assert.match(css,/business-sidebar\[data-open=false\] #business-nav\{display:none\}/);

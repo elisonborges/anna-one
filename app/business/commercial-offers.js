@@ -1,5 +1,5 @@
-import {portalDate,portalTimestamp} from './portal-display.js?v=119-r15';
-import {commercialToday} from './commercial-retry.js?v=119-r15';
+import {portalDate,portalTimestamp} from './portal-display.js?v=119-r16';
+import {commercialToday} from './commercial-retry.js?v=119-r16';
 export function createOffersPanel({host,status,refresh,request,authorized}){
  let rev=0,seller='',busy=false;
  const n=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!==undefined)e.textContent=String(txt);if(cls)e.className=cls;return e;};

@@ -4,7 +4,7 @@ import {PGlite} from '@electric-sql/pglite';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
-const db=new PGlite();await db.waitReady;
+const db=new PGlite();await db.waitReady;await db.exec("SET TIME ZONE 'America/Fortaleza'");
 const ids=Object.fromEntries(['owner','editor','viewer','other','tenant','otherTenant','seller','customer','wrongCustomer','module','otherModule','institution','otherInstitution'].map((k,i)=>[k,'10000000-0000-4000-8000-'+String(i+1).padStart(12,'0')]));
 const path=f=>new URL('../../../app/business/db/'+f,import.meta.url);
 const q=(s,p=[])=>db.query(s,p);

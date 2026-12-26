@@ -74,3 +74,10 @@ export async function marketingCommand({execute,sql,tenant,user,fail,send},kind,
  if(!result?.item||typeof result.item!=='object'||Array.isArray(result.item)||typeof result.reused!=='boolean')fail(503,'Recibo de marketing não confirmado. Consulte os registros antes de repetir.');
  return send({item:result.item,reused:result.reused},result.reused||!created?200:201);
 }
+
+export async function fiscalPreparationCommand({execute,sql,tenant,user,fail,send},kind,id,payload,created=false){
+ const r=await execute(sql,tenant,user,'SELECT item,reused FROM business.run_tax_preparation_command($1,$2::uuid,$3::jsonb)',[kind,id,JSON.stringify(payload)],true);
+ const result=r.rows[0];
+ if(!result?.item||typeof result.item!=='object'||Array.isArray(result.item)||typeof result.reused!=='boolean')fail(503,'Recibo fiscal não confirmado. Consulte os registros antes de repetir.');
+ return send({item:result.item,reused:result.reused,official_calculation:false,official_issuance:false},result.reused||!created?200:201);
+}

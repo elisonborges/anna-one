@@ -6,7 +6,7 @@ const stamp=v=>typeof v==='string'&&Number.isFinite(Date.parse(v));
 const tuple=(v)=>v===null||uuid(v);
 const failShape=()=>{throw Error('Resposta de origem incompatível');};
 export function projectionTarget(b){
- if(b?.source==='guia'&&uuid(b.order_id))return {source:'guia',external_key:b.order_id.toLowerCase(),url:'https://guia.annaone.com.br/api/integrations/business?institution='+COMMERCIAL_PILOT+'&order='+b.order_id.toLowerCase()};
+ if(b?.source==='guia'&&uuid(b.order_id))return {source:'guia',external_key:b.order_id.toLowerCase(),url:'https://anna-guia.pages.dev/api/integrations/business?institution='+COMMERCIAL_PILOT+'&order='+b.order_id.toLowerCase()};
  if(b?.source==='media'&&num(b.campaign_id,1,2147483647)&&num(b.partner_id,1,2147483647))return {source:'media',external_key:'campaign:'+b.campaign_id+':partner:'+b.partner_id,url:'https://anna-media-network.elisonborg.workers.dev/api/integrations/business?institution='+COMMERCIAL_PILOT+'&campaign='+b.campaign_id+'&partner='+b.partner_id};
  return null;
 }
@@ -49,7 +49,12 @@ export async function partnerRoute({request,path,env,sql,tenant,user,execute,bod
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
   const options={headers:{Authorization:request.headers.get('Authorization'),Origin:'https://annaone.com.br',Accept:'application/json'},redirect:'error',signal:controller.signal};
   let res;try{res=target.source==='media'&&env.MEDIA_NETWORK?await env.MEDIA_NETWORK.fetch(new Request(target.url,{...options,redirect:'manual'})):await fetcher(target.url,options);}catch{fail(503,'Origem indisponível. Nenhuma referência registrada.');}finally{clearTimeout(timer);}
-  if(!res.ok)fail([400,401,403,404,409].includes(res.status)?res.status:503,'Origem não confirmada. Nenhuma referência registrada.');
+  if(!res.ok){
+   if(res.status===404)fail(404,'Referência não encontrada na origem. Nenhum registro criado.');
+   if(res.status===401||res.status===403)fail(res.status,'A origem não confirmou o acesso Master. Nenhum registro criado.');
+   if(res.status===400||res.status===409)fail(res.status,'Referência não confirmada na origem. Nenhum registro criado.');
+   fail(503,'Origem respondeu com indisponibilidade. Nenhum registro criado.');
+  }
   try{const raw=await res.text();if(raw.length>8192)throw Error('Limite');payload=normalizePartnerProjection(target,JSON.parse(raw));}catch{fail(503,'Resposta de origem não confirmada.');}
   kind='record';
  }else if(path==='/v1/partner-commercial/preview'&&request.method==='POST'){

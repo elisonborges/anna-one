@@ -1,4 +1,4 @@
-import {portalDate} from './portal-display.js?v=119-r19';
+import {portalDate} from './portal-display.js?v=119-r20';
 const categories={finance:'Financeiro',contracts:'Contratos e pedidos',licenses:'Licenças',documents:'GED',fiscal:'Fiscal',accounting:'Central Contábil',purchases:'Compras',integrations:'Integrações',portal:'Acessos ao portal'};
 const priorities={overdue:'Vencida',today:'Vence hoje',upcoming:'A vencer em até 30 dias',review:'Conferir'};
 const destinations={

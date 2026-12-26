@@ -4,6 +4,8 @@ import {PGlite} from '@electric-sql/pglite';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {OPERATIONAL_AUDIT_SQL,businessIntegrityRoute} from '../src/operational-audit.js';
+import {GUIDE_SQL,implementationGuideRoute} from '../src/implementation-guide.js';
+import {guideSteps,validateGuide} from '../../../app/business/implementation-guide.js';
 import {PENDING_SQL,pendingCenterRoute} from '../src/pending-center.js';
 import {randomUUID} from 'node:crypto';
 const db=new PGlite();await db.waitReady;await db.exec("SET TIME ZONE 'America/Fortaleza'");
@@ -39,7 +41,11 @@ try{
  ('${ids.seller}','${ids.tenant}','PJ','Empresa Emissora Fictícia','12ABC345','${ids.owner}'),
  ('${ids.customer}','${ids.tenant}','PJ','Cliente Fictício','22ABC345','${ids.owner}'),
  ('${ids.wrongCustomer}','${ids.tenant}','PJ','Outro Cliente Fictício','32ABC345','${ids.owner}');
- INSERT INTO business.companies(tenant_id,party_id) VALUES ('${ids.tenant}','${ids.seller}');
+`);
+ await as(ids.owner);
+ const none=validateGuide((await q(GUIDE_SQL,[ids.tenant,null])).rows[0].data);equal(none.companies.length,0);equal(none.evidence,null);equal(guideSteps(none)[0].status,'missing');equal((await q(GUIDE_SQL,[ids.tenant,ids.seller])).rows[0].data.scope_valid,false);
+ await db.exec('RESET SESSION AUTHORIZATION');
+ await db.exec(` INSERT INTO business.companies(tenant_id,party_id) VALUES ('${ids.tenant}','${ids.seller}');
  INSERT INTO business.party_roles(tenant_id,party_id,role) VALUES ('${ids.tenant}','${ids.customer}','customer'),('${ids.tenant}','${ids.customer}','supplier'),('${ids.tenant}','${ids.wrongCustomer}','service_provider');
  INSERT INTO core.establishments(id,tenant_id,party_id,cnpj_root,cnpj,name,kind,created_by) SELECT '${ids.est}','${ids.tenant}','${ids.seller}','12ABC345',x,'Matriz fictícia','matrix','${ids.owner}' FROM (SELECT '12ABC3450001'||lpad(n::text,2,'0') x FROM generate_series(0,99) n) t WHERE core.valid_cnpj(x);`);
  const run=async(k,p,id=randomUUID())=>(await q('SELECT * FROM business.run_contract_command($1,$2::uuid,$3::jsonb)',[k,id,JSON.stringify(p)])).rows[0];
@@ -49,6 +55,8 @@ try{
  await as(ids.owner);await db.exec("SET default_transaction_isolation TO 'serializable'");
  const audit=async()=>(await q(OPERATIONAL_AUDIT_SQL,[ids.tenant,ids.owner])).rows[0].data;
  const pending=async(category='',priority='',search='',offset=0,tenant=ids.tenant)=>(await q(PENDING_SQL,[tenant,category,priority,search,offset])).rows[0].data;
+ const guide=async(company=null,tenant=ids.tenant)=>(await q(GUIDE_SQL,[tenant,company])).rows[0].data;
+ const startGuide=validateGuide(await guide());equal(startGuide.selected_id,ids.seller);equal(startGuide.evidence.matrices,1);equal(startGuide.evidence.priced_items,0);equal(startGuide.evidence.orders,0);equal(startGuide.shared.customers,1);equal(startGuide.evidence.institutional_links,0,'customer link is not seller link');equal(guideSteps(startGuide)[4].status,'missing');equal((await guide(ids.customer)).scope_valid,false);
  const initial=await audit();equal(initial.security.tables,161);equal(initial.security.forced_rls,160);equal(initial.security.isolated_master_tables,1);equal(initial.security.unprotected_tables,0);equal(initial.security.runtime_destructive,0);equal(initial.security.master_private,true);equal(initial.payments.checkouts,0);equal(initial.receipts.length,13);check(initial.receipts.every(r=>r.total===0&&r.incomplete===0),'no production data');
  equal((await pending()).total,0);equal((await pending()).read_only,true);
  const day=(await q("SELECT (now() AT TIME ZONE 'America/Fortaleza')::date::text d,((now() AT TIME ZONE 'America/Fortaleza')::date+30)::text d30")).rows[0];
@@ -56,9 +64,11 @@ try{
  const item=(await cmd('item_create',{category_id:cat,kind:'license',name:'Licença fictícia',description:'Teste',unit:'institution'})).item.item_id;
  const list=(await cmd('list_create',{seller_id:ids.seller,name:'Tabela fictícia',segment:null,payment_terms:null})).item.list_id;
  await cmd('price_create',{list_id:list,item_id:item,unit_price:'100.01',valid_from:day.d,valid_until:null});
+ const pricesGuide=validateGuide(await guide(ids.seller),ids.seller);equal(pricesGuide.evidence.priced_items,1);equal(guideSteps(pricesGuide)[4].status,'recorded');
  const offer=(await run('offer_create',{seller_id:ids.seller,list_id:list,code:'FICTICIO',name:'Oferta fictícia',kind:'plan',scope_unit:'institution',min_quantity:1,max_quantity:1,valid_from:day.d,valid_until:day.d30,discount_bp:0,items:[{item_id:item,price_from:day.d,quantity:1,module_id:ids.module,module_code:'anna-media-network'}]})).item;
  const prop=(await run('offer_propose',{id:offer.offer_id,customer_id:ids.customer,quantity:1,coupon:''})).item;equal(prop.total,'100.01');
  let order;for(const [revision,status,reference] of [[1,'submitted',null],[2,'approved',null],[3,'issued',null],[4,'accepted','Aceite fictício'],[5,'converted',null]]){const r=await cmd('proposal_advance',{id:prop.proposal_id,revision,status,reference});if(status==='converted')order=r.item.order_id;}
+ const orderGuide=validateGuide(await guide());equal(orderGuide.evidence.proposals,1);equal(orderGuide.evidence.orders,1);equal(orderGuide.evidence.current_contracts,0);equal(orderGuide.evidence.contract_receivables,0);
  check((await pending('contracts')).items.some(x=>x.kind==='order_without_contract'&&x.target_id===order),'pending order opens exact request');
  const reserve=(id=randomUUID())=>q('SELECT * FROM business.reserve_infinitepay_checkout($1,$2,$3)',[order,ids.seller,id]);
  const op=randomUUID(),checkout=(await reserve(op)).rows[0];equal(checkout.claimed,true);equal(String(checkout.amount_cents),'10001');check((await pending('integrations')).items.some(x=>x.kind==='checkout_review'&&x.company_id===ids.seller),'uncertain checkout visible');
@@ -188,6 +198,14 @@ try{
  const snapshot=await count('business.financial_obligations');await pending();equal(await count('business.financial_obligations'),snapshot,'queue is read only');
  const route=await pendingCenterRoute({request:new Request('https://example.test/v1/pending-center?category=documents&priority=review&q=Lote%20pendente&page=2'),sql:db,tenant:ids.tenant,user:ids.owner,execute:async(_sql,_t,_u,statement,params)=>({role:'owner',rows:(await q(statement,params)).rows}),fail:(status,message)=>{throw Object.assign(Error(message),{status});},send:d=>d});
  equal(route.page,2);equal(route.items.length,1);
- await as(ids.editor);const denied=(await q(OPERATIONAL_AUDIT_SQL,[ids.tenant,ids.editor])).rows[0].data;equal(denied.payments.checkouts,0);equal(denied.partners.guia_references,0);equal(denied.fiscal.preparations,0);equal((await pending()).total,0,'non-owner cannot derive queue');await as(ids.other,ids.otherTenant);equal((await pending('','','',0,ids.otherTenant)).total,0,'different tenant cannot see pilot queue');
+ const afterGuide=validateGuide(await guide());equal(afterGuide.evidence.current_contracts,1);equal(afterGuide.evidence.contract_receivables,1);equal(afterGuide.evidence.reconciliations,1);equal(afterGuide.evidence.current_rights,1);equal(afterGuide.evidence.fiscal_profiles,1);equal(afterGuide.evidence.accounting_grants,1);equal(guideSteps(afterGuide)[8].status,'review','commercial right never confirms Master release');
+ const guideRoute=await implementationGuideRoute({request:new Request('https://example.test/v1/implementation-guide?company='+ids.seller),sql:db,tenant:ids.tenant,user:ids.owner,execute:async(_sql,_t,_u,statement,params)=>({role:'owner',rows:(await q(statement,params)).rows}),fail:(status,message)=>{throw Object.assign(Error(message),{status});},send:d=>d});equal(guideRoute.selected_id,ids.seller);equal(await count('business.financial_obligations'),snapshot,'guide does not write');
+ // Separate active company belongs to same tenant, with no shared company-specific evidence.
+ await db.exec('RESET SESSION AUTHORIZATION');
+ const second=randomUUID();
+ await q("INSERT INTO core.parties(id,tenant_id,kind,legal_name,cnpj_root,created_by) VALUES ($1,$2,'PJ','Segunda empresa fictícia','42ABC345',$3)",[second,ids.tenant,ids.owner]);
+ await q("INSERT INTO business.companies(tenant_id,party_id) VALUES ($1,$2)",[ids.tenant,second]);
+ await as(ids.owner);const many=validateGuide(await guide());equal(many.companies.length,2);equal(many.selected_id,null);equal(many.evidence,null);const otherCompany=validateGuide(await guide(second),second);equal(otherCompany.evidence.proposals,0);equal(otherCompany.evidence.orders,0);equal(otherCompany.evidence.current_contracts,0);equal(otherCompany.evidence.contract_receivables,0);equal(otherCompany.evidence.priced_items,0);equal(otherCompany.evidence.current_rights,0);equal(otherCompany.shared.customers,1);
+ await as(ids.editor);equal((await guide()).authorized_scope,false);equal((await guide()).companies.length,0);equal((await guide()).shared,null);const denied=(await q(OPERATIONAL_AUDIT_SQL,[ids.tenant,ids.editor])).rows[0].data;equal(denied.payments.checkouts,0);equal(denied.partners.guia_references,0);equal(denied.fiscal.preparations,0);equal((await pending()).total,0,'non-owner cannot derive queue');await as(ids.other,ids.otherTenant);equal((await pending('','','',0,ids.otherTenant)).total,0,'different tenant cannot see pilot queue');equal((await guide(null,ids.otherTenant)).companies.length,0);equal((await guide(ids.seller,ids.otherTenant)).scope_valid,false);
  console.log('Consolidation: 98 migrations, 161 tables, '+checks+' checks; commercial, finance, Media/Guia, purchase regularization, fiscal preparation and revocable portal.');
 }finally{await db.close();}

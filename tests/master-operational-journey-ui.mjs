@@ -68,7 +68,7 @@ async function fixture(width){
 async function login(f,who){f.actor(null);const p=f.page;await p.goto(base+'/app/login-neon.html');await p.getByText('Informe seu e-mail e senha.',{exact:true}).waitFor();await p.locator('#email').fill(actors[who].email);await p.locator('#password').fill('senha-ficticia-1234');await p.getByRole('button',{name:'Entrar',exact:true}).click();await p.waitForURL('**/app/');await p.locator('#hub-access-retry').waitFor();}
 const hubModule=p=>p.locator('[data-module-code="labpc"]');
 async function individualPage(f,id){const p=f.page;await p.goto(base+'/app/gestao-acessos-por-login.html');await p.getByText(/Escolha a instituição e informe o login existente/).waitFor();await p.locator('#institution').selectOption(id);await p.locator('#email').fill(actors.teacher.email);await p.getByRole('button',{name:'Consultar módulos do login'}).click();await p.locator('#editor').waitFor();}
-async function masterPage(f){const p=f.page;await p.goto(base+'/app/admin-master-preview.html#permissoes');await p.locator('#app').waitFor();await p.locator('#permissions-institution').selectOption(A);await p.locator('tr[data-module-code="labpc"]').waitFor();}
+async function masterPage(f){const p=f.page;await p.goto(base+'/app/admin-master-preview.html#permissoes');await p.locator('#permissions-institution').waitFor();await p.waitForFunction(()=>document.documentElement.dataset.masterSessionLocked==='false');await p.locator('#permissions-institution').selectOption(A);await p.locator('tr[data-module-code="labpc"]').waitFor();}
 try{
  for(const width of [390,1280]){
  const f=await fixture(width),p=f.page;
@@ -84,7 +84,7 @@ try{
  await login(f,'admin');await p.goto(base+'/app/gestao-usuarios-auditoria.html?institution_id='+A);await p.locator('#report').waitFor();let downloads=0;p.on('download',()=>downloads++);f.actor('teacher');await p.locator('#exportPage').click();await p.locator('#workspace').waitFor({state:'hidden'});assert.equal(downloads,0);
  await login(f,'master');await individualPage(f,A);f.masterGranted(false);await p.getByRole('button',{name:'Revogar individual'}).click();await p.locator('#editor').waitFor({state:'hidden'});assert.equal(f.writes.length,2);
  f.masterGranted(true);await login(f,'master');await individualPage(f,A);await p.getByRole('button',{name:'Revogar individual'}).click();await p.getByText(/Concessão individual revogada e conferida/).waitFor();assert.equal(f.individual[A],false);assert.equal(f.individual[B],false);
- await masterPage(f);f.actor('admin');await row.getByRole('button',{name:'Revogar manual'}).click();await p.locator('#app').waitFor({state:'hidden'});assert.equal(f.manual[A],true);assert.equal(f.writes.length,3);
+ await masterPage(f);f.actor('admin');await row.getByRole('button',{name:'Revogar manual'}).click();await p.waitForFunction(()=>document.documentElement.dataset.masterSessionLocked==='true');await row.waitFor({state:'hidden'});assert.equal(f.manual[A],true);assert.equal(f.writes.length,3);
  await login(f,'teacher');assert.equal(await hubModule(p).isVisible(),false);assert.equal(await p.evaluate(()=>document.documentElement.dataset.masterAuthorized),'false');
  await p.locator('#anna-signout').click();await p.waitForURL('**/app/login-neon.html?signed_out=1');assert.equal(await p.getByRole('button',{name:'Entrar',exact:true}).isVisible(),true);
  assert.deepEqual(f.writes,[{action:'manual',id:A,enabled:true},{action:'individual',id:A,enabled:true},{action:'individual',id:A,enabled:false}]);assert.equal(f.events.length,2);assert.deepEqual(f.errors,[]);

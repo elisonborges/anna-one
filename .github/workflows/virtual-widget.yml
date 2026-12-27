@@ -1,0 +1,20 @@
+name: AnnA Virtual - widget
+on:
+  pull_request:
+    paths: ['assets/anna-virtual-widget.js','tests/browser-virtual-widget.py','.github/workflows/virtual-widget.yml']
+  push:
+    branches: [main]
+    paths: ['assets/anna-virtual-widget.js','tests/browser-virtual-widget.py','.github/workflows/virtual-widget.yml']
+permissions:
+  contents: read
+jobs:
+  virtual-widget:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.51.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python tests/browser-virtual-widget.py

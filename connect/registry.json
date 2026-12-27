@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "catalog_version": "0.7.0",
+  "catalog_version": "0.7.1",
   "updated_on": "2026-12-27",
   "scope": "Metadados de arquitetura sem segredos; nao equivale a disponibilidade",
   "evidence_legend": {
@@ -367,7 +367,7 @@
       "kind": "application",
       "state": "verified",
       "environment": "web",
-      "notes": "Campanhas e peças autorizadas por canal, observações não auditadas, sem faturamento automático."
+      "notes": "Campanhas e peças autorizadas por canal, observações não auditadas, referências Business consultivas e eventos locais; sem faturamento, repasse ou entrega automática."
     },
     {
       "id": "obs-connect",
@@ -701,6 +701,24 @@
       "type": "catalogue_and_health",
       "state": "verified",
       "evidence": "Catálogo técnico e diagnóstico consultivo Master, sem ativação ou autorização institucional.",
+      "verified_operation": false
+    },
+    {
+      "id": "c37",
+      "from": "business",
+      "to": "media-network",
+      "type": "authorized_read_only_commercial_projection",
+      "state": "verified",
+      "evidence": "Contrato anna-media-business-v1: Master explícito, piloto AnnA One, referências declaradas/revogáveis e Proof of Play separado; Business exige validação de contrato, direito e recebimento. Sem cobrança ou repasse; aceite real pendente.",
+      "verified_operation": false
+    },
+    {
+      "id": "c38",
+      "from": "connect",
+      "to": "media-network",
+      "type": "catalog_metadata_local_events",
+      "state": "verified",
+      "evidence": "Catálogo técnico e chave estável anna-media:<UUID> para eventos comerciais locais; nenhum envio automático, contrato operacional ativado ou registro no Connect.",
       "verified_operation": false
     }
   ]

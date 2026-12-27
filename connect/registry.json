@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
-  "catalog_version": "0.6.0",
-  "updated_on": "2026-12-24",
+  "catalog_version": "0.7.0",
+  "updated_on": "2026-12-27",
   "scope": "Metadados de arquitetura sem segredos; nao equivale a disponibilidade",
   "evidence_legend": {
     "verified": "Estrutura ou codigo verificado por conector",
@@ -352,6 +352,30 @@
       "state": "verified",
       "environment": "cloud",
       "notes": "Arquivos escolares; vinculado a Projetos Escolares."
+    },
+    {
+      "id": "tv",
+      "name": "AnnA TV",
+      "kind": "application",
+      "state": "verified",
+      "environment": "web",
+      "notes": "Seis canais, Studio exclusivo Master, grade central e licenças formais; teste físico pendente."
+    },
+    {
+      "id": "media-network",
+      "name": "AnnA Media Network",
+      "kind": "application",
+      "state": "verified",
+      "environment": "web",
+      "notes": "Campanhas e peças autorizadas por canal, observações não auditadas, sem faturamento automático."
+    },
+    {
+      "id": "obs-connect",
+      "name": "OBS Connect",
+      "kind": "local",
+      "state": "verified",
+      "environment": "local",
+      "notes": "Agente local compartilhado Display/TV; WebSocket em loopback, sem credenciais no portal; teste físico pendente."
     }
   ],
   "connections": [
@@ -623,6 +647,60 @@
       "type": "health_monitor_read_only",
       "state": "verified",
       "evidence": "Projeção protegida do Health Monitor: última medição e histórico técnicos somente ao Master que acessa Connect; não consulta métricas Analytics nem habilita coleta.",
+      "verified_operation": false
+    },
+    {
+      "id": "c31",
+      "from": "tv",
+      "to": "media-network",
+      "type": "private_read_only_campaigns",
+      "state": "verified",
+      "evidence": "Contratos privados GET campanhas, seis feeds de peças e indicadores; autorização de exibição distinta e observações não auditadas. Aceite real pendente.",
+      "verified_operation": false
+    },
+    {
+      "id": "c32",
+      "from": "display",
+      "to": "tv",
+      "type": "canonical_tv_channel",
+      "state": "verified",
+      "evidence": "Links legados centrais encaminhados à TV oficial; rascunhos locais preservados e escrita do manifesto legada bloqueada.",
+      "verified_operation": false
+    },
+    {
+      "id": "c33",
+      "from": "health",
+      "to": "tv",
+      "type": "public_technical_health",
+      "state": "verified",
+      "evidence": "GET /api/health verifica prontidão técnica do banco e central, sem audiência, mídia ou dados privados. Coleta histórica depende do coletor.",
+      "verified_operation": false
+    },
+    {
+      "id": "c34",
+      "from": "tv",
+      "to": "obs-connect",
+      "type": "local_output_links",
+      "state": "verified",
+      "evidence": "Saída limpa por canal; vínculo/controle no computador local, não há controle remoto pelo Studio.",
+      "verified_operation": false
+    },
+    {
+      "id": "c35",
+      "from": "tv",
+      "to": "business",
+      "type": "managerial_report_only",
+      "state": "planned",
+      "evidence": "Exportação consultiva sem lançamento financeiro, cobrança, atribuição de audiência ou repasse; contrato Business futuro.",
+      "verified_operation": false
+    },
+    {
+      "id": "c36",
+      "from": "connect",
+      "to": "tv",
+      "type": "catalogue_and_health",
+      "state": "verified",
+      "evidence": "Catálogo técnico e diagnóstico consultivo Master, sem ativação ou autorização institucional.",
       "verified_operation": false
     }
   ]

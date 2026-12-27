@@ -1,0 +1,26 @@
+name: AnnA Virtual - Governança Portal
+on:
+  pull_request:
+    paths: ['app/virtual-admin.*','app/admin-master-preview.html','app/login-neon.html','tests/virtual-admin.test.mjs','tests/browser-virtual-admin.py','.github/workflows/virtual-admin.yml']
+  push:
+    branches: [main]
+    paths: ['app/virtual-admin.*','app/admin-master-preview.html','app/login-neon.html','tests/virtual-admin.test.mjs','tests/browser-virtual-admin.py','.github/workflows/virtual-admin.yml']
+permissions:
+  contents: read
+jobs:
+  virtual-admin:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/virtual-admin.test.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.51.0
+      - run: python -m playwright install --with-deps chromium
+      - run: |
+          python -m http.server 8080 --bind 127.0.0.1 >/tmp/anna-virtual-admin.log 2>&1 &
+          python tests/browser-virtual-admin.py

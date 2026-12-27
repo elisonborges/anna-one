@@ -5,6 +5,7 @@ with sync_playwright() as p:
  page.locator('.virtual-preview').wait_for();assert page.locator('#services .service').count()==6
  assert page.locator('#actions a').nth(0).get_attribute('href')=='https://anna-virtual-teste.elisonborg.workers.dev/'
  assert page.locator('#actions a').nth(1).get_attribute('href')=='virtual-admin.html'
+ assert page.locator('#actions .module-label').evaluate('(e)=>getComputedStyle(e).color')=='rgb(12, 38, 70)'
  assert 'Piloto técnico' in page.locator('#actions').inner_text() and 'Homologação' in page.locator('#module-next-steps').inner_text()
  for w in [320,390,768,1024,1440,1600]:
   page.set_viewport_size({'width':w,'height':900});assert page.evaluate('document.documentElement.scrollWidth<=document.documentElement.clientWidth+1'),w

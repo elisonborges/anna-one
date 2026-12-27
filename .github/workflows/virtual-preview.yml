@@ -1,0 +1,22 @@
+name: AnnA Virtual - apresentação
+on:
+  pull_request:
+    paths: ['app/modulo-preview.html','tests/browser-virtual-preview.py','.github/workflows/virtual-preview.yml']
+  push:
+    branches: [main]
+    paths: ['app/modulo-preview.html','tests/browser-virtual-preview.py','.github/workflows/virtual-preview.yml']
+permissions:
+  contents: read
+jobs:
+  virtual-preview:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.51.0
+      - run: python -m playwright install --with-deps chromium
+      - run: |
+          python -m http.server 8080 --bind 127.0.0.1 >/tmp/virtual-preview.log 2>&1 &
+          python tests/browser-virtual-preview.py

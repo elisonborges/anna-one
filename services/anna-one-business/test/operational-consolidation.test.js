@@ -1,4 +1,4 @@
-// Consolidation: the entire 98-migration schema, and an integrated operational cycle on disposable PGlite.
+// Consolidation: the entire 99-migration schema, and an integrated operational cycle on disposable PGlite.
 // No production connection, customer data, external calls, provider checkout or fiscal operation.
 import {PGlite} from '@electric-sql/pglite';
 import assert from 'node:assert/strict';
@@ -32,7 +32,7 @@ try{
  INSERT INTO public.app_users VALUES ('${ids.owner}'),('${ids.editor}'),('${ids.viewer}'),('${ids.other}'),('${ids.customerUser}'),('${ids.accountantUser}');
  INSERT INTO public.platform_admins VALUES ('${ids.owner}');`);
  const migrations=readdirSync(new URL('../../../app/business/db/',import.meta.url)).filter(f=>/^\d{3}-.+\.sql$/.test(f)).sort();
- equal(migrations.length,98);
+ equal(migrations.length,99);
  for(const f of migrations){await db.exec(readFileSync(path(f),'utf8'));if(f==='002-registry-write.sql')await db.exec(readFileSync(new URL('../provisioning.example.sql',import.meta.url),'utf8'));}
  await db.exec(`INSERT INTO public.modules VALUES ('${ids.module}','anna-media-network','available'),('${ids.otherModule}','anna-display','available'); INSERT INTO public.institutions(id,name,status) VALUES ('${ids.institution}','Piloto Fictício','active'),('${ids.otherInstitution}','Outra instituição','active');
  INSERT INTO business.tenants(id,code,name,kind) VALUES ('${ids.tenant}','TST_COM','Ambiente Comercial Fictício','internal'),('${ids.otherTenant}','TST_EXT','Outro contexto','customer');
@@ -111,11 +111,11 @@ try{
  await reject(evidence('record',{...g,snapshot:{...guia,financial_posting:true}}),'P0982');
  await reject(evidence('record',{...g,snapshot:{...guia,plan:'catalog'}},gid),'P0981');
  await reject(evidence('preview',{evidence_id:gr.item.id,base_cents:9700,rate_bps:2500,assumptions:'Teste'}),'P0982');
- const m={schema:'anna-media-business-v1',institution_id:pilot,campaign_id:1,partner_id:2,start_date:day.d,end_date:day.d30,campaign_status:'approved',partner_active:true,business_order_id:order,business_contract_id:cid,business_right_id:right,pilot_screens:1,verified_plays:4,billable:false,settlement_authorized:false};
+ const m={schema:'anna-media-business-v2',as_of_date:day.d,campaign_current:true,terminal_kind:null,lifecycle_revision:0,link_revision:new Date().toISOString(),screen_scope_digest:'a'.repeat(64),legacy_marked_plays:0,proof_audited:true,commercial_release:false,institution_id:pilot,campaign_id:1,partner_id:2,start_date:day.d,end_date:day.d30,campaign_status:'approved',partner_active:true,business_order_id:order,business_contract_id:cid,business_right_id:right,pilot_screens:1,verified_plays:4,billable:false,settlement_authorized:false};
  const mp={source:'media',external_key:'campaign:1:partner:2',checked_at:new Date().toISOString(),snapshot:m};
  const mr=(await evidence('record',mp)).item.id;
  const partnerBase=(await q('SELECT net_cents::text AS net FROM business.media_partner_base($1,$2::jsonb)',[ids.tenant,JSON.stringify(m)])).rows[0];equal(partnerBase.net,'9700');
- const preview={evidence_id:mr,base_cents:9700,rate_bps:2500,assumptions:'Hipótese fictícia, não repasse'};
+ const preview={evidence_id:mr,base_cents:9700,rate_bps:2500,assumptions:'Hipótese fictícia, não repasse',source_check:mp};
  await reject(evidence('preview',{...preview,base_cents:9701}),'P0982');
  const pr=randomUUID(),pv=await evidence('preview',preview,pr);equal(pv.item.commission_cents,'2425');equal((await evidence('preview',preview,pr)).item.id,pv.item.id);
  equal(await count('business.partner_commission_previews'),1);equal(await count('business.financial_settlements'),1);equal(await count('business.financial_obligations'),2);
@@ -207,5 +207,5 @@ try{
  await q("INSERT INTO business.companies(tenant_id,party_id) VALUES ($1,$2)",[ids.tenant,second]);
  await as(ids.owner);const many=validateGuide(await guide());equal(many.companies.length,2);equal(many.selected_id,null);equal(many.evidence,null);const otherCompany=validateGuide(await guide(second),second);equal(otherCompany.evidence.proposals,0);equal(otherCompany.evidence.orders,0);equal(otherCompany.evidence.current_contracts,0);equal(otherCompany.evidence.contract_receivables,0);equal(otherCompany.evidence.priced_items,0);equal(otherCompany.evidence.current_rights,0);equal(otherCompany.shared.customers,1);
  await as(ids.editor);equal((await guide()).authorized_scope,false);equal((await guide()).companies.length,0);equal((await guide()).shared,null);const denied=(await q(OPERATIONAL_AUDIT_SQL,[ids.tenant,ids.editor])).rows[0].data;equal(denied.payments.checkouts,0);equal(denied.partners.guia_references,0);equal(denied.fiscal.preparations,0);equal((await pending()).total,0,'non-owner cannot derive queue');await as(ids.other,ids.otherTenant);equal((await pending('','','',0,ids.otherTenant)).total,0,'different tenant cannot see pilot queue');equal((await guide(null,ids.otherTenant)).companies.length,0);equal((await guide(ids.seller,ids.otherTenant)).scope_valid,false);
- console.log('Consolidation: 98 migrations, 161 tables, '+checks+' checks; commercial, finance, Media/Guia, purchase regularization, fiscal preparation and revocable portal.');
+ console.log('Consolidation: 99 migrations, 161 tables, '+checks+' checks; commercial, finance, Media/Guia, purchase regularization, fiscal preparation and revocable portal.');
 }finally{await db.close();}

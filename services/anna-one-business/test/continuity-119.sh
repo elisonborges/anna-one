@@ -20,7 +20,7 @@ for f in "$repo"/app/business/db/[0-9][0-9][0-9]-*.sql; do
  count=$((count+1))
  if [[ "$(basename "$f")" == 002-registry-write.sql ]]; then sql "$src" -q < "$repo/services/anna-one-business/provisioning.example.sql" >> "$tmp/migrations.log"; fi
 done
-[[ "$count" == 98 ]] || { echo "Unexpected migration count: $count"; exit 1; }
+[[ "$count" == 99 ]] || { echo "Unexpected migration count: $count"; exit 1; }
 sql "$src" -q < "$repo/services/anna-one-business/test/fixtures/continuity-seed.sql" > "$tmp/seed.log"
 check "$src" "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('business','core') AND c.relkind IN ('r','p')" 161
 check "$src" "SELECT amount||':'||remaining||':'||revision FROM business.financial_installments" '100.01:100.01:1'
@@ -128,4 +128,4 @@ check "$dst" "SELECT count(*) FROM business.document_versions WHERE sha256_hex=e
 check "$dst" 'SELECT count(*) FROM public.institution_modules' 1
 manifest "$dst" > "$tmp/after-replay.manifest";cmp "$tmp/before.manifest" "$tmp/after-replay.manifest"
 manifest "$src" > "$tmp/source-after.manifest";cmp "$tmp/before.manifest" "$tmp/source-after.manifest"
-echo "PASS: native PostgreSQL pg_dump/pg_restore, 98 migrations, 161 Business/core tables plus 6 central fixture tables; data digests, RLS policies and ACLs match. PDF hash, financial receipt replay, 4 denied role/scope checks before and after; original fixture intact."
+echo "PASS: native PostgreSQL pg_dump/pg_restore, 99 migrations, 161 Business/core tables plus 6 central fixture tables; data digests, RLS policies and ACLs match. PDF hash, financial receipt replay, 4 denied role/scope checks before and after; original fixture intact."

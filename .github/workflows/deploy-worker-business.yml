@@ -6,10 +6,10 @@ on:
         description: 'Publicar Worker após testes e migrações autorizadas'
         type: boolean
         default: false
-  # Publicação estritamente vinculada ao marcador da integração Service Desk v0.21.
+  # Publicação apenas por marcadores de versões autorizadas.
   push:
     branches: [main]
-    paths: ['services/anna-one-business/releases/service-desk-v021.md']
+    paths: ['services/anna-one-business/releases/service-desk-v021.md', 'services/anna-one-business/releases/business-119-r23.md']
   pull_request:
     paths:
       - 'services/anna-one-business/**'

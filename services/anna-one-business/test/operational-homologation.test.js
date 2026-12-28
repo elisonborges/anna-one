@@ -1,4 +1,4 @@
-// Full paid business journey against 98 real migrations in an isolated PGlite database.
+// Full paid business journey against 99 real migrations in an isolated PGlite database.
 // No production connection. All identities, records, external responses and Master decisions are fixtures.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,7 +28,7 @@ test('Homologação operacional: cadastro, pedido, contrato, provedor simulado, 
  try{
   await db.exec("SET TIME ZONE 'America/Fortaleza'; SET default_transaction_isolation TO 'serializable'; CREATE ROLE anna_business_runtime LOGIN NOINHERIT NOBYPASSRLS NOSUPERUSER; CREATE ROLE authenticated NOLOGIN; CREATE TABLE public.app_users(id uuid PRIMARY KEY); CREATE TABLE public.platform_admins(user_id uuid PRIMARY KEY REFERENCES public.app_users); CREATE TABLE public.institution_groups(id uuid PRIMARY KEY,name text); CREATE TABLE public.institutions(id uuid PRIMARY KEY,name text,status text,client_code text,organization_kind text,parent_institution_id uuid,group_id uuid); CREATE TABLE public.modules(id uuid PRIMARY KEY,code text,status text); CREATE TABLE public.institution_modules(institution_id uuid,module_id uuid,enabled boolean,PRIMARY KEY(institution_id,module_id));");
   const dir=new URL('../../../app/business/db/',import.meta.url), migrations=readdirSync(dir).filter(f=>/^\d{3}-.+\.sql$/.test(f)).sort();
-  eq(migrations.length,98);
+  eq(migrations.length,99);
   for(const f of migrations){await db.exec(readFileSync(new URL(f,dir),'utf8'));if(f==='002-registry-write.sql')await db.exec(readFileSync(new URL('../provisioning.example.sql',import.meta.url),'utf8'));}
   for(const u of [ids.master,ids.editor,ids.viewer,ids.outsider])await q('INSERT INTO public.app_users VALUES ($1)',[u]);
   await q('INSERT INTO public.platform_admins VALUES ($1)',[ids.master]);

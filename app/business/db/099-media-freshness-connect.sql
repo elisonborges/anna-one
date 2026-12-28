@@ -91,3 +91,40 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION business.run_media_connect_event(uuid,jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION business.run_media_connect_event(uuid,jsonb) TO anna_business_runtime;
+
+-- Imported Media identities belong to the bridge, never the generic manual queue.
+CREATE OR REPLACE FUNCTION business.manual_connect_enqueue(p_source text,p_type text,p_key text,p_entity uuid,p_reference text,p_op uuid)
+RETURNS TABLE(event_id uuid,reused boolean) LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$
+DECLARE t uuid:=current_setting('anna.tenant_id',true)::uuid;a uuid:=current_setting('anna.actor_id',true)::uuid; old record; result uuid;
+BEGIN
+ IF current_setting('transaction_isolation')<>'serializable' THEN RAISE EXCEPTION 'Transação serializável necessária' USING ERRCODE='40001'; END IF;
+ IF NOT COALESCE(business.hr_admin(t),false) THEN RAISE EXCEPTION 'Acesso Connect necessário' USING ERRCODE='42501'; END IF;
+ IF p_op IS NULL OR p_source NOT IN ('master','service_desk','teamhub','accounting','payments','mail','other') OR p_type LIKE 'commercial-entitlement.%' OR lower(btrim(p_key)) LIKE 'commercial-entitlement.%' OR p_type LIKE 'media.commercial.%' OR lower(btrim(p_key)) LIKE 'anna-media:%' THEN RAISE EXCEPTION 'Origem reservada' USING ERRCODE='P0962'; END IF;
+ SELECT x.event_id,x.actor_id,x.action,e.source,e.event_type,e.event_key,e.entity_id,e.reference INTO old
+ FROM business.connect_event_actions x JOIN business.connect_events e ON e.tenant_id=x.tenant_id AND e.id=x.event_id WHERE x.tenant_id=t AND x.operation_id=p_op;
+ IF FOUND THEN
+  IF old.actor_id=a AND old.action='enqueue' AND (old.source,old.event_type,old.event_key,old.entity_id,old.reference) IS NOT DISTINCT FROM (p_source,p_type,btrim(p_key),p_entity,btrim(p_reference)) THEN RETURN QUERY SELECT old.event_id,true; RETURN; END IF;
+  RAISE EXCEPTION 'Identificador usado com outro conteúdo' USING ERRCODE='P0961';
+ END IF;
+ SELECT e.event_id INTO result FROM business.enqueue_connect_event(p_source,p_type,p_key,p_entity,p_reference,p_op) e;
+ IF result IS NOT NULL THEN RETURN QUERY SELECT result,false; END IF;
+END $$;
+REVOKE ALL ON FUNCTION business.manual_connect_enqueue(text,text,text,uuid,text,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION business.manual_connect_enqueue(text,text,text,uuid,text,uuid) TO anna_business_runtime;
+CREATE OR REPLACE FUNCTION business.manual_connect_transition(p_id uuid,p_action text,p_note text,p_op uuid)
+RETURNS TABLE(event_id uuid,reused boolean) LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$
+DECLARE t uuid:=current_setting('anna.tenant_id',true)::uuid;a uuid:=current_setting('anna.actor_id',true)::uuid; old record;result uuid;
+BEGIN
+ IF current_setting('transaction_isolation')<>'serializable' THEN RAISE EXCEPTION 'Transação serializável necessária' USING ERRCODE='40001'; END IF;
+ IF NOT COALESCE(business.hr_admin(t),false) THEN RAISE EXCEPTION 'Acesso Connect necessário' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM business.connect_events e WHERE e.tenant_id=t AND e.id=p_id AND e.event_type NOT LIKE 'commercial-entitlement.%' AND lower(e.event_key) NOT LIKE 'commercial-entitlement.%' AND e.event_type NOT LIKE 'media.commercial.%' AND lower(e.event_key) NOT LIKE 'anna-media:%') THEN RAISE EXCEPTION 'Evento reservado ao Master ou indisponível' USING ERRCODE='P0962'; END IF;
+ SELECT x.event_id,x.actor_id,x.action,x.note INTO old FROM business.connect_event_actions x WHERE x.tenant_id=t AND x.operation_id=p_op;
+ IF FOUND THEN
+  IF (old.event_id,old.actor_id,old.action,old.note) IS NOT DISTINCT FROM (p_id,a,p_action,btrim(p_note)) THEN RETURN QUERY SELECT old.event_id,true; RETURN; END IF;
+  RAISE EXCEPTION 'Identificador usado com outro conteúdo' USING ERRCODE='P0961';
+ END IF;
+ SELECT e.event_id INTO result FROM business.transition_connect_event(p_id,p_action,p_note,p_op) e;
+ IF result IS NOT NULL THEN RETURN QUERY SELECT result,false; END IF;
+END $$;
+REVOKE ALL ON FUNCTION business.manual_connect_transition(uuid,text,text,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION business.manual_connect_transition(uuid,text,text,uuid) TO anna_business_runtime;

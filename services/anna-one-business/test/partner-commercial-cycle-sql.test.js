@@ -126,6 +126,8 @@ try{
  const ev1=await event(evt,evtOp);equal(ev1.item.status,'queued');equal(ev1.reused,false);equal((await event(evt,evtOp)).item.id,ev1.item.id);equal((await event(evt)).reused,true);
  await reject(event({...evt,reference:'campaign:2'}),'P0981');await reject(event({...evt,event_type:'media.commercial.link_removed'}),'P0981');
  const other={...evt,event_id:randomUUID()};other.event_key='anna-media:'+other.event_id;await reject(event(other,evtOp),'P0981');equal(await count('business.connect_events'),1);equal(await count('business.connect_event_actions'),1);
+ await reject(q('SELECT * FROM business.manual_connect_enqueue($1,$2,$3,$4,$5,$6)', ['other',evt.event_type,evt.event_key,evt.event_id,evt.reference,randomUUID()]),'P0962');
+ await reject(q('SELECT * FROM business.manual_connect_transition($1,$2,$3,$4)',[ev1.item.id,'reconcile','Fake external receipt',randomUUID()]),'P0962');
  await as(ids.editor);await reject(event(evt),'42501');await as(ids.owner);
  equal(await count('business.financial_settlements'),1);equal(await count('business.financial_obligations'),2);equal(await count('business.partner_commission_previews'),1);
  // Current Business revocation independently blocks a previously valid hypothetical base.

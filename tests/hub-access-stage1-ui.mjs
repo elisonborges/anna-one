@@ -21,7 +21,7 @@ try{
   });
   await page.goto(base+'/app/');const retry=page.locator('#hub-access-retry');await retry.waitFor({state:'visible'});
   const visible=code=>page.locator('[data-module-code="'+code+'"]').isVisible();
-  assert.equal(await visible('inventario'),true);assert.equal(await visible('service-desk'),false);assert.equal(await visible('anna-analytics'),false);
+  assert.equal(await visible('inventario'),true);assert.equal(await visible('service-desk'),false);assert.equal(await visible('anna-analytics'),false);assert.equal(await visible('anna-meet'),false);
   assert.match(await page.locator('#anna-account-role').innerText(),/2 instituições vinculadas.*Administração em 1/);
   const orgVisible=()=>page.locator('#organization-users-nav').evaluate(e=>getComputedStyle(e).display!=='none');
   assert.equal(await orgVisible(),true);
@@ -34,7 +34,7 @@ try{
   // Failure of dedicated services cannot leave cards visible from the previous result.
   mode='malformed';hold=false;failSd=true;analytics=false;await retry.click();await retry.waitFor({state:'visible'});assert.equal(await visible('inventario'),false);assert.equal(await visible('service-desk'),false);assert.equal(await visible('anna-analytics'),false);assert.match(await page.locator('#anna-account-role').innerText(),/indisponível/);
   // Master gets complete catalog, exactly one Analytics card, including master-only components.
-  mode='master';await retry.click();await retry.waitFor({state:'visible'});assert.equal(await visible('anna-analytics'),true);assert.equal(await page.locator('[data-module="AnnA Business"]').isVisible(),true);assert.equal(await orgVisible(),true);
+  mode='master';await retry.click();await retry.waitFor({state:'visible'});assert.equal(await visible('anna-analytics'),true);assert.equal(await visible('anna-meet'),true);assert.equal(await page.locator('[data-module="AnnA Business"]').isVisible(),true);assert.equal(await orgVisible(),true);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
   // Browser restoration revalidates and revokes Master display without any write.
   mode='revoked';await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));await retry.waitFor({state:'visible'});

@@ -7,7 +7,7 @@ const homeCards=[...home.matchAll(H)].map(m=>m[0]),hubCards=[...hub.matchAll(D)]
 const title=c=>c.match(/<h3>(.*?)<\/h3>/)?.[1],code=c=>c.match(/data-module-code="([^"]+)"/)?.[1];
 const codes=hubCards.map(code).filter(Boolean);
 assert.equal(new Set(codes).size,codes.length,'unique canonical codes');
-const expected=["agenda","anna-analytics","anna-display","anna-flow","anna-recepcao","avaliacoes","chat-em-sala","deploy","dispositivos","e-books","health-monitor","indicadores","inventario","labmanager","labpc","logs-e-auditoria","mensagens","monitoramento","nexus","nuvem","personalizacao","programacao","projetos-escolares","projetos-maker","relatorios","robotica","seguranca","service-desk","turmas-e-alunos","usuarios","visitantes"];
+const expected=["agenda","anna-analytics","anna-display","anna-flow","anna-meet","anna-recepcao","avaliacoes","chat-em-sala","deploy","dispositivos","e-books","health-monitor","indicadores","inventario","labmanager","labpc","logs-e-auditoria","mensagens","monitoramento","nexus","nuvem","personalizacao","programacao","projetos-escolares","projetos-maker","relatorios","robotica","seguranca","service-desk","turmas-e-alunos","usuarios","visitantes"];
 assert.deepEqual([...codes].sort(),expected,'central catalog includes AnnA Analytics pilot 2026-12-24');
 for(const name of ['AnnA Inventory','AnnA Meet','AnnA Storage','AnnA Guia']){assert.equal(homeCards.filter(c=>title(c)===name).length,1);assert.equal(hubCards.filter(c=>title(c)===name).length,1);}
 for(const c of homeCards){const key=c.match(/modulo-preview\.html\?modulo=([\w-]+)/)?.[1];if(key)assert(preview.includes('"'+key+'":'),key+' presentation defined');}
@@ -15,8 +15,8 @@ assert(!hub.includes('data.modules-authorized'));
 assert(master.includes("new DOMParser().parseFromString"));
 assert(master.includes("if(!user)throw Error"));
 assert(!master.includes("if(!user||!token)"));
-for(const n of ['AnnA Guia','AnnA Business','AnnA Media Network','AnnA Connect','AnnA Virtual','AnnA Flow','AnnA Classroom','AnnA Recepção','AnnA Analytics'])assert(hubCards.find(c=>title(c)===n).includes('Acessar módulo'));
-for(const n of ['AnnA Meet','AnnA Storage','AnnA Guia','AnnA Display','AnnA Master'])assert(hubCards.find(c=>title(c)===n).includes('data-master-only="true"'));
+for(const n of ['AnnA Guia','AnnA Business','AnnA Media Network','AnnA Connect','AnnA Virtual','AnnA Flow','AnnA Classroom','AnnA Recepção','AnnA Analytics','AnnA Meet'])assert(hubCards.find(c=>title(c)===n).includes('Acessar módulo'));
+for(const n of ['AnnA Storage','AnnA Guia','AnnA Display','AnnA Master'])assert(hubCards.find(c=>title(c)===n).includes('data-master-only="true"'));
 const fn=hub.match(/function moduleAuthorized\(tile\)\{[\s\S]*?\n\}/)[0];
 const tile=(module,moduleCode)=>({dataset:{module,moduleCode}});
 const allowed=(list,t)=>vm.runInNewContext(fn+'\nmoduleAuthorized(tile)',{authorizedModules:list,tile:t});
@@ -51,3 +51,10 @@ search.value='inventory';search.handle();assert.equal(cards.filter(c=>!c.hidden)
 search.value='';filters.find(f=>f.dataset.filter==='T.I.').handle();assert(cards.filter(c=>!c.hidden).length>0);assert(cards.filter(c=>!c.hidden).every(c=>c.dataset.area==='T.I.'));
 assert(cards.filter(c=>!c.hidden).some(c=>c.textContent.includes('AnnA Connect')));
 console.log('Portal catalog: '+homeCards.length+' Home cards, '+hubCards.length+' Hub cards, '+codes.length+' canonical codes; all regression assertions passed.');
+
+const meet=hubCards.find(c=>title(c)==='AnnA Meet');
+assert(meet.includes('data-module-code="anna-meet"')&&meet.includes('https://meet.annaone.com.br/host/')&&meet.includes('hidden'));
+assert(!meet.includes('data-master-only="true"'));
+assert(!allowed([],tile('AnnA Meet','anna-meet')));
+assert(!allowed([{code:'anna-display',name:'AnnA Meet'}],tile('AnnA Meet','anna-meet')));
+assert(allowed([{code:'anna-meet',name:'AnnA Meet'}],tile('AnnA Meet','anna-meet')));

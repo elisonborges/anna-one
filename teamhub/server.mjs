@@ -7,6 +7,7 @@ import {neon} from '@neondatabase/serverless';
 import {createRemoteJWKSet,decodeJwt} from 'jose';
 import {readBearer,verifyPortalIdentity,masterStatusError} from './portal-auth.mjs';
 import {handleProduction} from './production.mjs';
+import {meetIntegration} from './meet-integration.mjs';
 import {productionQualitySummaries} from './production-quality.mjs';
 import {handleManagerReports} from './reports-api.mjs';
 import {replaceProjectAccess,replaceTaskAssignees,replaceSubtaskAssignees,transitionApproval} from './atomic-membership.mjs';
@@ -615,8 +616,8 @@ async function readiness(){
     AND to_regclass('teamhub.member_capacity') IS NOT NULL
     AND to_regclass('teamhub.production_quality_policy') IS NOT NULL
     AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid=to_regclass('teamhub.production_rework') AND tgname='production_rework_claim' AND tgenabled='O') AS ready`;
-   readinessCache={ok:r?.ready===true,service:'anna-nexus',version:'0.2.0',database:'reachable',schema:r?.ready===true?'ready':'incomplete'};
-  }catch{readinessCache={ok:false,service:'anna-nexus',version:'0.2.0',database:'unavailable',schema:'unknown'}}
+   readinessCache={ok:r?.ready===true,service:'anna-nexus',version:'0.2.1',database:'reachable',schema:r?.ready===true?'ready':'incomplete'};
+  }catch{readinessCache={ok:false,service:'anna-nexus',version:'0.2.1',database:'unavailable',schema:'unknown'}}
   readinessAt=Date.now();return readinessCache;
  })().finally(()=>readinessPending=null);
  return readinessPending;
@@ -643,6 +644,17 @@ const route=async(req,res)=>{
  if(masterRoute&&origin&&!portalOrigin&&origin!=='https://nexus.annaone.com.br'&&origin!=='https://anna-nexus-dev.onrender.com')
   bad('Origem administrativa não autorizada.',403);
  // Dedicated consultative Business contract: no cookies, browser Origin, CORS or writes.
+ if(p.startsWith('/api/integrations/v1/meet/')){
+  const result=await meetIntegration({req,url,sql,authorize:async authorization=>{
+   const verified=await authorizeToken(readBearer(authorization),resolveIntegrationCentral);
+   let response;try{response=await fetch('https://anna-one-auditoria.elisonborg.workers.dev/v1/meet/context',{headers:{Authorization:authorization,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(8000),cache:'no-store'})}catch{bad('Autorização Meet indisponível.',503)}
+   if(!response.ok)bad('Autorização Meet não confirmada.',[401,403].includes(response.status)?403:503);
+   const m=await response.json().catch(()=>null);
+   const meetAuthorized=m?.scope==='meet-context-v1'&&m.authenticated===true&&m.authorized===true&&m.user_id===verified.identity.subject&&m.organization_id==='2a17b944-5d32-426a-b73d-8ae2a870db86'&&['master','institution_admin','host'].includes(m.role);
+   return {...verified,meetAuthorized};
+  },workspaceList,membership,readJson:request=>json(request,8192),checkDueDate});
+  return reply(res,result.status,result.body);
+ }
  const integrationPath='/api/integrations/v1/business/';
  if(p.startsWith(integrationPath)){
   if(![integrationPath+'organizations',integrationPath+'projects'].includes(p))return reply(res,404,{error:'Integração não encontrada.'});
@@ -666,7 +678,7 @@ const route=async(req,res)=>{
  }
  if(p==='/health/readiness'&&req.method==='GET'){const check=await readiness();return reply(res,check.ok?200:503,check);}
  if(p==='/health/directory'&&req.method==='GET')return reply(res,200,{directory:await directoryHealth()});
- if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.2.0',check:'liveness'});
+ if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.2.1',check:'liveness'});
  if(!p.startsWith('/api/')){
   if(req.method!=='GET')return reply(res,405,{error:'Método não permitido'});
   const file=p==='/'?'/index.html':p;

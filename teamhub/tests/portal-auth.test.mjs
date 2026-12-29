@@ -25,3 +25,8 @@ test('distinguish expired session, denied Master and provider outage',()=>{
  assert.equal(masterStatusError(401).status,401);assert.equal(masterStatusError(403).status,403);
  for(const v of [429,500,503,504])assert.equal(masterStatusError(v).status,503);assert.equal(masterStatusError(404).status,502);
 });
+test('safe reason codes separate issuer, audience and lifetime without exposing claims or token',async()=>{
+ for(const [patch,stage] of [[{iss:'https://other.example'},'jwt_claim_iss'],[{aud:'another'},'jwt_claim_aud'],[{exp:now+901},'jwt_claim_window']]){
+  await assert.rejects(verifyPortalIdentity(await signed({...base,...patch}),publicKey,config),e=>e.status===401&&e.authStage===stage&&e.message==='Sessão inválida ou expirada.');
+ }
+});

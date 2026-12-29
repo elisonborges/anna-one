@@ -27,3 +27,12 @@ test('revalidate revoked grant after 60 seconds and fail closed on outage',async
  now+=2000;assert.equal((await resolver(token,subject)).institutions.length,0);assert.equal(calls,2);
  offline=true;now+=61000;await assert.rejects(resolver(token,subject),{status:503});
 });
+test('central authorization has fixed trusted Portal origin, no redirects and no bypass on denial',async()=>{
+ const token='a.b.c';
+ const r=centralResolver({duration:0,fetcher:async(url,opts)=>{
+  assert.equal(url,'https://anna-one-auditoria.elisonborg.workers.dev/v1/nexus/context');
+  assert.equal(opts.headers.Origin,'https://annaone.com.br');assert.equal(opts.headers.Authorization,'Bearer '+token);assert.equal(opts.redirect,'error');
+  return new Response('{}',{status:403});
+ }});
+ await assert.rejects(r(token,'subject'),e=>e.status===403&&e.authStage==='central_http_403');
+});

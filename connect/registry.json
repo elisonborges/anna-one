@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
-  "catalog_version": "0.7.1",
-  "updated_on": "2026-12-27",
+  "catalog_version": "0.7.2",
+  "updated_on": "2026-12-29",
   "scope": "Metadados de arquitetura sem segredos; nao equivale a disponibilidade",
   "evidence_legend": {
     "verified": "Estrutura ou codigo verificado por conector",
@@ -376,6 +376,14 @@
       "state": "verified",
       "environment": "local",
       "notes": "Agente local compartilhado Display/TV; WebSocket em loopback, sem credenciais no portal; teste físico pendente."
+    },
+    {
+      "id": "meet",
+      "name": "AnnA Meet",
+      "kind": "application",
+      "state": "verified",
+      "environment": "web",
+      "notes": "Reuniões, colaboração textual, identidade Portal e piloto AnnA One. Mídia audiovisual e operações externas dependem de homologação."
     }
   ],
   "connections": [
@@ -719,6 +727,51 @@
       "type": "catalog_metadata_local_events",
       "state": "verified",
       "evidence": "Catálogo técnico e chave estável anna-media:<UUID> para eventos comerciais locais; nenhum envio automático, contrato operacional ativado ou registro no Connect.",
+      "verified_operation": false
+    },
+    {
+      "id": "c39",
+      "from": "meet",
+      "to": "hub",
+      "type": "authorization",
+      "state": "verified",
+      "evidence": "Portal central verifica identidade, organização piloto e autorização de Meet; sem cadastro independente.",
+      "verified_operation": false
+    },
+    {
+      "id": "c40",
+      "from": "meet",
+      "to": "agenda",
+      "type": "pedagogical_review_handoff",
+      "state": "verified",
+      "evidence": "Consulta de autorização e texto copiável para Central Editorial; sem escrita automática.",
+      "verified_operation": false
+    },
+    {
+      "id": "c41",
+      "from": "meet",
+      "to": "classroom",
+      "type": "authorized_material_draft",
+      "state": "verified",
+      "evidence": "Criação de material textual em rascunho mediante confirmação; sem publicação ou envio de dados de convidados. Homologação de turma piloto pendente.",
+      "verified_operation": false
+    },
+    {
+      "id": "c42",
+      "from": "meet",
+      "to": "nexus",
+      "type": "authorized_task_creation",
+      "state": "planned",
+      "evidence": "Contrato dedicado Meet/Nexus: projeto ativo da organização piloto e gestor autorizado, tarefa confirmada e idempotente; homologação operacional pendente.",
+      "verified_operation": false
+    },
+    {
+      "id": "c43",
+      "from": "meet",
+      "to": "connect",
+      "type": "catalog_metadata_local_events",
+      "state": "verified",
+      "evidence": "Registro de eventos técnicos locais para consulta/exportação Master. Sem envio automático, sem contrato de entrega ativado, sem ampliação de permissões.",
       "verified_operation": false
     }
   ]

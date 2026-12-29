@@ -305,3 +305,9 @@ Acesso aos demais módulos segue o Portal e suas permissões. Consulte o changel
 - Antes de liberar a operação definitiva, execute a homologação real com contas verificadas, instituições distintas, usuários em cada papel e testes de produção/e-mail com dados sintéticos autorizados.
 
 **Fim do manual.** Para verificar a implantação e registrar pendências reais, use o documento `AnnA_Nexus_Homologacao_v0.2.0.md`.
+
+
+## Complemento operacional — v0.2.1 e v0.2.2 (29/12/2026)
+As decisões de reunião do AnnA Meet podem ser encaminhadas a um projeto Nexus ativo da organização piloto AnnA One, por anfitrião com autorização central em ambos os módulos e perfil Nexus de gestor responsável ou administrador. No histórico da sala Meet, abra **Decisões e tarefas · Nexus**, consulte projetos e, se houver projeto elegível, informe título, descrição, prioridade e prazo opcional. Confirme o envio; a tarefa inicia sem responsável. Repetição da mesma decisão não duplica tarefa. Sem projeto elegível, não é possível criar tarefa. Não compartilha participantes, conversas, convites ou credenciais; Connect ainda não entrega eventos automaticamente.
+
+Em 29/12/2026, o acesso Master pelo Portal e a consulta real de Nexus/Connect no Meet foram confirmados, após corrigir o destinatário de JWT no Render para a origem oficial do provedor. Não foram criadas tarefas reais. A criação e a deduplicação foram verificadas em ambiente isolado; a validação real de uma tarefa permanece dependente de projeto autorizado. O login permanece exclusivo do Portal, sem retirada das verificações de assinatura, emissor, destinatário, validade ou permissões.

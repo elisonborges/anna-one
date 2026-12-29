@@ -616,8 +616,8 @@ async function readiness(){
     AND to_regclass('teamhub.member_capacity') IS NOT NULL
     AND to_regclass('teamhub.production_quality_policy') IS NOT NULL
     AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid=to_regclass('teamhub.production_rework') AND tgname='production_rework_claim' AND tgenabled='O') AS ready`;
-   readinessCache={ok:r?.ready===true,service:'anna-nexus',version:'0.2.1',database:'reachable',schema:r?.ready===true?'ready':'incomplete'};
-  }catch{readinessCache={ok:false,service:'anna-nexus',version:'0.2.1',database:'unavailable',schema:'unknown'}}
+   readinessCache={ok:r?.ready===true,service:'anna-nexus',version:'0.2.2',database:'reachable',schema:r?.ready===true?'ready':'incomplete'};
+  }catch{readinessCache={ok:false,service:'anna-nexus',version:'0.2.2',database:'unavailable',schema:'unknown'}}
   readinessAt=Date.now();return readinessCache;
  })().finally(()=>readinessPending=null);
  return readinessPending;
@@ -647,10 +647,11 @@ const route=async(req,res)=>{
  if(p.startsWith('/api/integrations/v1/meet/')){
   const result=await meetIntegration({req,url,sql,authorize:async authorization=>{
    const verified=await authorizeToken(readBearer(authorization),resolveIntegrationCentral);
-   let response;try{response=await fetch('https://anna-one-auditoria.elisonborg.workers.dev/v1/meet/context',{headers:{Authorization:authorization,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(8000),cache:'no-store'})}catch{bad('Autorização Meet indisponível.',503)}
-   if(!response.ok)bad('Autorização Meet não confirmada.',[401,403].includes(response.status)?403:503);
+   let response;try{response=await fetch('https://anna-one-auditoria.elisonborg.workers.dev/v1/meet/context',{headers:{Authorization:authorization,Accept:'application/json',Origin:'https://annaone.com.br'},redirect:'error',signal:AbortSignal.timeout(8000),cache:'no-store'})}catch{bad('Autorização Meet indisponível.',503)}
+   if(!response.ok)throw Object.assign(Error('Autorização Meet não confirmada.'),{status:[401,403].includes(response.status)?403:503,authStage:'meet_central_http_'+response.status});
    const m=await response.json().catch(()=>null);
    const meetAuthorized=m?.scope==='meet-context-v1'&&m.authenticated===true&&m.authorized===true&&m.user_id===verified.identity.subject&&m.organization_id==='2a17b944-5d32-426a-b73d-8ae2a870db86'&&['master','institution_admin','host'].includes(m.role);
+   if(!meetAuthorized)throw Object.assign(Error('Escopo Meet não confirmado.'),{status:403,authStage:'meet_central_scope'});
    return {...verified,meetAuthorized};
   },workspaceList,membership,readJson:request=>json(request,8192),checkDueDate});
   return reply(res,result.status,result.body);
@@ -678,7 +679,7 @@ const route=async(req,res)=>{
  }
  if(p==='/health/readiness'&&req.method==='GET'){const check=await readiness();return reply(res,check.ok?200:503,check);}
  if(p==='/health/directory'&&req.method==='GET')return reply(res,200,{directory:await directoryHealth()});
- if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.2.1',check:'liveness'});
+ if(p==='/health')return reply(res,200,{ok:true,service:'anna-nexus',version:'0.2.2',check:'liveness'});
  if(!p.startsWith('/api/')){
   if(req.method!=='GET')return reply(res,405,{error:'Método não permitido'});
   const file=p==='/'?'/index.html':p;
@@ -2254,7 +2255,15 @@ const route=async(req,res)=>{
  }
  return reply(res,404,{error:'Rota não encontrada'});
 };
-http.createServer((req,res)=>Promise.resolve(route(req,res)).catch(e=>reply(res,e.status||500,{error:e.status?e.message:'Erro interno'}))).listen(port,'0.0.0.0',()=>{
+http.createServer((req,res)=>Promise.resolve(route(req,res)).catch(e=>{
+ const routeName=req.url?.split('?')[0];
+ if(routeName==='/api/portal-nexus/session'||routeName==='/api/integrations/v1/meet/projects'||routeName==='/api/integrations/v1/meet/tasks'){
+  // Only a bounded diagnostic stage. Never log request headers, identity, tokens, payload or errors.
+  const stage=typeof e.authStage==='string'&&/^(jwt_[a-z_]+|jwks_[a-z_]+|token_format|cookie_window|portal_scope|central_(schema|network|http_[1-5][0-9]{2})|meet_central_(scope|http_[1-5][0-9]{2}))$/.test(e.authStage)?e.authStage:'route_denied';
+  console.warn('nexus_auth_check',routeName,Number.isInteger(e.status)?e.status:500,stage);
+ }
+ return reply(res,e.status||500,{error:e.status?e.message:'Erro interno'});
+})).listen(port,'0.0.0.0',()=>{
  console.log('AnnA Nexus na porta',port);
  let recurrenceRunning=false;const runRecurrences=async()=>{if(recurrenceRunning||process.env.NEXUS_AUTO_RECURRENCES==='false')return;recurrenceRunning=true;try{await processRecurrences({sql,centralMembers,today:todayInFortaleza()})}catch{}finally{recurrenceRunning=false}};
  setTimeout(runRecurrences,30000).unref();setInterval(runRecurrences,15*60*1000).unref();

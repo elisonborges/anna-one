@@ -1,0 +1,24 @@
+name: AnnA Nexus verification
+on:
+  pull_request:
+    branches: ['feature/anna-teamhub-mvp']
+    paths: ['teamhub/**', '.github/workflows/nexus-meet-contract.yml']
+  push:
+    branches: ['feature/anna-teamhub-mvp']
+    paths: ['teamhub/**', '.github/workflows/nexus-meet-contract.yml']
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: teamhub
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm test

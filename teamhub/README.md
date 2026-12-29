@@ -10,7 +10,7 @@ Node 20+.
 - DATABASE_URL: conexão PostgreSQL de banco **isolado**, com TLS.
 - AUTH_JWKS_URL: URL JWKS oficial do emissor Neon Auth do portal (validar na documentação/configuração antes de usar).
 - AUTH_ISSUER: valor `iss` esperado dos tokens verificados.
-- AUTH_AUDIENCE: destinatário autorizado do token.
+- AUTH_AUDIENCE: destinatário autorizado do token. Para o Neon Auth gerenciado do Portal em produção, foi homologada a origem HTTPS do emissor (sem o caminho /neondb/auth); não desabilite essa verificação. Confirme o registro do provedor no Neon antes de alterar.
 - PORT: porta HTTP (padrão 3000).
 - O acesso ao Portal AnnA One utiliza link absoluto para o login central; conferir autenticação cross-origin e origem autorizada antes de homologar.
 - CORS_ORIGIN: origem aprovada da aplicação (quando API separada; preferir mesma origem).

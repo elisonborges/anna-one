@@ -1,4 +1,4 @@
-"""AnnA PDV piloto localhost: sem servidor na Internet, sem acesso real."""
+"""AnnA Commerce PDV piloto localhost: sem servidor na Internet, sem acesso real."""
 import argparse, hashlib, hmac, json, secrets, webbrowser
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
@@ -15,7 +15,7 @@ def make_server(db,token,port=0):
             if not isinstance(body,bytes):body=json.dumps(body,ensure_ascii=False).encode('utf8')
             self.send_response(status);self.send_header('Content-Type',content);self.send_header('Content-Length',str(len(body)))
             self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer')
-            self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+            self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
             self.end_headers();self.wfile.write(body)
         def trusted_host(self):return self.headers.get('Host')==f'127.0.0.1:{self.server.server_port}'
         def authorized(self):
@@ -40,7 +40,7 @@ def make_server(db,token,port=0):
         def do_POST(self):
             if not self.authorized():return self.send(401,{'error':'Acesso não autorizado.'})
             if self.headers.get('Origin')!=f'http://127.0.0.1:{self.server.server_port}' or self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.send(403,{'error':'Origem ou formato inválido.'})
-            commands={'/api/open':db.open,'/api/close':db.close,'/api/cash':db.cash,'/api/sale':db.sale,'/api/product':db.save_product,'/api/adjust':db.adjust,'/api/customer':db.save_customer,'/api/purchase':db.purchase}
+            commands={'/api/open':db.open,'/api/close':db.close,'/api/cash':db.cash,'/api/sale':db.sale,'/api/product':db.save_product,'/api/adjust':db.adjust,'/api/customer':db.save_customer,'/api/purchase':db.purchase,'/api/brand':db.save_brand}
             if self.path not in commands:return self.send(404,{'error':'Rota indisponível.'})
             try:
                 size=int(self.headers.get('Content-Length','0')); 
@@ -53,10 +53,10 @@ def make_server(db,token,port=0):
             except sqlite3.Error:return self.send(503,{'error':'Banco local indisponível. Preserve o código da operação e tente novamente.'})
     return ThreadingHTTPServer(('127.0.0.1',port),Handler)
 def main():
-    p=argparse.ArgumentParser(description='AnnA PDV piloto — somente dados fictícios');p.add_argument('--data',type=Path,default=Path.home()/'.anna-gc-piloto'/'pilot.sqlite');p.add_argument('--port',type=int,default=8787);p.add_argument('--no-browser',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser(description='AnnA Commerce PDV piloto — somente dados fictícios');p.add_argument('--data',type=Path,default=Path.home()/'.anna-gc-piloto'/'pilot.sqlite');p.add_argument('--port',type=int,default=8787);p.add_argument('--no-browser',action='store_true');a=p.parse_args()
     a.data.parent.mkdir(parents=True,exist_ok=True);db=Database(a.data);db.initialize(seed=True);token=secrets.token_urlsafe(32);server=make_server(db,token,a.port)
     url=f'http://127.0.0.1:{server.server_port}/#acesso={token}'
-    print(f'AnnA PDV piloto {VERSION}. Use exclusivamente dados fictícios.\nAbra o link privado: {url}\nCtrl+C encerra o serviço; os registros ficam salvos.',flush=True)
+    print(f'AnnA Commerce PDV piloto {VERSION}. Use exclusivamente dados fictícios.\nAbra o link privado: {url}\nCtrl+C encerra o serviço; os registros ficam salvos.',flush=True)
     if not a.no_browser:webbrowser.open(url)
     try:server.serve_forever()
     except KeyboardInterrupt:pass

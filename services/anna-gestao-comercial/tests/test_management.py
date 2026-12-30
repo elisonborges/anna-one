@@ -1,4 +1,4 @@
-import tempfile,pathlib,sys,sqlite3,unittest,uuid
+import tempfile,pathlib,sys,sqlite3,unittest,uuid,base64,struct,zlib
 from datetime import datetime,timezone,timedelta
 from contextlib import closing
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
@@ -14,6 +14,18 @@ class Management(unittest.TestCase):
     def sale(self,db=None,product=None,method='dinheiro'):
         db=db or self.db;product=product or db.catalog('7890003')[0];s=db.state()['current'] or db.open(rid(),{'opening':0})
         return db.sale(rid(),{'shift':s['shift'],'items':[{'id':product['id'],'qty':1000,'revision':product['revision']}],'payments':[{'method':method,'amount':product['price']}],'cashReceived':product['price'] if method=='dinheiro' else 0})
+    def test_brand_per_store_persistence_and_integrity(self):
+        def chunk(t,d):return struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d))
+        raw=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',1,1,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(b'\x00\xff\x00\x00\xff'))+chunk(b'IEND',b'')
+        logo='data:image/png;base64,'+base64.b64encode(raw).decode()
+        before=self.sale();key=rid();d={'name':'Mercado fictício','logo':logo}
+        self.assertEqual(self.db.save_brand(key,d),self.db.save_brand(key,d))
+        again=Database(self.path);again.initialize();self.assertEqual(again.state()['store'],'Mercado fictício');self.assertEqual(again.state()['storeLogo'],logo)
+        other=Database(self.path,org='other',store='other');other.initialize();self.assertEqual(other.state()['store'],'Loja fictícia');self.assertIsNone(other.state()['storeLogo'])
+        for bad in ['https://example.com/a.png','data:image/svg+xml;base64,AAAA',logo[:-5], 'data:image/png;base64,'+'A'*60001]:
+            with self.assertRaises(RuleError):again.save_brand(rid(),{'name':'Não salvar','logo':bad})
+        self.assertEqual(again.state()['store'],'Mercado fictício');self.assertEqual(again.state()['current']['gross'],before['total'])
+        again.save_brand(rid(),{'name':'Loja atualizada','logo':None});self.assertIsNone(again.state()['storeLogo']);self.assertEqual(again.state()['store'],'Loja atualizada')
     def test_purchase_no_nf_updates_cost_not_price_and_history(self):
         old=self.sale();r=self.db.purchase(rid(),self.purchase())
         self.assertEqual(r['total'],250);self.assertEqual(r['items'][0]['stock'],1000);self.assertIsNone(r['document'])

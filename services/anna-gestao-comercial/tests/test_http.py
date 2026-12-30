@@ -25,9 +25,15 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.get('/api/open',token=False,data=d)[0],401)
         self.assertEqual(self.get('/api/open',data=d)[0],200)
     def test_local_html_and_no_unknown_routes(self):
-        code,b=self.get('/',False);self.assertEqual(code,200);self.assertIn(b'PDV Lite',b)
+        code,b=self.get('/',False);self.assertEqual(code,200);self.assertIn(b'AnnA Commerce',b)
         self.assertEqual(self.get('/api/undefined')[0],404)
         self.assertEqual(self.get('/../core.py')[0],404)
+    def test_brand_requires_token_and_origin(self):
+        d={'id':str(uuid.uuid4()),'data':{'name':'Mercado fictício','logo':None}}
+        self.assertEqual(self.get('/api/brand',token=False,data=d)[0],401)
+        self.assertEqual(self.get('/api/brand',data=d,origin='http://evil.invalid')[0],403)
+        self.assertEqual(self.get('/api/brand',data=d)[0],200)
+        self.assertEqual(json.loads(self.get('/api/state')[1])['store'],'Mercado fictício')
     def test_no_duplicate_post(self):
         d={'id':str(uuid.uuid4()),'data':{'opening':500}}
         a=self.get('/api/open',data=d);b=self.get('/api/open',data=d);self.assertEqual(a[0],b[0]);self.assertEqual(json.loads(a[1]),json.loads(b[1]))

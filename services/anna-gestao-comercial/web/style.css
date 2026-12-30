@@ -18,3 +18,14 @@ body{min-height:100vh;display:flex;flex-direction:column}main{width:100%;flex:1;
 @media(min-width:821px) and (min-height:720px){.pdv-workspace{grid-template-rows:min-content minmax(min-content,1fr)}.sale-list{min-height:min(520px,calc(100vh - 238px))}.cart-table-wrap{max-height:calc(100vh - 325px)}}
 
 .preview-notice{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.preview-notice .notice{flex:1;min-width:200px}.preview-mode #notice{font-weight:700;background:#fff1d2;color:#80451b}.preview-mode #preview-reset{white-space:nowrap;font-size:10px;padding:3px 7px}.preview-mode .head-end small{color:#ffe39b}
+
+/* v0.2.3 — marca AnnA Commerce e identidade do estabelecimento, sem ampliar a área de venda. */
+header{padding-left:max(12px,calc((100vw - 1318px)/2));padding-right:max(12px,calc((100vw - 1318px)/2))}
+header .brand{flex:0 1 auto;min-width:0}.brand>div{min-width:0}.brand strong{white-space:nowrap;letter-spacing:-.025em}
+.store-identity{display:flex;align-items:center;gap:8px;min-width:0;max-width:48%;text-align:left}
+.store-mark{flex:none;width:40px;height:40px;display:grid;place-items:center;background:#fff;border-radius:9px;overflow:hidden;color:var(--navy);font-weight:800;font-size:20px}
+.store-mark img{width:100%;height:100%;object-fit:contain}.store-text{min-width:0}.store-text strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;color:white}.store-text small{white-space:nowrap}
+.brand-example{display:flex;gap:12px;padding:16px;align-items:center;background:var(--navy);color:#fff;border-radius:10px;margin:10px 0;min-width:0}.brand-example>div:last-child{min-width:0;overflow-wrap:anywhere}.brand-example strong{font-size:20px}.brand-example small{display:block;color:#c6d7e7}.brand-example .store-mark{width:64px;height:64px}
+@media(min-width:821px) and (max-height:820px){.store-mark{width:31px;height:31px;font-size:16px}.store-text strong{font-size:14px}}
+@media(max-width:680px){header .brand strong{font-size:17px}.store-mark{width:31px;height:31px;font-size:16px}.store-text strong{font-size:13px}.store-identity{gap:5px;max-width:43%}.brand small{font-size:8px}.store-text small{font-size:8px}}
+@media(max-width:370px){header .brand strong{font-size:14px}.brand img{width:26px;height:26px}.brand small{font-size:7px}.store-mark{width:26px;height:26px}.store-text strong{font-size:12px}}

@@ -22,7 +22,7 @@ jobs:
       - run: node --test services/anna-gestao-comercial/issuer/worker.test.mjs services/anna-gestao-comercial/issuer/registry.test.mjs
       - run: npm ci --prefix services/anna-barber
       - run: services/anna-barber/node_modules/.bin/wrangler deploy --config services/anna-gestao-comercial/issuer/wrangler.toml --dry-run --outdir /tmp/anna-commerce-issuer
-  publish-disabled-pilot:
+  publish-registry-pilot:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: validate
     runs-on: ubuntu-latest
@@ -33,18 +33,20 @@ jobs:
         with: {node-version: '24'}
       - run: npm ci --prefix services/anna-barber
       - run: npm ci --prefix services/anna-gestao-comercial --ignore-scripts
-      - name: Ensure issuance remains disabled before publishing
+      - name: Ensure issuance remains disabled and registry only for AnnA One
         run: |
           grep -Fx 'ENABLE_ISSUER = "false"' services/anna-gestao-comercial/issuer/wrangler.toml
-          grep -Fx 'REGISTRY_ENABLED = "false"' services/anna-gestao-comercial/issuer/wrangler.toml
+          grep -Fx 'REGISTRY_ENABLED = "true"' services/anna-gestao-comercial/issuer/wrangler.toml
+          grep -Fx 'PILOT_ORGANIZATION_ID = "2a17b944-5d32-426a-b73d-8ae2a870db86"' services/anna-gestao-comercial/issuer/wrangler.toml
+          grep -Fx 'PILOT_STORE_ID = "79276644-afc2-4d64-aeb5-6de493cbc56c"' services/anna-gestao-comercial/issuer/wrangler.toml
       - run: services/anna-barber/node_modules/.bin/wrangler deploy --config services/anna-gestao-comercial/issuer/wrangler.toml
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Confirm disabled pilot health
+      - name: Confirm registry pilot health, issuance disabled
         run: |
           for i in $(seq 1 10); do
-            if curl -fsS https://anna-commerce-provisioning.elisonborg.workers.dev/health | python -c 'import json,sys; d=json.load(sys.stdin); assert d["service"]=="anna-commerce-provisioning" and d["enabled"] is False and d["version"]=="0.2.20" and d["registryEnabled"] is False'; then exit 0; fi
+            if curl -fsS https://anna-commerce-provisioning.elisonborg.workers.dev/health | python -c 'import json,sys; d=json.load(sys.stdin); assert d["service"]=="anna-commerce-provisioning" and d["enabled"] is False and d["version"]=="0.2.21" and d["registryEnabled"] is True'; then exit 0; fi
             sleep 6
           done
           exit 1

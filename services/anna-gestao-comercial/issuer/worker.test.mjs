@@ -54,3 +54,5 @@ test('revoked registration denies issuance; registration/revision checked and no
  const fail=makeIssuer({clock:()=>NOW,authorize:async()=>({subject:SUB,organization:ORG}),createRegistry:()=>({...mockRegistry,grant:async()=>{throw Error('DB unavailable')}})});const res=await fail.fetch(request(),config);assert.equal(res.status,503);assert.equal((await res.json()).grant,undefined);
  assert.equal((await issuer.fetch(request(),{...config,REGISTRY_ENABLED:'false'})).status,503);
 });
+
+test('Master context checks configured registry without writing before enabling controls',async()=>{let checks=0;const req=new Request('https://issuer.test/v1/provisioning/context',{headers:{Origin:'https://annaone.com.br',Authorization:'Bearer a.b.c'}});const failing=makeIssuer({authorize:async()=>({subject:SUB,organization:ORG}),createRegistry:()=>({get:async()=>{checks++;throw Error('database down')}})});assert.equal((await failing.fetch(req,config)).status,503);assert.equal(checks,1);const disabled=await failing.fetch(req,{...config,REGISTRY_ENABLED:'false'});assert.equal(disabled.status,200);assert.equal(checks,1);assert.equal((await disabled.json()).enabled,false);});

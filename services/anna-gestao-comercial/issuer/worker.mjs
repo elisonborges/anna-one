@@ -28,7 +28,7 @@ async function body(req){if(req.headers.get('Content-Type')?.split(';')[0]!=='ap
 export function makeIssuer({authorize=authorizeMaster,clock=()=>Math.floor(Date.now()/1000),createRegistry=registryFromEnv}={}){return {async fetch(req,env){
  try{
   const url=new URL(req.url);
-  if(url.pathname==='/health'&&req.method==='GET')return response({service:'anna-commerce-provisioning',version:'0.2.20',mode:'pilot',enabled:enabled(env),registryEnabled:registryEnabled(env)});
+  if(url.pathname==='/health'&&req.method==='GET')return response({service:'anna-commerce-provisioning',version:'0.2.21',mode:'pilot',enabled:enabled(env),registryEnabled:registryEnabled(env)});
   if(!['/v1/provisioning/grants','/v1/provisioning/context','/v1/provisioning/installations','/v1/provisioning/installations/register','/v1/provisioning/installations/status'].includes(url.pathname))abort(404,'Rota inexistente.');
   if(req.headers.get('Origin')!==ORIGIN)abort(403,'Origem não autorizada.');
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type'}});
@@ -36,7 +36,10 @@ export function makeIssuer({authorize=authorizeMaster,clock=()=>Math.floor(Date.
   const read=['/v1/provisioning/context','/v1/provisioning/installations'].includes(url.pathname);if(req.method!==(read?'GET':'POST'))abort(405,'Método não permitido.');
   // Context is restricted by Portal/Master too. Never disclose issuer credentials.
   const actor=await authorize(req,env);if(!UUID.test(actor?.subject)||actor.organization!==env.PILOT_ORGANIZATION_ID)abort(403,'Escopo não confirmado.');
-  if(url.pathname.endsWith('/context'))return response({organization:env.PILOT_ORGANIZATION_ID,store:env.PILOT_STORE_ID,mode:'exclusive-pilot',role:'master',enabled:enabled(env),registryEnabled:registryEnabled(env),maxDays:MAX_DAYS});
+  if(url.pathname.endsWith('/context')){
+    if(registryEnabled(env)){try{await createRegistry(env).get({organization:env.PILOT_ORGANIZATION_ID,store:env.PILOT_STORE_ID,subject:actor.subject},'ffffffff-ffff-4fff-8fff-ffffffffffff')}catch{abort(503,'Cadastro central indisponível. Nenhuma alteração foi feita.')}}
+    return response({organization:env.PILOT_ORGANIZATION_ID,store:env.PILOT_STORE_ID,mode:'exclusive-pilot',role:'master',enabled:enabled(env),registryEnabled:registryEnabled(env),maxDays:MAX_DAYS});
+  }
   const scope={organization:env.PILOT_ORGANIZATION_ID,store:env.PILOT_STORE_ID,subject:actor.subject};
   if(url.pathname.endsWith('/grants')&&!enabled(env))abort(503,'Emissor piloto não habilitado.');
   if(!registryEnabled(env))abort(503,'Cadastro central ainda não habilitado.');

@@ -1,4 +1,4 @@
-# AnnA Gestão Comercial — v0.2.2 (GC-03 inicial, piloto técnico)
+# AnnA Commerce — v0.2.3 (GC-03 inicial, piloto técnico)
 Base do Plano Diretor AO-GC-PD-001 v1.0, 29/12/2026. Módulo comercial operacional, não substitui AnnA Business. 
 **Este pacote é um piloto exclusivamente fictício, sem liberação de lojas, emissão fiscal, pagamento real ou cobrança.** Não use informações de clientes.
  
@@ -7,13 +7,16 @@ Base do Plano Diretor AO-GC-PD-001 v1.0, 29/12/2026. Módulo comercial operacion
 **Atualização desde v0.1.x:** encerre o piloto anterior (inclusive o terminal) antes de extrair e abrir a nova versão em outra pasta. Na abertura o banco v1 é copiado pela API de backup SQLite para arquivo único `.pre-v020-*.sqlite` e recebe somente tabelas e índices aditivos, com validação de integridade da cópia. A versão antiga rejeita o banco atualizado para evitar gravar em schema incompatível. Preserve a cópia; não substitua o banco ativo sem conferência autorizada.
 O ZIP portátil contém Python oficial embutido, SQLite e aplicação. Extraia todo o pacote e abra `INICIAR-PDV.cmd`, sem instalar Python ou baixar dependências durante a execução. Escolha x64 ou x86 de acordo com seu Windows (sistemas antigos fora de suporte não homologados). O caminho do banco não muda. O empacotamento reproduzível fica em `packaging/build_windows.py`, com SHA-256 oficial verificado de Python 3.14.11. O workflow Windows verifica integridade, inicializador e testes no interpretador embutido. Não é ainda o instalador definitivo nem liberação comercial.
 
-## Prévia online contínua (v0.2.2)
-Link: https://annaone.com.br/app/gestao-comercial/ . A página aponta para o mesmo HTML, CSS e JS utilizados pelo PDV Lite local; não há cópia manual de telas. O caminho online seleciona exclusivamente `web/preview-api.mjs`, um simulador em memória/sessionStorage da aba com dados fictícios, sem chamadas ao backend, Neon, Portal, serviços financeiros ou WhatsApp. A identificação visual e o botão Reiniciar demonstração distinguem esse ambiente; a primeira abertura oferece um caixa fictício aberto e dois itens de exemplo. O simulador não substitui os testes de SQLite, consistência, recuperação, periféricos ou homologação presencial do programa instalado. Não inserir dados reais. Não integrar o link ao Hub de produção nem liberar clientes. Manter a prévia atualizada com a mesma interface a cada entrega; disponibilizar instalador para Elison apenas no marco final, conforme solicitado. O usuário não precisa baixar um ZIP a cada alteração.
+## Identidade visual da loja (v0.2.3)
+Nome oficial aprovado: AnnA Commerce; frente de caixa AnnA Commerce PDV. Área Loja permite editar nome comercial (até 80 caracteres) e logomarca PNG/JPG/WebP; a imagem é redimensionada para PNG 96 × 96 no próprio dispositivo, sem upload externo. Nome e imagem são armazenados localmente e isolados por organização/loja, com fallback de inicial e sem alteração dos registros comerciais. A prévia usa somente sessionStorage. A configuração é uma função administrativa do piloto de operador único; a separação de permissões reais depende do provisionamento GC-01. Nenhuma migração de esquema foi necessária.
+
+## Prévia online contínua (v0.2.3)
+Link: https://annaone.com.br/app/gestao-comercial/ . A página aponta para o mesmo HTML, CSS e JS utilizados pelo AnnA Commerce PDV local; não há cópia manual de telas. O caminho online seleciona exclusivamente `web/preview-api.mjs`, um simulador em memória/sessionStorage da aba com dados fictícios, sem chamadas ao backend, Neon, Portal, serviços financeiros ou WhatsApp. A identificação visual e o botão Reiniciar demonstração distinguem esse ambiente; a primeira abertura oferece um caixa fictício aberto e dois itens de exemplo. O simulador não substitui os testes de SQLite, consistência, recuperação, periféricos ou homologação presencial do programa instalado. Não inserir dados reais. Não integrar o link ao Hub de produção nem liberar clientes. Manter a prévia atualizada com a mesma interface a cada entrega; disponibilizar instalador para Elison apenas no marco final, conforme solicitado. O usuário não precisa baixar um ZIP a cada alteração.
 
 ## Frente de caixa v0.2.1
 A tela de venda foi reorganizada: itens e quantidades à esquerda, registro por código/nome e quantidade à direita, total destacado e recebimento separado. Atalhos F2 (código), F4 (quantidade), Enter (adicionar), F8 (receber), Esc (voltar do recebimento) não substituem confirmação explícita. Consulta de produtos sob demanda; no celular, a área de recebimento permanece compacta. Não houve nova migração para quem já usa v0.2.0.
  
-## PDV Lite localhost (código-fonte)
+## AnnA Commerce PDV localhost (código-fonte)
 Python 3.11+ (biblioteca padrão), navegador existente e SQLite. Não requer Electron, Node, servidor cloud, Neon, login online nem Internet durante o uso. 
 1. Extraia o ZIP em pasta local. Windows: execute `INICIAR-PILOTO.cmd` com Python 3.11+ confiável instalado. Linux/macOS: `python3 server.py`. A página abre no navegador do computador.
 2. Se o navegador não abrir, use o link privado mostrado no terminal. Não envie esse link a terceiros.

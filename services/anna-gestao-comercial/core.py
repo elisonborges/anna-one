@@ -1,10 +1,10 @@
-"""AnnA Gestão Comercial — local pilot. SQLite, no cloud, integer centavos/thousandths."""
-import hashlib, json, sqlite3, uuid, re, os
+"""AnnA Commerce — local pilot. SQLite, no cloud, integer centavos/thousandths."""
+import hashlib, json, sqlite3, uuid, re, os, base64, struct, binascii, zlib
 from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager
 
-VERSION='0.2.2'
+VERSION='0.2.3'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -39,6 +39,38 @@ def price_by_percent(cost,bps,kind):
     require(kind=='margin' and bps<10000,'Margem deve ser menor que 100%.')
     den=10000-bps
     return integer((cost*10000+den//2)//den)
+def brand_logo(v):
+    # Only a bounded, small PNG; never store executable SVG/HTML or remote URLs.
+    if v is None: return None
+    require(isinstance(v,str) and len(v)<=60000 and v.startswith('data:image/png;base64,'),'Logomarca inválida. Use PNG ou JPG pela tela.')
+    try: raw=base64.b64decode(v[22:],validate=True)
+    except (ValueError,binascii.Error): raise RuleError('Logomarca inválida.')
+    require(len(raw)>=45 and raw[:8]==b'\x89PNG\r\n\x1a\n','Logomarca inválida.')
+    offset=8; width=height=0; data_seen=False; end=False; compressed=bytearray()
+    while offset+12<=len(raw):
+        size=struct.unpack('>I',raw[offset:offset+4])[0]
+        require(size<=len(raw)-offset-12,'PNG inválido.')
+        chunk=raw[offset+4:offset+8]; data=raw[offset+8:offset+8+size]
+        crc=struct.unpack('>I',raw[offset+8+size:offset+12+size])[0]
+        require(binascii.crc32(chunk+data)&0xffffffff==crc,'PNG inválido.')
+        if offset==8:
+            require(chunk==b'IHDR' and size==13,'PNG inválido.')
+            width,height=struct.unpack('>II',data[:8])
+            require(1<=width<=96 and 1<=height<=96 and data[8:]==bytes([8,6,0,0,0]),'Dimensões ou formato da logomarca inválidos.')
+        elif chunk==b'IDAT': data_seen=True;compressed.extend(data)
+        elif chunk==b'IEND':
+            require(size==0 and data_seen and offset+12==len(raw),'PNG inválido.')
+            end=True;break
+        else:
+            require(chunk in (b'sRGB',b'gAMA',b'cHRM',b'pHYs',b'sBIT'),'PNG inválido.')
+        offset+=size+12
+    require(end,'PNG inválido.')
+    row=1+4*width; expected=row*height
+    try:
+        decoder=zlib.decompressobj(); pixels=decoder.decompress(compressed,expected+1)
+        require(decoder.eof and not decoder.unused_data and len(pixels)==expected and all(pixels[i]<=4 for i in range(0,expected,row)),'PNG inválido.')
+    except zlib.error: raise RuleError('PNG inválido.')
+    return v
 def canonical(obj): return json.dumps(obj,sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False)
 def as_dict(row): return dict(row) if row else None
 
@@ -199,11 +231,21 @@ class Database:
         count=c.execute('SELECT count(*) FROM sales WHERE org=? AND store=? AND shift=?',(*self.scope,sid)).fetchone()[0]
         expected=s['opening']+methods['dinheiro']+cash['supplies']-cash['withdrawals']
         return {'shift':sid,'operator':s['operator'],'terminal':s['terminal'],'opening':s['opening'],'openedAt':s['opened_at'],'closedAt':s['closed_at'],'methods':methods,'gross':sum(methods.values()),'sales':count,'supplies':cash['supplies'],'withdrawals':cash['withdrawals'],'expected':expected,'counted':s['counted'],'difference':None if s['counted'] is None else s['counted']-expected}
+    def save_brand(self,rid,d):
+        def op(c,rid,d):
+            name=txt(d.get('name'),'Nome da loja',80); logo=brand_logo(d.get('logo'))
+            c.execute('UPDATE stores SET name=? WHERE org=? AND id=?',(name,*self.scope))
+            # Scope includes stable org/store identifiers; no schema or sales changes.
+            c.execute('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',('brand:'+':'.join(self.scope),logo or ''))
+            return {'name':name,'hasLogo':bool(logo)}
+        return self.command('brand',rid,d,op)
     def state(self):
         with self.connect() as c:
             s=self.current(c)
             last=c.execute('SELECT id FROM shifts WHERE org=? AND store=? AND terminal=? AND closed_at IS NOT NULL ORDER BY closed_at DESC LIMIT 1',(*self.scope,self.terminal)).fetchone()
-            return {'version':VERSION,'instance':c.execute("SELECT value FROM meta WHERE key='instance'").fetchone()[0],'store':'Loja fictícia','terminal':self.terminal,'operator':self.operator,'pilot':True,'current':self.report(c,s['id']) if s else None,'last':self.report(c,last['id']) if last else None}
+            name=c.execute('SELECT name FROM stores WHERE org=? AND id=?',self.scope).fetchone()[0]
+            logo=c.execute('SELECT value FROM meta WHERE key=?',('brand:'+':'.join(self.scope),)).fetchone()
+            return {'version':VERSION,'instance':c.execute("SELECT value FROM meta WHERE key='instance'").fetchone()[0],'store':name,'storeLogo':logo[0] if logo and logo[0] else None,'terminal':self.terminal,'operator':self.operator,'pilot':True,'current':self.report(c,s['id']) if s else None,'last':self.report(c,last['id']) if last else None}
     def shift_for(self,c,d):
         s=self.current(c);require(s and d.get('shift')==s['id'] and s['operator']==self.operator,'Abra ou atualize o turno deste caixa.');return s
     def cash(self,rid,d):

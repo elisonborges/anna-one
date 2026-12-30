@@ -1,7 +1,7 @@
-import unittest, tempfile, pathlib, sys, threading, json, urllib.request, urllib.error, uuid
+import unittest, tempfile, pathlib, sys, threading, json, urllib.request, urllib.error, uuid, ssl, ipaddress, shutil, subprocess
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 from core import Database
-from server import make_server
+from server import make_server, validate_lan
 class HTTP(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.db=Database(pathlib.Path(self.tmp.name)/'pilot.sqlite');self.db.initialize(seed=True)
@@ -128,6 +128,64 @@ class HTTP(unittest.TestCase):
             self.assertEqual(len(row['salt']),16);self.assertEqual(len(row['pin_hash']),32)
             self.assertNotEqual(row['pin_hash'],b'987654')
             self.assertEqual(c.execute('SELECT count(*) FROM operator_events').fetchone()[0],2)
+    def test_two_paired_pdvs_shared_stock_independent_shifts_and_revocation(self):
+        for code in ('caixa01','caixa02'):
+            self.assertEqual(self.get('/api/operator-create',data={'code':code,'name':'Operador '+code,'pin':'123456'})[0],200)
+        status,body=self.get('/api/terminal-create',data={'code':'PDV-02','name':'Caixa 02'});self.assertEqual(status,200);term=json.loads(body);secret=term['pairingKey']
+        self.assertNotIn(secret.encode(),self.get('/api/terminals')[1])
+        self.assertEqual(self.get('/api/login',False,data={'code':'caixa02','pin':'123456','terminal':'PDV-02','pairingKey':'invalid'})[0],401)
+        _,a=self.get('/api/login',False,data={'code':'caixa01','pin':'123456'})
+        _,b=self.get('/api/login',False,data={'code':'caixa02','pin':'123456','terminal':'PDV-02','pairingKey':secret})
+        t1=json.loads(a)['token'];t2=json.loads(b)['token']
+        self.assertEqual(json.loads(self.get('/api/state',t1)[1])['terminal'],'PDV-01');self.assertEqual(json.loads(self.get('/api/state',t2)[1])['terminal'],'PDV-02')
+        sh1=json.loads(self.get('/api/open',t1,data={'id':str(uuid.uuid4()),'data':{'opening':0}})[1])
+        sh2=json.loads(self.get('/api/open',t2,data={'id':str(uuid.uuid4()),'data':{'opening':0}})[1])
+        self.assertNotEqual(sh1['shift'],sh2['shift'])
+        self.assertEqual(self.get('/api/login',False,data={'code':'caixa01','pin':'123456','terminal':'PDV-02','pairingKey':secret})[0],409)
+        p=self.db.catalog('7890003')[0]
+        for token,sh in ((t1,sh1),(t2,sh2)):
+            data={'id':str(uuid.uuid4()),'data':{'shift':sh['shift'],'items':[{'id':p['id'],'qty':1000,'revision':p['revision']}],'payments':[{'method':'dinheiro','amount':250}],'cashReceived':250}}
+            self.assertEqual(self.get('/api/sale',token,data=data)[0],200)
+        self.assertEqual(self.db.catalog('7890003')[0]['stock'],-2000)
+        self.assertEqual(self.get('/api/terminal-update',data={'code':'PDV-02','revision':term['revision'],'action':'rotate-key'})[0],400)
+        self.assertEqual(self.get('/api/close',t2,data={'id':str(uuid.uuid4()),'data':{'shift':sh2['shift'],'counted':250}})[0],200)
+        status,body=self.get('/api/terminal-update',data={'code':'PDV-02','revision':term['revision'],'action':'rotate-key'});self.assertEqual(status,200);new=json.loads(body)['pairingKey'];self.assertNotEqual(new,secret)
+        self.assertEqual(self.get('/api/state',t2)[0],401)
+        self.assertEqual(self.get('/api/login',False,data={'code':'caixa02','pin':'123456','terminal':'PDV-02','pairingKey':secret})[0],401)
+        self.assertEqual(self.get('/api/login',False,data={'code':'caixa02','pin':'123456','terminal':'PDV-02','pairingKey':new})[0],200)
+        from datetime import datetime,timezone,timedelta
+        day=datetime.now(timezone(timedelta(hours=-3))).date().isoformat()
+        report=self.db.sales_report(day,day);self.assertCountEqual([(x['terminal'],x['operator']) for x in report['groups']],[('PDV-01','pdv-user-caixa01'),('PDV-02','pdv-user-caixa02')])
+    def test_lan_validation_rejects_wildcards_public_and_wrong_subnets(self):
+        self.assertEqual(str(validate_lan('192.168.1.20','192.168.1.0/24')),'192.168.1.0/24')
+        for addr,net in [('0.0.0.0','0.0.0.0/0'),('8.8.8.8','8.8.8.0/24'),('192.168.2.20','192.168.1.0/24'),('10.0.0.1','10.0.0.0/8'),('127.0.0.1','127.0.0.0/8')]:
+            with self.assertRaises(ValueError):validate_lan(addr,net)
+        with self.assertRaises(ValueError):make_server(self.db,'secret',bind='192.168.1.20')
+    @unittest.skipUnless(shutil.which('openssl'),'OpenSSL is needed only for the ephemeral TLS fixture')
+    def test_tls_loopback_lan_fixture_requires_pairing_and_origin(self):
+        folder=pathlib.Path(self.tmp.name);cert=folder/'fixture.pem';key=folder/'fixture-key.pem'
+        subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1','-keyout',str(key),'-out',str(cert)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=15)
+        ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.minimum_version=ssl.TLSVersion.TLSv1_2;ctx.load_cert_chain(cert,key)
+        https=make_server(self.db,'test-bootstrap',0,'127.0.0.1',ipaddress.ip_network('127.0.0.0/8'),ctx);t=threading.Thread(target=https.serve_forever,daemon=True);t.start()
+        try:
+            base='https://127.0.0.1:'+str(https.server_port);trust=ssl.create_default_context(cafile=str(cert))
+            def call(path,d=None,token=None,origin=None):
+                h={}
+                if d is not None:h.update({'Content-Type':'application/json','Origin':origin or base})
+                if token:h['Authorization']='Bearer '+token
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(base+path,data=json.dumps(d).encode() if d is not None else None,headers=h),context=trust,timeout=5) as r:return r.status,json.loads(r.read())
+                except urllib.error.HTTPError as e:return e.code,json.loads(e.read())
+            self.assertTrue(call('/api/login-config')[1]['pairingRequired'])
+            self.assertEqual(call('/api/operator-create',{'code':'caixa03','name':'Operador fictício','pin':'123456'},'test-bootstrap')[0],200)
+            _,term=call('/api/terminal-create',{'code':'PDV-03','name':'Caixa 03'},'test-bootstrap')
+            self.assertEqual(call('/api/login',{'code':'caixa03','pin':'123456'})[0],401)
+            d={'code':'caixa03','pin':'123456','terminal':'PDV-03','pairingKey':term['pairingKey']}
+            self.assertEqual(call('/api/login',d,origin='http://evil.invalid')[0],403)
+            code,session=call('/api/login',d);self.assertEqual(code,200)
+            self.assertEqual(call('/api/state',token=session['token'])[1]['terminal'],'PDV-03')
+            self.assertEqual(call('/api/operators',token=session['token'])[0],403)
+        finally:https.shutdown();https.server_close();t.join()
     def test_no_duplicate_post(self):
         d={'id':str(uuid.uuid4()),'data':{'opening':500}}
         a=self.get('/api/open',data=d);b=self.get('/api/open',data=d);self.assertEqual(a[0],b[0]);self.assertEqual(json.loads(a[1]),json.loads(b[1]))

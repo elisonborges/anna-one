@@ -3,6 +3,7 @@ The trust anchor must come from a trusted administrator, never from the grant.
 Only managed pilot mode uses the guard. Default data remain synthetic.
 """
 import base64, json, os, re, time, uuid
+from contextlib import closing
 from pathlib import Path
 from Crypto.Signature import eddsa
 from core import RuleError, require
@@ -81,7 +82,7 @@ def prohibit_managed_demo(path):
     if not Path(path).is_file():return
     import sqlite3
     try:
-        with sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro',uri=True) as c:
+        with closing(sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro',uri=True)) as c:
             found=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").fetchone()
             if found:require(not c.execute("SELECT 1 FROM meta WHERE key='managed_scope'").fetchone(),'Banco gerenciado: use o modo e a concessão da instalação. Nenhum dado alterado.')
     except sqlite3.Error as e:raise RuleError('Banco local não pôde ser conferido. Nenhum dado alterado.') from e

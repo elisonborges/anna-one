@@ -75,7 +75,9 @@ class Entitlement(unittest.TestCase):
             if data is not None:headers.update({'Origin':base,'Content-Type':'application/json'})
             try:
                 with urllib.request.urlopen(urllib.request.Request(base+path,data=None if data is None else json.dumps(data).encode(),headers=headers),timeout=5) as r:return r.status,r.read()
-            except urllib.error.HTTPError as e:return e.code,e.read()
+            except urllib.error.HTTPError as e:
+                try:return e.code,e.read()
+                finally:e.close()
         def cmd(route,data):return request('/api/'+route,{'id':str(uuid.uuid4()),'data':data})
         try:
             op={'id':str(uuid.uuid4()),'data':{'opening':0}};status,raw=request('/api/open',op);self.assertEqual(status,200);shift=json.loads(raw)['shift']

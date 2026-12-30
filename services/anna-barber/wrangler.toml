@@ -10,6 +10,11 @@ PILOT_ADMIN_ENABLED = "false"
 PILOT_PROFESSIONAL_ENABLED = "false"
 PILOT_DIRECT_PROFESSIONAL_ENABLED = "true"
 PILOT_BOOKING_ENABLED = "true"
+WHATSAPP_AUTOMATION_ENABLED = "false"
+WHATSAPP_COST_APPROVED = "false"
+
+[triggers]
+crons = ["*/5 * * * *"]
 
 [[services]]
 binding = "MASTER_AUTH"

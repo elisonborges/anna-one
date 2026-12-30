@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager, closing
 
-VERSION='0.2.16'
+VERSION='0.2.17'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -389,6 +389,14 @@ class Database:
                 c.execute('INSERT INTO outbox VALUES(?,?,?,?,?,?,?)',(*self.scope,rid,'anna.gc.'+kind+'.v1',canonical(result),now(),'local_only'))
                 c.commit();return result
             except: c.rollback();raise
+    def replay_confirmed(self,kind,rid,data):
+        rid=request_id(rid)
+        digest=hashlib.sha256(canonical({'kind':kind,'data':data,'terminal':self.terminal,'operator':self.operator}).encode()).hexdigest()
+        with self.connect() as c:
+            prior=c.execute('SELECT kind,hash,response FROM commands WHERE org=? AND store=? AND id=?',(*self.scope,rid)).fetchone()
+            if not prior:return None
+            require(prior['kind']==kind and hmac.compare_digest(prior['hash'],digest),'Identificador já utilizado com outros dados. Não repita a operação.')
+            return json.loads(prior['response'])
     def unit_key(self,pid):
         return 'product-unit:'+':'.join((*self.scope,pid))
     def product_unit(self,c,pid):

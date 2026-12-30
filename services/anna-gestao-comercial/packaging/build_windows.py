@@ -1,11 +1,16 @@
 """Create a portable, hash-pinned Windows pilot package; no pip or OS installation."""
 import argparse, hashlib, io, json, pathlib, struct, urllib.request, zipfile, shutil
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-VERSION='0.2.16'
+VERSION='0.2.17'
 RUNTIME='3.14.11'
 PROFILES={
  'x64':('amd64','52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964',0x8664),
  'x86':('win32','f1543601436a99754e06c366269424551fe78fd204a17d08b159ff6e64ac0128',0x14c)
+}
+CRYPTO_VERSION='3.24.1'
+CRYPTO_WHEELS={
+ 'x86':('https://files.pythonhosted.org/packages/3a/c0/d017e1b031af3bfabe8a61a522471a7c09d754db65650469ef9210a291c9/pycryptodome-3.24.1-cp37-abi3-win32.whl','91c0a79c97bf0c24a608d29423c44c5463e26214b60a685d53fb4de3b69b7fc8'),
+ 'x64':('https://files.pythonhosted.org/packages/8c/b1/f4b32febb3a88f73744deb4b5c8187e5e5ed5a24fd4ee54d965ccbc569cf/pycryptodome-3.24.1-cp37-abi3-win_amd64.whl','c00aa444033bac0379413728e92223c7e2f2b5b85fb3e9284fee19239b6ad8a4')
 }
 LAUNCHER=r"""@echo off
 setlocal
@@ -22,7 +27,7 @@ if errorlevel 1 (
   exit /b 1
 )
 """
-README="""AnnA Commerce PDV - piloto portátil Windows (v0.2.16, frente de caixa otimizada)
+README="""AnnA Commerce PDV - piloto portátil Windows (v0.2.17, frente de caixa otimizada)
 ================================================================
 1. Extraia o ZIP COMPLETO em uma pasta local (não abra diretamente no ZIP).
 2. Dê dois cliques em INICIAR-PDV.cmd.
@@ -33,6 +38,7 @@ Não é necessário instalar Python, Node, SQLite, servidor remoto ou usar inter
 Windows 10/11 compatível com a arquitetura do pacote; sistemas antigos sem suporte
 não foram homologados. Use x64 para Windows 64 bits e x86 para Windows 32 bits.
 O interpretador Python oficial é incluído na pasta runtime, com sua licença.
+A dependência criptográfica PyCryptodome é incluída localmente com hash verificado.
 O arquivo piloto padrão permanece em %USERPROFILE%\\.anna-gc-piloto\\pilot.sqlite.
 Encerre totalmente o piloto anterior antes de abrir este. O mesmo banco é mantido;
 a primeira abertura gera uma cópia consistente anterior à migração, sem sobrescrever
@@ -46,7 +52,7 @@ A aplicação não deve ser exposta na rede. Instalador definitivo, assinatura d
 pacotes e homologação de hardware físico são etapas futuras.
 
 Origem Python: https://www.python.org/downloads/release/python-31411/
-Código da aplicação: AnnA One, AnnA Commerce v0.2.16.
+Código da aplicação: AnnA One, AnnA Commerce v0.2.17.
 """
 def machine(binary):
     assert binary[:2]==b'MZ'
@@ -63,6 +69,20 @@ def verify_runtime(raw,arch):
         assert machine(z.read('python.exe'))==pe and machine(z.read('_sqlite3.pyd'))==pe
         assert all(pathlib.PurePosixPath(n).name==n for n in names),'Unexpected runtime paths'
     return expected
+def crypto_wheel(arch,local_dir=None):
+    url,expected=CRYPTO_WHEELS[arch]
+    if local_dir is not None:raw=(local_dir/f'{arch}-crypto.whl').read_bytes()
+    else:
+        with urllib.request.urlopen(url,timeout=90) as r:raw=r.read(16*1024*1024)
+    assert hashlib.sha256(raw).hexdigest()==expected,'SHA-256 da dependência criptográfica divergente'
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        assert z.testzip() is None
+        for info in z.infolist():
+            name=info.filename;parts=pathlib.PurePosixPath(name).parts
+            assert parts and parts[0] in ('Crypto',f'pycryptodome-{CRYPTO_VERSION}.dist-info') and '..' not in parts and chr(92) not in name and not name.startswith('/')
+            if name.endswith(('.pyd','.dll')):assert machine(z.read(name))==PROFILES[arch][2]
+        assert 'Crypto/Signature/eddsa.py' in z.namelist()
+    return raw,url,expected
 def build(arch,output,local_dir=None):
     suffix,_,_=PROFILES[arch]
     url=f'https://www.python.org/ftp/python/{RUNTIME}/python-{RUNTIME}-embed-{suffix}.zip'
@@ -70,6 +90,7 @@ def build(arch,output,local_dir=None):
     else:
         with urllib.request.urlopen(url,timeout=90) as r:raw=r.read(32*1024*1024)
     digest=verify_runtime(raw,arch)
+    crypto,crypto_url,crypto_sha=crypto_wheel(arch,local_dir)
     output.mkdir(parents=True,exist_ok=True)
     path=output/f'AnnA_PDV_Lite_v{VERSION}_Portatil_Windows_{arch}.zip'
     prefix=f'AnnA_PDV_Lite_{arch}/'
@@ -81,15 +102,18 @@ def build(arch,output,local_dir=None):
                     # Keep isolated runtime and explicitly include private application directory.
                     content=b'python314.zip\r\n.\r\n..\\app\r\n#import site\r\n'
                 out.writestr(prefix+'runtime/'+name,content)
-        for n in ('core.py','server.py','README.md'):
+        with zipfile.ZipFile(io.BytesIO(crypto)) as src:
+            for n in src.namelist():
+                if not n.endswith('/'):out.writestr(prefix+'app/'+n,src.read(n))
+        for n in ('core.py','server.py','entitlement.py','README.md','requirements-pilot.txt'):
             out.write(ROOT/n,prefix+'app/'+n)
         for n in sorted((ROOT/'web').glob('*')):
             if n.is_file():out.write(n,prefix+'app/web/'+n.name)
-        for n in ('test_core.py','test_http.py','test_management.py','benchmark.py'):
+        for n in ('test_core.py','test_http.py','test_management.py','test_entitlement.py','entitlement-vector.json','benchmark.py'):
             out.write(ROOT/'tests'/n,prefix+'app/tests/'+n)
         out.writestr(prefix+'INICIAR-PDV.cmd',LAUNCHER.replace('\n','\r\n').encode('ascii'))
         out.writestr(prefix+'LEIA-ME.txt',README.replace('\n','\r\n').encode('utf-8-sig'))
-        out.writestr(prefix+'runtime/ORIGEM.json',json.dumps({'version':RUNTIME,'architecture':arch,'url':url,'sha256_upstream':digest,'note':'Somente python314._pth adaptado para app privada; restantes bytes preservados.'},ensure_ascii=False,indent=2))
+        out.writestr(prefix+'runtime/ORIGEM.json',json.dumps({'version':RUNTIME,'architecture':arch,'url':url,'sha256_upstream':digest,'crypto':{'version':CRYPTO_VERSION,'url':crypto_url,'sha256_upstream':crypto_sha},'note':'Somente python314._pth adaptado para app privada; restantes bytes preservados.'},ensure_ascii=False,indent=2))
     with zipfile.ZipFile(path) as z:
         assert z.testzip() is None
         assert not any(n.endswith(('.sqlite','.db','.wal')) for n in z.namelist())

@@ -6,6 +6,7 @@ from urllib.parse import urlparse, parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from core import Database, RuleError, VERSION, MAX_BACKUP_BYTES
 import sqlite3
+from entitlement import (GrantGuard, database_instance, prepare_managed, prohibit_managed_demo, read_public, require_managed, verify_grant, MAX_GRANT)
 
 ROOT=Path(__file__).resolve().parent
 PRIVATE_LANS=tuple(ipaddress.ip_network(x) for x in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16'))
@@ -14,7 +15,7 @@ def validate_lan(bind,network):
     if not any(net.subnet_of(x) for x in PRIVATE_LANS) or address not in net or address in (net.network_address,net.broadcast_address) or not 16<=net.prefixlen<=30:
         raise ValueError('Informe IP e sub-rede local privada RFC1918 (prefixo /16 a /30); não use endereço público ou curinga.')
     return net
-def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=None):
+def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=None,grant_guard=None):
     lan_mode=lan_network is not None
     if bind!='127.0.0.1':
         if not lan_mode or not tls_context:raise ValueError('A rede local exige sub-rede privada e TLS.')
@@ -111,7 +112,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
             assets={'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8'),'/logo.svg':('logo.svg','image/svg+xml'),'/backup.mjs':('backup.mjs','text/javascript; charset=utf-8')}
             if u.path in assets:
                 name,mime=assets[u.path];return self.send(200,(ROOT/'web'/name).read_bytes(),mime)
-            if u.path=='/api/login-config':return self.send(200,{'lanMode':lan_mode,'pairingRequired':lan_mode})
+            if u.path=='/api/login-config':return self.send(200,{'lanMode':lan_mode,'pairingRequired':lan_mode,'managedPilot':grant_guard is not None})
             who=self.identity()
             if not who:return self.send(401,{'error':'Acesse com operador cadastrado ou link privado do administrador.'})
             if who['role']!='admin' and u.path not in cashier_get:return self.send(403,{'error':'Seu perfil não permite esta área.'})
@@ -123,7 +124,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
                 except RuleError as e:return self.send(400,{'error':str(e)})
                 except (sqlite3.Error,OSError):return self.send(503,{'error':'Não foi possível preparar a cópia local.'})
             if u.path=='/api/state':
-                result=active_db.state();result['role']=who['role'];result['operatorName']=who['name'];result['lanMode']=lan_mode
+                result=active_db.state();result['role']=who['role'];result['operatorName']=who['name'];result['lanMode']=lan_mode;result['entitlement']=grant_guard.status() if grant_guard else {'mode':'demonstration','active':True,'readOnly':False}
                 result['occupied']=bool(result['current'] and result['current']['operator']!=who['actor'])
                 if result['occupied']:result['current']=None
                 if result['last'] and result['last']['operator']!=who['actor']:result['last']=None
@@ -168,6 +169,10 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
             who=self.identity()
             if not who:return self.send(401,{'error':'Acesso não autorizado.'})
             if who['role']!='admin' and self.path not in cashier_post:return self.send(403,{'error':'Seu perfil não permite esta operação.'})
+            if grant_guard and self.path in ('/api/operator-create','/api/operator-update','/api/terminal-create','/api/terminal-update'):
+                try:active=grant_guard.status(write=True)['active']
+                except (sqlite3.Error,ValueError):return self.send(503,{'error':'Não foi possível conferir a concessão local. Nenhuma operação efetivada.'})
+                if not active:return self.send(403,{'error':'Concessão expirada ou relógio incompatível. Somente consulta, backup e fechamento estão disponíveis.'})
             active_db=self.local_db(who)
             if self.path in ('/api/logout','/api/operator-create','/api/operator-update','/api/terminal-create','/api/terminal-update'):
                 if not self.json_origin():return self.send(403,{'error':'Origem ou formato inválido.'})
@@ -206,6 +211,11 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
                 payload=json.loads(self.rfile.read(size))
                 if not isinstance(payload,dict) or not isinstance(payload.get('data'),dict):raise RuleError('Dados inválidos.')
                 if set(payload)!={'id','data'}:raise RuleError('Estrutura inválida.')
+                if grant_guard and self.path!='/api/close' and not grant_guard.status(write=True)['active']:
+                    kind={'/api/adjust':'adjustment','/api/stock-count':'stock_count','/api/credit-receipt':'credit_receipt','/api/quote-cancel':'quote_cancel'}.get(self.path,self.path.removeprefix('/api/'))
+                    prior=active_db.replay_confirmed(kind,payload['id'],payload['data'])
+                    if prior is not None:return self.send(200,prior)
+                    return self.send(403,{'error':'Concessão expirada ou relógio incompatível. Nenhum novo lançamento. Consulte, faça backup ou encerre o caixa.'})
                 result=commands[self.path](payload['id'],payload['data']);return self.send(200,result)
             except (RuleError,ValueError,KeyError,TypeError,UnicodeError) as e:return self.send(400,{'error':str(e)[:180]})
             except sqlite3.Error:return self.send(503,{'error':'Banco local indisponível. Preserve o código da operação e tente novamente.'})
@@ -223,7 +233,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
             return sock,addr
     return LocalServer((bind,port),Handler)
 def main():
-    p=argparse.ArgumentParser(description='AnnA Commerce PDV piloto — somente dados fictícios');p.add_argument('--data',type=Path,default=Path.home()/'.anna-gc-piloto'/'pilot.sqlite');p.add_argument('--port',type=int,default=8787);p.add_argument('--no-browser',action='store_true');p.add_argument('--lan-address');p.add_argument('--lan-network');p.add_argument('--tls-cert',type=Path);p.add_argument('--tls-key',type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser(description='AnnA Commerce PDV piloto — somente dados fictícios');p.add_argument('--data',type=Path,default=Path.home()/'.anna-gc-piloto'/'pilot.sqlite');p.add_argument('--port',type=int,default=8787);p.add_argument('--no-browser',action='store_true');p.add_argument('--lan-address');p.add_argument('--lan-network');p.add_argument('--tls-cert',type=Path);p.add_argument('--tls-key',type=Path);p.add_argument('--prepare-installation',action='store_true');p.add_argument('--managed-pilot',action='store_true');p.add_argument('--organization');p.add_argument('--store');p.add_argument('--grant',type=Path);p.add_argument('--issuer-key',type=Path);a=p.parse_args()
     bind='127.0.0.1';network=None;tls=None
     if any((a.lan_address,a.lan_network,a.tls_cert,a.tls_key)):
         if not all((a.lan_address,a.lan_network,a.tls_cert,a.tls_key)):p.error('Modo LAN exige endereço, sub-rede e certificado/chave TLS confiáveis.')
@@ -231,7 +241,22 @@ def main():
             bind=a.lan_address;network=validate_lan(bind,a.lan_network)
             tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);tls.minimum_version=ssl.TLSVersion.TLSv1_2;tls.load_cert_chain(a.tls_cert,a.tls_key)
         except (ValueError,OSError,ssl.SSLError) as e:p.error('Configuração LAN/TLS inválida: '+str(e))
-    a.data.parent.mkdir(parents=True,exist_ok=True);db=Database(a.data);db.initialize(seed=True);token=secrets.token_urlsafe(32);server=make_server(db,token,a.port,bind,network,tls)
+    a.data.parent.mkdir(parents=True,exist_ok=True);guard=None
+    try:
+        if a.prepare_installation:
+            if a.data.resolve()==(Path.home()/'.anna-gc-piloto'/'pilot.sqlite').resolve() or not a.organization or not a.store or a.managed_pilot or a.grant or a.issuer_key or network:p.error('Preparação exige somente --data novo, --organization e --store, sem LAN ou concessão.')
+            db=Database(a.data,org=a.organization,store=a.store);instance=prepare_managed(db)
+            print(json.dumps({'organization':a.organization,'store':a.store,'instance':instance,'mode':'exclusive-pilot'},ensure_ascii=False),flush=True);return
+        if a.managed_pilot:
+            if not all((a.organization,a.store,a.grant,a.issuer_key)) or not a.data.is_file():p.error('Modo piloto gerenciado exige banco preparado, organização, loja, concessão e âncora confiável.')
+            db=Database(a.data,org=a.organization,store=a.store);require_managed(db)
+            with a.grant.open('r',encoding='ascii') as f:token_raw=f.read(MAX_GRANT+1).strip()
+            claims=verify_grant(token_raw,read_public(a.issuer_key),*db.scope,database_instance(db));guard=GrantGuard(db,claims);db.operator='master-'+claims['sub']
+        else:
+            if any((a.organization,a.store,a.grant,a.issuer_key)):p.error('Use --managed-pilot ou --prepare-installation para vínculo explícito.')
+            prohibit_managed_demo(a.data);db=Database(a.data);db.initialize(seed=True)
+    except (RuleError,OSError,UnicodeError) as e:p.error(str(e))
+    token=secrets.token_urlsafe(32);server=make_server(db,token,a.port,bind,network,tls,guard)
     url=f'{"https" if tls else "http"}://{bind}:{server.server_port}/#acesso={token}'
     if tls:print('PILOTO LAN: somente sub-rede '+str(network)+'. Use certificado confiável nos terminais e pareamento. Não encaminhe a porta à Internet.',flush=True)
     print(f'AnnA Commerce PDV piloto {VERSION}. Use exclusivamente dados fictícios.\nAbra o link privado: {url}\nCtrl+C encerra o serviço; os registros ficam salvos.',flush=True)

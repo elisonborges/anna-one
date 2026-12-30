@@ -68,3 +68,5 @@ header .brand{flex:0 1 auto;min-width:0}.brand>div{min-width:0}.brand strong{whi
 #operators-list{max-height:280px;overflow:auto}#operator-actions{margin:10px 0}
 
 #pair-details{margin:10px 0;padding:8px;border:1px solid #d8e2ee;border-radius:8px}#pair-details summary{cursor:pointer;font-weight:650}#terminals-list{max-height:280px;overflow:auto}#terminal-key-box{margin-top:10px;padding:9px;background:#eef5fc;border:1px solid #d8e7f3;border-radius:8px}#terminal-key-box[hidden]{display:none}
+
+.split-toggle{display:flex;align-items:center;gap:6px;font-size:13px;margin:0;white-space:nowrap}.split-toggle input{width:auto;min-height:0;margin:0}.split-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}.split-grid label{font-size:12px}.split-grid input{width:100%;min-width:0}#split-balance{font-weight:600;margin:5px 0;font-size:13px}

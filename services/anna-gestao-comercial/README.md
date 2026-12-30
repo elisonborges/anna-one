@@ -10,7 +10,7 @@ O ZIP portátil contém Python oficial embutido, SQLite e aplicação. Extraia t
 ## Identidade visual da loja (v0.2.3)
 Nome oficial aprovado: AnnA Commerce; frente de caixa AnnA Commerce PDV. Área Loja permite editar nome comercial (até 80 caracteres) e logomarca PNG/JPG/WebP; a imagem é redimensionada para PNG 96 × 96 no próprio dispositivo, sem upload externo. Nome e imagem são armazenados localmente e isolados por organização/loja, com fallback de inicial e sem alteração dos registros comerciais. A prévia usa somente sessionStorage. A configuração é uma função administrativa do piloto de operador único; a separação de permissões reais depende do provisionamento GC-01. Nenhuma migração de esquema foi necessária.
 
-## Prévia online contínua (v0.2.14)
+## Prévia online contínua (v0.2.15)
 Link: https://annaone.com.br/app/gestao-comercial/ . A página aponta para o mesmo HTML, CSS e JS utilizados pelo AnnA Commerce PDV local; não há cópia manual de telas. O caminho online seleciona exclusivamente `web/preview-api.mjs`, um simulador em memória/sessionStorage da aba com dados fictícios, sem chamadas ao backend, Neon, Portal, serviços financeiros ou WhatsApp. A identificação visual e o botão Reiniciar demonstração distinguem esse ambiente; a primeira abertura oferece um caixa fictício aberto e dois itens de exemplo. O simulador não substitui os testes de SQLite, consistência, recuperação, periféricos ou homologação presencial do programa instalado. Não inserir dados reais. Não integrar o link ao Hub de produção nem liberar clientes. Manter a prévia atualizada com a mesma interface a cada entrega; disponibilizar instalador para Elison apenas no marco final, conforme solicitado. O usuário não precisa baixar um ZIP a cada alteração.
 
 ## Frente de caixa v0.2.1
@@ -29,6 +29,9 @@ Python 3.11+ (biblioteca padrão), navegador existente e SQLite. Não requer Ele
 
 A aplicação é local, vinculada a 127.0.0.1, sem CORS e autenticada por token temporário gerado a cada execução (fragmento de URL, não logado pelo HTTP); usa somente um operador, loja e organização fictícios. O acesso por URL/token é exclusivamente para validar o MVP. Login central Portal, provisionamento offline assinado, perfis operacionais reais, credenciais individuais e revogação são requisitos anteriores ao piloto com terceiros. Não publicar o servidor na LAN/Internet nesta versão.
  
+## Comprovantes e segunda via (v0.2.15)
+- Consulta por código curto de 8 caracteres (se ambíguo, código completo) e 2ª via sem repetir a venda. Operador consulta apenas vendas próprias do PDV; administrador pode consultar sua loja. Não retorna custos nem dados pessoais. Formatos 58/80 mm e A4 no diálogo de impressão do navegador; selecionar papel compatível no driver. Não fiscal, sem emissão, e não comprova liquidação. Impressoras físicas ainda não homologadas.
+
 ## Divisão de pagamento (v0.2.14)
 - Receber → Dividir pagamento: distribua o total entre dinheiro, Pix, débito, crédito e fiado. A soma deve ser exata, com pelo menos duas formas; troco apenas sobre a parcela em dinheiro. Fiado exige cliente cadastrado e vencimento. Comprovante discrimina cada meio. O registro é manual e não realiza cobrança. Sem alteração do esquema nem dos registros anteriores.
 

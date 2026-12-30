@@ -28,7 +28,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
     # Only the bootstrap administrator and short-lived, local pilot cashier sessions.
     # Protect permission checks and commands against concurrent revocation on this local server.
     gate=threading.RLock();sessions={};attempts=deque();by_code={}
-    cashier_get={'/api/state','/api/catalog','/api/customers','/api/credit-account','/api/quotes','/api/quote-detail'}
+    cashier_get={'/api/receipt','/api/state','/api/catalog','/api/customers','/api/credit-account','/api/quotes','/api/quote-detail'}
     cashier_post={'/api/open','/api/close','/api/cash','/api/sale','/api/customer','/api/quote','/api/credit-receipt','/api/logout'}
     class Handler(BaseHTTPRequestHandler):
         server_version='AnnA-PDV-Pilot'
@@ -133,6 +133,9 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
                 if who['role']!='admin':rows=[{k:v for k,v in x.items() if k!='cost'} for x in rows]
                 return self.send(200,rows)
             q=parse_qs(u.query)
+            if u.path=='/api/receipt':
+                try:return self.send(200,active_db.receipt(q.get('code',[''])[0],admin=who['role']=='admin'))
+                except RuleError as e:return self.send(400,{'error':str(e)})
             if u.path in ('/api/report','/api/purchases','/api/stock-snapshot','/api/stock-history','/api/sales-history','/api/sale-detail','/api/quotes','/api/quote-detail','/api/customers','/api/credit-account'):
                 try:
                     a=q.get('start',[''])[0];b=q.get('end',[''])[0]

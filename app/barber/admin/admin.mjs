@@ -5,7 +5,7 @@ import {openIndicators,closeIndicators} from './indicators.mjs?v=012';
 import {openReminders,closeReminders} from './reminders.mjs?v=011';
 import {openQueue,closeQueue} from './queue.mjs?v=016';
 import {openReservations,closeReservations} from './bookings.mjs?v=008';
-import {openJourney,closeJourney} from './journey.mjs?v=006';
+import {openJourney,closeJourney} from './journey.mjs?v=017';
 import {openCalendar,closeCalendar} from './calendar.mjs?v=005';
 import {CENTRAL_AUTH} from '../../identity-flow-policy.mjs?v=3.0';import {sessionActor,freshSdkToken,createBoundCredential,watchSession} from '../../master-session-binding.mjs?v=1.0';
 const API='https://anna-barber.elisonborg.workers.dev', $=id=>document.getElementById(id);const names={units:'Estabelecimentos',professionals:'Equipe',services:'Serviços',assignments:'Vínculos',hours:'Horários'};const singular={units:'estabelecimento',professionals:'profissional',services:'serviço',assignments:'vínculo',hours:'horário'};const help={units:'Nome, endereço do futuro link e identidade visual.',professionals:'Cadastre quem atende neste estabelecimento e uma foto opcional.',services:'Defina valores em reais e duração padrão.',assignments:'Indique serviços que cada profissional realiza; preço e duração próprios são opcionais.',hours:'Configure expediente e pausa por dia; aplique a um ou vários profissionais.'};const weekdays=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];let auth,credential,actor,catalog,kind='units',editing=null,unit='',busy=false,dirty=false,logoData='',editorEpoch=0,logoLoading=false,calendarBusy=false,journeyBusy=false;

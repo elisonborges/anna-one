@@ -29,7 +29,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
     # Only the bootstrap administrator and short-lived, local pilot cashier sessions.
     # Protect permission checks and commands against concurrent revocation on this local server.
     gate=threading.RLock();sessions={};attempts=deque();by_code={}
-    cashier_get={'/api/shift-history','/api/shift-detail','/api/receipt','/api/state','/api/catalog','/api/customers','/api/credit-account','/api/quotes','/api/quote-detail'}
+    cashier_get={'/api/shift-history','/api/shift-detail','/api/receipt','/api/state','/api/catalog','/api/weight-label','/api/customers','/api/credit-account','/api/quotes','/api/quote-detail'}
     cashier_post={'/api/open','/api/close','/api/cash','/api/sale','/api/customer','/api/quote','/api/credit-receipt','/api/logout'}
     class Handler(BaseHTTPRequestHandler):
         server_version='AnnA-PDV-Pilot'
@@ -109,7 +109,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
         def get_impl(self):
             if not self.trusted_host():return self.send(403,{'error':'Origem não autorizada.'})
             u=urlparse(self.path)
-            assets={'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8'),'/logo.svg':('logo.svg','image/svg+xml'),'/backup.mjs':('backup.mjs','text/javascript; charset=utf-8')}
+            assets={'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8'),'/logo.svg':('logo.svg','image/svg+xml'),'/backup.mjs':('backup.mjs','text/javascript; charset=utf-8'),'/weighted-label.mjs':('weighted-label.mjs','text/javascript; charset=utf-8')}
             if u.path in assets:
                 name,mime=assets[u.path];return self.send(200,(ROOT/'web'/name).read_bytes(),mime)
             if u.path=='/api/login-config':return self.send(200,{'lanMode':lan_mode,'pairingRequired':lan_mode,'managedPilot':grant_guard is not None})
@@ -130,6 +130,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
                 if result['occupied']:result['current']=None
                 if result['last'] and result['last']['operator']!=who['actor']:result['last']=None
                 return self.send(200,result)
+            if u.path=='/api/weight-label':return self.send(200,active_db.weight_label_profile())
             if u.path=='/api/catalog':
                 rows=active_db.catalog(parse_qs(u.query).get('q',[''])[0])
                 if who['role']!='admin':rows=[{k:v for k,v in x.items() if k!='cost'} for x in rows]
@@ -220,7 +221,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
                 except (RuleError,ValueError) as e:return self.send(400,{'error':str(e)[:180]})
                 except (sqlite3.Error,OSError):return self.send(503,{'error':'Não foi possível preparar uma recuperação separada.'})
             if self.headers.get('Origin')!=f'{scheme}://{bind}:{self.server.server_port}' or self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.send(403,{'error':'Origem ou formato inválido.'})
-            commands={'/api/open':active_db.open,'/api/close':active_db.close,'/api/cash':active_db.cash,'/api/sale':active_db.sale,'/api/product':active_db.save_product,'/api/adjust':active_db.adjust,'/api/customer':active_db.save_customer,'/api/purchase':active_db.purchase,'/api/brand':active_db.save_brand,'/api/stock-count':active_db.count_stock,'/api/return':active_db.return_sale,'/api/quote':active_db.save_quote,'/api/quote-cancel':active_db.cancel_quote,'/api/credit-receipt':active_db.settle_credit}
+            commands={'/api/open':active_db.open,'/api/close':active_db.close,'/api/cash':active_db.cash,'/api/sale':active_db.sale,'/api/product':active_db.save_product,'/api/adjust':active_db.adjust,'/api/customer':active_db.save_customer,'/api/purchase':active_db.purchase,'/api/brand':active_db.save_brand,'/api/weight-label':active_db.save_weight_label,'/api/stock-count':active_db.count_stock,'/api/return':active_db.return_sale,'/api/quote':active_db.save_quote,'/api/quote-cancel':active_db.cancel_quote,'/api/credit-receipt':active_db.settle_credit}
             if self.path not in commands:return self.send(404,{'error':'Rota indisponível.'})
             try:
                 size=int(self.headers.get('Content-Length','0')); 

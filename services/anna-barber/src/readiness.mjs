@@ -1,15 +1,16 @@
+import {whatsappStatus} from './whatsapp.mjs';
 import {isUuid} from '../../../shared/commercial-core/appointment-quote.mjs';
 import {CatalogError} from './catalog.mjs';
 const fail=(status,msg)=>{throw new CatalogError(status,msg)},id=v=>{if(!isUuid(v))fail(400,'Identificador inválido.');return v.toLowerCase()},scope=(sql,s)=>sql`SELECT set_config('anna_barber.organization_id',${s.organizationId},true)`;
 export async function readiness(sql,s,url,env){
  const u=id(url.searchParams.get('unitId')),org=s.organizationId;
- const [,r]=await sql.transaction([scope(sql,s),sql`SELECT u.display_name AS name,u.active,u.public_enabled AS published,u.queue_enabled AS queue,u.booking_mode AS mode,u.reminder_minutes AS reminders,
+ const [,r]=await sql.transaction([scope(sql,s),sql`SELECT u.display_name AS name,u.active,u.public_enabled AS published,u.queue_enabled AS queue,u.booking_mode AS mode,u.reminder_minutes AS reminders,u.reminder_auto AS automatic,
  (SELECT count(*)::int FROM anna_barber.professionals p WHERE p.organization_id=u.organization_id AND p.unit_id=u.id AND p.active) AS professionals,
  (SELECT count(*)::int FROM anna_barber.services sv WHERE sv.organization_id=u.organization_id AND sv.unit_id=u.id AND sv.active) AS services,
  (SELECT count(*)::int FROM anna_barber.professionals p WHERE p.organization_id=u.organization_id AND p.unit_id=u.id AND p.active AND EXISTS(SELECT 1 FROM anna_barber.professional_services a JOIN anna_barber.services t ON t.organization_id=a.organization_id AND t.unit_id=a.unit_id AND t.id=a.service_id WHERE a.organization_id=p.organization_id AND a.unit_id=p.unit_id AND a.professional_id=p.id AND a.active AND t.active) AND EXISTS(SELECT 1 FROM anna_barber.working_hours h WHERE h.organization_id=p.organization_id AND h.unit_id=p.unit_id AND h.professional_id=p.id AND h.active)) AS eligible,
  (SELECT count(*)::int FROM anna_barber.professional_portal_links l WHERE l.organization_id=u.organization_id AND l.unit_id=u.id AND l.active AND ((l.access_mode='portal' AND ${env.PILOT_PROFESSIONAL_ENABLED==='true'}::boolean) OR (l.access_mode='direct' AND ${env.PILOT_DIRECT_PROFESSIONAL_ENABLED==='true'}::boolean AND (l.invite_expires_at>now() OR l.session_expires_at>now())))) AS links
  FROM anna_barber.units u WHERE u.organization_id=${org}::uuid AND u.id=${u}::uuid`]);if(!r.length)fail(404,'Estabelecimento indisponível.');
- return {...r[0],adminEnabled:env.PILOT_ADMIN_ENABLED==='true',professionalEnabled:env.PILOT_PROFESSIONAL_ENABLED==='true'||env.PILOT_DIRECT_PROFESSIONAL_ENABLED==='true',bookingEnabled:env.PILOT_BOOKING_ENABLED==='true',paymentIntegrated:false,automaticWhatsApp:false};
+ return {...r[0],adminEnabled:env.PILOT_ADMIN_ENABLED==='true',professionalEnabled:env.PILOT_PROFESSIONAL_ENABLED==='true'||env.PILOT_DIRECT_PROFESSIONAL_ENABLED==='true',bookingEnabled:env.PILOT_BOOKING_ENABLED==='true',paymentIntegrated:false,automaticWhatsApp:r[0].automatic&&whatsappStatus(env,u).available};
 }
 export async function commercialDraft(sql,s,url){
  const unit=id(url.searchParams.get('unitId')),entry=id(url.searchParams.get('id')),org=s.organizationId;

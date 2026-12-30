@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager, closing
 
-VERSION='0.2.29'
+VERSION='0.2.30'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -963,6 +963,13 @@ class Database:
             if quote:c.execute('INSERT INTO quote_closures VALUES(?,?,?,?,?,?,?,?,?,?)',(*self.scope,quote,rid,'converted',rid,'Venda vinculada',now(),self.operator,self.terminal))
             return {'id':rid,'shift':s['id'],'created_at':created_at,'terminal':self.terminal,'operator':self.operator,'total':total,'payments':amounts,'change':received-amounts.get('dinheiro',0),'quote':quote or None,'credit':credit,'dueOn':due,'warnings':warnings,'items':receipt,'fiscalStatus':'not_issued','paymentStatus':'manual_record_only'}
         return self.command('sale',rid,d,op)
+    def contingency_draft_status(self,rid):
+        rid=request_id(rid)
+        with self.connect() as c:
+            row=c.execute('SELECT total,operator,terminal FROM sales WHERE org=? AND store=? AND id=?',(*self.scope,rid)).fetchone()
+            if row and row['operator']==self.operator and row['terminal']==self.terminal:return {'state':'confirmed','id':rid,'total':row['total']}
+            if row or c.execute('SELECT 1 FROM commands WHERE org=? AND store=? AND id=?',(*self.scope,rid)).fetchone():return {'state':'conflict'}
+            return {'state':'unrecorded'}
     def receipt(self,code,admin=False):
         require(isinstance(code,str) and bool(re.fullmatch(r'[a-fA-F0-9-]{8,36}',code.strip())),'Informe o código da venda (ao menos 8 caracteres).')
         code=code.strip().lower()

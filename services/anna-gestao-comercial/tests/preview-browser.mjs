@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 const web=fileURLToPath(new URL('../web/',import.meta.url)),prefix='/services/anna-gestao-comercial/web/';
-const files={'':'index.html','index.html':'index.html','app.js':'app.js','style.css':'style.css','logo.svg':'logo.svg','preview-api.mjs':'preview-api.mjs','backup.mjs':'backup.mjs','weighted-label.mjs':'weighted-label.mjs'};
+const files={'':'index.html','index.html':'index.html','app.js':'app.js','style.css':'style.css','logo.svg':'logo.svg','preview-api.mjs':'preview-api.mjs','backup.mjs':'backup.mjs','weighted-label.mjs':'weighted-label.mjs','continuity.mjs':'continuity.mjs'};
 const types={'html':'text/html; charset=utf-8','js':'text/javascript; charset=utf-8','mjs':'text/javascript; charset=utf-8','css':'text/css; charset=utf-8','svg':'image/svg+xml'};
 let backendRequests=0;
 const server=createServer(async(req,res)=>{let url=new URL(req.url,'http://127.0.0.1');if(!url.pathname.startsWith(prefix)){backendRequests++;res.writeHead(404);res.end();return}const f=files[url.pathname.slice(prefix.length)];if(!f){res.writeHead(404);res.end();return}res.writeHead(200,{'Content-Type':types[f.split('.').at(-1)]});res.end(await readFile(web+f))});

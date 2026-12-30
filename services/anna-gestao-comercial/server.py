@@ -30,10 +30,12 @@ def make_server(db,token,port=0):
             if u.path=='/api/state':return self.send(200,db.state())
             if u.path=='/api/catalog':return self.send(200,db.catalog(parse_qs(u.query).get('q',[''])[0]))
             q=parse_qs(u.query)
-            if u.path in ('/api/report','/api/purchases','/api/stock-snapshot','/api/stock-history','/api/sales-history','/api/sale-detail'):
+            if u.path in ('/api/report','/api/purchases','/api/stock-snapshot','/api/stock-history','/api/sales-history','/api/sale-detail','/api/quotes','/api/quote-detail'):
                 try:
                     a=q.get('start',[''])[0];b=q.get('end',[''])[0]
-                    if u.path=='/api/sales-history':result=db.sales_history(a,b,q.get('code',[''])[0])
+                    if u.path=='/api/quotes':result=db.quote_history(a,b,q.get('code',[''])[0])
+                    elif u.path=='/api/quote-detail':result=db.quote_detail(q.get('id',[''])[0])
+                    elif u.path=='/api/sales-history':result=db.sales_history(a,b,q.get('code',[''])[0])
                     elif u.path=='/api/sale-detail':result=db.sale_detail(q.get('id',[''])[0])
                     elif u.path=='/api/stock-snapshot':result=db.stock_snapshot(q.get('id',[''])[0])
                     elif u.path=='/api/stock-history':result=db.stock_history(a,b,q.get('id',[''])[0],q.get('kind',[''])[0])
@@ -45,7 +47,7 @@ def make_server(db,token,port=0):
         def do_POST(self):
             if not self.authorized():return self.send(401,{'error':'Acesso não autorizado.'})
             if self.headers.get('Origin')!=f'http://127.0.0.1:{self.server.server_port}' or self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.send(403,{'error':'Origem ou formato inválido.'})
-            commands={'/api/open':db.open,'/api/close':db.close,'/api/cash':db.cash,'/api/sale':db.sale,'/api/product':db.save_product,'/api/adjust':db.adjust,'/api/customer':db.save_customer,'/api/purchase':db.purchase,'/api/brand':db.save_brand,'/api/stock-count':db.count_stock,'/api/return':db.return_sale}
+            commands={'/api/open':db.open,'/api/close':db.close,'/api/cash':db.cash,'/api/sale':db.sale,'/api/product':db.save_product,'/api/adjust':db.adjust,'/api/customer':db.save_customer,'/api/purchase':db.purchase,'/api/brand':db.save_brand,'/api/stock-count':db.count_stock,'/api/return':db.return_sale,'/api/quote':db.save_quote,'/api/quote-cancel':db.cancel_quote}
             if self.path not in commands:return self.send(404,{'error':'Rota indisponível.'})
             try:
                 size=int(self.headers.get('Content-Length','0')); 

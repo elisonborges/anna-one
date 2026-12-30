@@ -52,3 +52,8 @@ header .brand{flex:0 1 auto;min-width:0}.brand>div{min-width:0}.brand strong{whi
 .xml-line{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;padding:10px;border-bottom:1px solid #dce6ee}
 .xml-line>div:first-child,.xml-line>small,.xml-line>select,.xml-search{grid-column:1/-1}.xml-line small{display:block;color:#4e647b;overflow-wrap:anywhere}
 .xml-search{display:flex;gap:6px}.xml-search input{min-width:0}.xml-line label{font-size:12px}
+
+/* Orçamento: rascunho independente e vínculo da venda. */
+.quote-item{grid-template-columns:minmax(0,1fr) 74px auto auto}.quote-item input{min-width:0}.quote-link{display:flex;justify-content:space-between;align-items:center;gap:7px;background:#e3effc;border:1px solid #bcd7ef;border-radius:7px;padding:6px 8px;font-size:12px}.quote-link[hidden]{display:none}#quote-catalog,#quote-items,#quote-history-list,#quote-detail-items{max-height:330px;overflow:auto}
+#quote-print{padding:20px;background:white}#quote-print[hidden]{display:none}
+@media print{body.printing-quote>header,body.printing-quote>main,body.printing-quote>footer{display:none!important}body.printing-quote>#quote-print{display:block!important;position:static!important;visibility:visible!important;color:#000;background:#fff}}

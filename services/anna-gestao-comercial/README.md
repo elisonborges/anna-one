@@ -1,4 +1,4 @@
-# AnnA Commerce — v0.2.7 (GC-03, piloto técnico)
+# AnnA Commerce — v0.2.8 (GC-03, piloto técnico)
 Base do Plano Diretor AO-GC-PD-001 v1.0, 29/12/2026. Módulo comercial operacional, não substitui AnnA Business. 
 **Este pacote é um piloto exclusivamente fictício, sem liberação de lojas, emissão fiscal, pagamento real ou cobrança.** Não use informações de clientes.
  
@@ -10,7 +10,7 @@ O ZIP portátil contém Python oficial embutido, SQLite e aplicação. Extraia t
 ## Identidade visual da loja (v0.2.3)
 Nome oficial aprovado: AnnA Commerce; frente de caixa AnnA Commerce PDV. Área Loja permite editar nome comercial (até 80 caracteres) e logomarca PNG/JPG/WebP; a imagem é redimensionada para PNG 96 × 96 no próprio dispositivo, sem upload externo. Nome e imagem são armazenados localmente e isolados por organização/loja, com fallback de inicial e sem alteração dos registros comerciais. A prévia usa somente sessionStorage. A configuração é uma função administrativa do piloto de operador único; a separação de permissões reais depende do provisionamento GC-01. Nenhuma migração de esquema foi necessária.
 
-## Prévia online contínua (v0.2.7)
+## Prévia online contínua (v0.2.8)
 Link: https://annaone.com.br/app/gestao-comercial/ . A página aponta para o mesmo HTML, CSS e JS utilizados pelo AnnA Commerce PDV local; não há cópia manual de telas. O caminho online seleciona exclusivamente `web/preview-api.mjs`, um simulador em memória/sessionStorage da aba com dados fictícios, sem chamadas ao backend, Neon, Portal, serviços financeiros ou WhatsApp. A identificação visual e o botão Reiniciar demonstração distinguem esse ambiente; a primeira abertura oferece um caixa fictício aberto e dois itens de exemplo. O simulador não substitui os testes de SQLite, consistência, recuperação, periféricos ou homologação presencial do programa instalado. Não inserir dados reais. Não integrar o link ao Hub de produção nem liberar clientes. Manter a prévia atualizada com a mesma interface a cada entrega; disponibilizar instalador para Elison apenas no marco final, conforme solicitado. O usuário não precisa baixar um ZIP a cada alteração.
 
 ## Frente de caixa v0.2.1
@@ -29,6 +29,11 @@ Python 3.11+ (biblioteca padrão), navegador existente e SQLite. Não requer Ele
 
 A aplicação é local, vinculada a 127.0.0.1, sem CORS e autenticada por token temporário gerado a cada execução (fragmento de URL, não logado pelo HTTP); usa somente um operador, loja e organização fictícios. O acesso por URL/token é exclusivamente para validar o MVP. Login central Portal, provisionamento offline assinado, perfis operacionais reais, credenciais individuais e revogação são requisitos anteriores ao piloto com terceiros. Não publicar o servidor na LAN/Internet nesta versão.
  
+## Orçamentos (v0.2.8)
+- Área Orçamentos, sem caixa aberto: itens, quantidades inclusive peso, nome opcional e validade de 1 a 30 dias, preço congelado por revisão, código, consulta e impressão gerencial. Não reserva estoque, não cobra, não altera venda ou saldo.
+- Conversão: selecione orçamento vigente com cadastro inalterado e caixa aberto. Carrega itens vinculados, protegidos de edição até desvincular; só o recebimento confirmado registra a venda e encerra o orçamento em uma transação. Expiração, mudança de preços/cadastro, alteração de itens, cancelamento e dupla conversão são bloqueados. Cancelamento exige motivo, preserva o registro. Sem emissão fiscal.
+- Migração v5→v6 com backup verificado `.pre-v028-*.sqlite`, tabelas aditivas de orçamento/itens/encerramentos e idempotência. Prévia browser-only; nenhum dado real. Próximo GC-04 Caderninho Digital, formalização de fornecedores e inventário em lotes continuam previstos.
+
 ## Importação de XML de compras (v0.2.7)
 - Abra Compras → Importar XML. Leia localmente XML de NF-e/NFeProc até 2 MB e 99 itens. Declarações DTD/entidades e XML malformado são rejeitados; chave de 44 dígitos e protocolo, quando presente, devem ser coerentes. Nenhum XML é enviado a API, salvo em arquivo de auditoria ou consultado na SEFAZ. Não comprova autorização do documento.
 - Fornecedor, chave e itens são exibidos; para cada linha, busque código de barras/código do XML e confirme vínculo com produto cadastrado. UN/KG/G têm sugestões de quantidade e custo; outras unidades ou divergências exigem conversão explícita. Diferenças de arredondamento/preço são exibidas. Não vincula códigos automaticamente e não cria produtos silenciosamente. Se um produto aparecer mais de uma vez, agrupe manualmente antes de lançar.
@@ -38,7 +43,7 @@ A aplicação é local, vinculada a 127.0.0.1, sem CORS e autenticada por token 
 - Localize pelo período e código do comprovante, selecione a venda e devolva tudo ou parte das quantidades ainda disponíveis, inclusive em kg. Motivo obrigatório; opção por item de recompor o estoque ou registrar produto não revendável, sem apagar a venda. Preço e custo históricos; cálculo por diferenças cumulativas de arredondamento para não devolver centavo em duplicidade. Validação de versão, quantidade e meios originais evita corrida/duplicidade.
 - Estorno é registro manual, não executa transferência, Pix, cartão ou operação fiscal. O caixa atual deve estar aberto; dinheiro devolvido reduz seu saldo esperado, com bloqueio se insuficiente. Turno original permanece intacto. Relatórios separam vendas brutas, devoluções na data efetiva, valores líquidos, custo/gerencial revertido apenas se voltar ao estoque e operadores/PDVs. Histórico de estoque tem filtro Devolução; CSV e registros auditáveis.
 - Banco v4→v5: cópia prévia consistente `.pre-v026-*.sqlite`, tabelas aditivas de devoluções/itens/pagamentos, comando e outbox local idempotentes. Não há exclusão, reabertura de venda ou emissão fiscal. Autorização granular de operadores ainda depende de GC-01 antes de uso real. Prévia continua fictícia.
-- Próximas entregas ainda incluem orçamentos, Caderninho Digital, LAN, backup/recovery e demais integrações do Plano Diretor.
+- Próximas entregas ainda incluem Caderninho Digital, LAN, backup/recovery e demais integrações do Plano Diretor.
 
 ## Produtos vendidos por peso e balanças (v0.2.5)
 - No cadastro, selecione unidade ou peso (kg). Preço de venda e custo são por unidade de medida indicada. Os produtos antigos preservam unidade original (un); unidade de produto com qualquer movimentação ou conferência torna-se imutável para não reinterpretar o estoque/vendas anteriores. Para mudar nesses casos, cadastre código novo.

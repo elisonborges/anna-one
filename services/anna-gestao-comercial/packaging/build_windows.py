@@ -1,7 +1,7 @@
 """Create a portable, hash-pinned Windows pilot package; no pip or OS installation."""
 import argparse, hashlib, io, json, pathlib, struct, urllib.request, zipfile, shutil
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-VERSION='0.2.13'
+VERSION='0.2.14'
 RUNTIME='3.14.11'
 PROFILES={
  'x64':('amd64','52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964',0x8664),
@@ -22,7 +22,7 @@ if errorlevel 1 (
   exit /b 1
 )
 """
-README="""AnnA Commerce PDV - piloto portátil Windows (v0.2.13, frente de caixa otimizada)
+README="""AnnA Commerce PDV - piloto portátil Windows (v0.2.14, frente de caixa otimizada)
 ================================================================
 1. Extraia o ZIP COMPLETO em uma pasta local (não abra diretamente no ZIP).
 2. Dê dois cliques em INICIAR-PDV.cmd.
@@ -46,7 +46,7 @@ A aplicação não deve ser exposta na rede. Instalador definitivo, assinatura d
 pacotes e homologação de hardware físico são etapas futuras.
 
 Origem Python: https://www.python.org/downloads/release/python-31411/
-Código da aplicação: AnnA One, AnnA Commerce v0.2.13.
+Código da aplicação: AnnA One, AnnA Commerce v0.2.14.
 """
 def machine(binary):
     assert binary[:2]==b'MZ'

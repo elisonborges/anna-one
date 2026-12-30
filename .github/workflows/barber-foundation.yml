@@ -1,0 +1,22 @@
+name: AnnA Barber — BAR-00 foundation
+on:
+  pull_request:
+    paths: ['app/barber/**','shared/commercial-core/**','services/anna-barber/**','.github/workflows/barber-foundation.yml']
+  push:
+    branches: [main]
+    paths: ['app/barber/**','shared/commercial-core/**','services/anna-barber/**','.github/workflows/barber-foundation.yml']
+permissions:
+  contents: read
+jobs:
+  foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --prefix services/anna-barber
+      - run: npm test --prefix services/anna-barber
+      - run: npx --prefix services/anna-barber playwright-core install --with-deps chromium
+      - run: node services/anna-barber/test/browser.mjs

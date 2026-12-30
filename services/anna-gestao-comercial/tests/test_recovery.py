@@ -1,6 +1,7 @@
 import unittest,tempfile,pathlib,sys,sqlite3,json,base64,struct,os,subprocess
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 from Crypto.Cipher import AES
+from contextlib import closing
 from core import Database,RuleError,new_id
 from recovery_tool import recover_backup,decrypt_container,review_recovery,reconcile_demo_shifts,prepare_demo_resume,MAGIC,FORMAT
 
@@ -70,7 +71,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertTrue(result['stillSealed']);self.assertEqual(sealed.read_bytes(),before);self.assertEqual(review_recovery(dst)['openShifts'],0)
         self.assertEqual({r['terminal']:r['difference'] for r in result['reconciled']},{'PDV-01':-50,'PDV-02':0})
         self.assertEqual(review_recovery(dst)['counts'],info['counts'])
-        with sqlite3.connect(dst) as c:
+        with closing(sqlite3.connect(dst)) as c:
             self.assertEqual(c.execute("SELECT count(*) FROM audit WHERE kind='close'").fetchone()[0],2)
             self.assertEqual(c.execute("SELECT count(*) FROM meta WHERE key LIKE 'recovery_reconciliation:%'").fetchone()[0],1)
         with self.assertRaises(RuleError):reconcile_demo_shifts(sealed,dst,readings,original_isolated=True,operations_reconciled=True)

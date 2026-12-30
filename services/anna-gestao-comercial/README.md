@@ -10,7 +10,7 @@ O ZIP portátil contém Python oficial embutido, SQLite e aplicação. Extraia t
 ## Identidade visual da loja (v0.2.3)
 Nome oficial aprovado: AnnA Commerce; frente de caixa AnnA Commerce PDV. Área Loja permite editar nome comercial (até 80 caracteres) e logomarca PNG/JPG/WebP; a imagem é redimensionada para PNG 96 × 96 no próprio dispositivo, sem upload externo. Nome e imagem são armazenados localmente e isolados por organização/loja, com fallback de inicial e sem alteração dos registros comerciais. A prévia usa somente sessionStorage. A configuração é uma função administrativa do piloto de operador único; a separação de permissões reais depende do provisionamento GC-01. Nenhuma migração de esquema foi necessária.
 
-## Prévia online contínua (v0.2.28)
+## Prévia online contínua (v0.2.29)
 Link: https://annaone.com.br/app/gestao-comercial/ . A página aponta para o mesmo HTML, CSS e JS utilizados pelo AnnA Commerce PDV local; não há cópia manual de telas. O caminho online seleciona exclusivamente `web/preview-api.mjs`, um simulador em memória/sessionStorage da aba com dados fictícios, sem chamadas ao backend, Neon, Portal, serviços financeiros ou WhatsApp. A identificação visual e o botão Reiniciar demonstração distinguem esse ambiente; a primeira abertura oferece um caixa fictício aberto e dois itens de exemplo. O simulador não substitui os testes de SQLite, consistência, recuperação, periféricos ou homologação presencial do programa instalado. Não inserir dados reais. Não integrar o link ao Hub de produção nem liberar clientes. Manter a prévia atualizada com a mesma interface a cada entrega; disponibilizar instalador para Elison apenas no marco final, conforme solicitado. O usuário não precisa baixar um ZIP a cada alteração.
 
 ## Frente de caixa v0.2.1
@@ -29,6 +29,11 @@ Python 3.11+ (biblioteca padrão), navegador existente e SQLite. Não requer Ele
 
 Por padrão a aplicação é local em 127.0.0.1, sem CORS, com token de configuração temporário no servidor e operadores individuais autenticados por PIN local. A operação LAN por certificado e pareamento é opcional e exige configuração explícita (ver seção de terminais). Uso apenas com dados fictícios enquanto a identidade Portal/Master e concessão assinar/revogar não estiverem concluídas e homologadas. Não exponha à Internet nem libere clientes externos.
  
+## Devolução com lote confirmado (v0.2.29)
+- Devolução parcial/integral pode identificar os lotes registrados na venda original. Quantidades acumuladas por lote impedem duplicação; confirmação física explícita e revalidação transacional. Se já houve devolução não atribuída, não se presume o lote restante; a devolução comum permanece disponível.
+- Se a recomposição ao estoque for confirmada, somente os lotes efetivamente devolvidos retornam à projeção; item não revendável preserva o registro sem recompor. Lote vencido não é incluído no estoque rastreável disponível. Devolução sem lote confirmado exige nova conferência.
+- Migração v15→v16 aditiva com FK para linha da venda e devolução, preserva estoque e pagamento já registrados. Piloto fictício, não certifica obrigação fiscal/sanitária nem emite nota.
+
 ## Venda com lotes fisicamente confirmados (v0.2.28)
 - Produtos com conferência física por lote podem selecionar os códigos efetivamente vendidos no carrinho. FEFO (primeiro a vencer) é sugestão editável, não confirmação automática. Validades vencidas não são sugeridas nem aceitas para atribuição. Confirme lotes e quantidade total antes da venda; comprovante registra códigos.
 - A projeção usa a última contagem reconciliada e compras/vendas posteriores identificáveis. Compra sem lote aumenta quantidade sem identificação; venda sem lote confirmado, retorno/ajuste sem rastreabilidade, inconsistência ou divergência tornam a projeção indisponível e exigem nova conferência. Venda comum continua permitida e estoque negativo não bloqueia.

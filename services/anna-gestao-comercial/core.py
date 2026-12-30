@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager, closing
 
-VERSION='0.2.28'
+VERSION='0.2.29'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -177,6 +177,10 @@ SCHEMA_V15="""
 CREATE TABLE IF NOT EXISTS sale_lot_allocations(org TEXT NOT NULL,store TEXT NOT NULL,sale TEXT NOT NULL,line INTEGER NOT NULL,lot_seq INTEGER NOT NULL,code TEXT NOT NULL,expiry TEXT NOT NULL,qty INTEGER NOT NULL CHECK(qty>0),baseline TEXT NOT NULL,PRIMARY KEY(org,store,sale,line,lot_seq),FOREIGN KEY(org,store,sale,line) REFERENCES sale_items(org,store,sale,line),FOREIGN KEY(org,store,baseline) REFERENCES lot_checks(org,store,id));
 CREATE INDEX IF NOT EXISTS sale_lot_lookup ON sale_lot_allocations(org,store,sale,line);
 """
+SCHEMA_V16="""
+CREATE TABLE IF NOT EXISTS return_lot_allocations(org TEXT NOT NULL,store TEXT NOT NULL,return_id TEXT NOT NULL,sale TEXT NOT NULL,line INTEGER NOT NULL,lot_seq INTEGER NOT NULL,qty INTEGER NOT NULL CHECK(qty>0),PRIMARY KEY(org,store,return_id,line,lot_seq),FOREIGN KEY(org,store,return_id,line) REFERENCES return_items(org,store,return_id,line),FOREIGN KEY(org,store,sale,line,lot_seq) REFERENCES sale_lot_allocations(org,store,sale,line,lot_seq));
+CREATE INDEX IF NOT EXISTS return_lot_original ON return_lot_allocations(org,store,sale,line,lot_seq);
+"""
 def terminal_code(v):
     require(isinstance(v,str) and bool(re.fullmatch(r'[A-Z0-9_-]{3,24}',v)),'Código de terminal inválido. Use 3 a 24 letras maiúsculas, números, hífen ou sublinhado.')
     return v
@@ -215,14 +219,14 @@ class Database:
             found=c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()
             if not found:
                 c.execute('PRAGMA journal_mode=WAL')
-                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+SCHEMA_V12+SCHEMA_V13+SCHEMA_V14+SCHEMA_V15+"INSERT INTO meta VALUES('format','anna-gc-pilot-v15');COMMIT;")
+                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+SCHEMA_V12+SCHEMA_V13+SCHEMA_V14+SCHEMA_V15+SCHEMA_V16+"INSERT INTO meta VALUES('format','anna-gc-pilot-v16');COMMIT;")
             else:
                 try: marker=c.execute("SELECT value FROM meta WHERE key='format'").fetchone()
                 except sqlite3.Error: raise RuleError('Banco não pertence ao piloto AnnA; não foi alterado.')
-                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3','anna-gc-pilot-v4','anna-gc-pilot-v5','anna-gc-pilot-v6','anna-gc-pilot-v7','anna-gc-pilot-v8','anna-gc-pilot-v9','anna-gc-pilot-v10','anna-gc-pilot-v11','anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15'),'Banco incompatível; não foi alterado.')
-                if marker[0]!='anna-gc-pilot-v15':
+                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3','anna-gc-pilot-v4','anna-gc-pilot-v5','anna-gc-pilot-v6','anna-gc-pilot-v7','anna-gc-pilot-v8','anna-gc-pilot-v9','anna-gc-pilot-v10','anna-gc-pilot-v11','anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16'),'Banco incompatível; não foi alterado.')
+                if marker[0]!='anna-gc-pilot-v16':
                     # SQLite backup API captures WAL-consistent snapshot. Unique name prevents overwriting prior backups.
-                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-' if marker[0]=='anna-gc-pilot-v2' else '.pre-v025-' if marker[0]=='anna-gc-pilot-v3' else '.pre-v026-' if marker[0]=='anna-gc-pilot-v4' else '.pre-v028-' if marker[0]=='anna-gc-pilot-v5' else '.pre-v029-' if marker[0]=='anna-gc-pilot-v6' else '.pre-v0210-' if marker[0]=='anna-gc-pilot-v7' else '.pre-v0212-' if marker[0]=='anna-gc-pilot-v8' else '.pre-v0213-' if marker[0]=='anna-gc-pilot-v9' else '.pre-v0224-' if marker[0]=='anna-gc-pilot-v10' else '.pre-v0225-' if marker[0]=='anna-gc-pilot-v11' else '.pre-v0226-' if marker[0]=='anna-gc-pilot-v12' else '.pre-v0227-' if marker[0]=='anna-gc-pilot-v13' else '.pre-v0228-')+new_id()+'.sqlite')
+                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-' if marker[0]=='anna-gc-pilot-v2' else '.pre-v025-' if marker[0]=='anna-gc-pilot-v3' else '.pre-v026-' if marker[0]=='anna-gc-pilot-v4' else '.pre-v028-' if marker[0]=='anna-gc-pilot-v5' else '.pre-v029-' if marker[0]=='anna-gc-pilot-v6' else '.pre-v0210-' if marker[0]=='anna-gc-pilot-v7' else '.pre-v0212-' if marker[0]=='anna-gc-pilot-v8' else '.pre-v0213-' if marker[0]=='anna-gc-pilot-v9' else '.pre-v0224-' if marker[0]=='anna-gc-pilot-v10' else '.pre-v0225-' if marker[0]=='anna-gc-pilot-v11' else '.pre-v0226-' if marker[0]=='anna-gc-pilot-v12' else '.pre-v0227-' if marker[0]=='anna-gc-pilot-v13' else '.pre-v0228-' if marker[0]=='anna-gc-pilot-v14' else '.pre-v0229-')+new_id()+'.sqlite')
                     tmp=backup.with_suffix('.tmp')
                     try:
                         target=sqlite3.connect(tmp)
@@ -231,7 +235,7 @@ class Database:
                             require(target.execute('PRAGMA integrity_check').fetchone()[0]=='ok','Cópia anterior à atualização inválida.')
                         finally:target.close()
                         os.replace(tmp,backup)
-                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+SCHEMA_V12+SCHEMA_V13+SCHEMA_V14+SCHEMA_V15+"UPDATE meta SET value='anna-gc-pilot-v15' WHERE key='format';COMMIT;")
+                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+SCHEMA_V12+SCHEMA_V13+SCHEMA_V14+SCHEMA_V15+SCHEMA_V16+"UPDATE meta SET value='anna-gc-pilot-v16' WHERE key='format';COMMIT;")
                     except Exception:
                         if c.in_transaction:c.rollback()
                         if tmp.exists():tmp.unlink()
@@ -263,23 +267,25 @@ class Database:
                 expected.executescript(SCHEMA_V13);signature13=self._schema_signature(expected)
                 expected.executescript(SCHEMA_V14);signature14=self._schema_signature(expected)
                 expected.executescript(SCHEMA_V15);signature15=self._schema_signature(expected)
+                expected.executescript(SCHEMA_V16);signature16=self._schema_signature(expected)
             c=sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro&immutable=1',uri=True)
             try:
                 c.execute('PRAGMA trusted_schema=OFF');c.execute('PRAGMA query_only=ON')
                 marker=c.execute("SELECT value FROM meta WHERE key='format'").fetchone()
-                require(marker in (('anna-gc-pilot-v8',),('anna-gc-pilot-v9',),('anna-gc-pilot-v10',),('anna-gc-pilot-v11',),('anna-gc-pilot-v12',),('anna-gc-pilot-v13',),('anna-gc-pilot-v14',),('anna-gc-pilot-v15',)),'Versão da cópia incompatível.')
-                require(self._schema_signature(c)==(signature8 if marker[0]=='anna-gc-pilot-v8' else signature9 if marker[0]=='anna-gc-pilot-v9' else signature10 if marker[0]=='anna-gc-pilot-v10' else signature11 if marker[0]=='anna-gc-pilot-v11' else signature12 if marker[0]=='anna-gc-pilot-v12' else signature13 if marker[0]=='anna-gc-pilot-v13' else signature14 if marker[0]=='anna-gc-pilot-v14' else signature15),'Cópia com estrutura incompatível. Nenhum banco ativo foi alterado.')
+                require(marker in (('anna-gc-pilot-v8',),('anna-gc-pilot-v9',),('anna-gc-pilot-v10',),('anna-gc-pilot-v11',),('anna-gc-pilot-v12',),('anna-gc-pilot-v13',),('anna-gc-pilot-v14',),('anna-gc-pilot-v15',),('anna-gc-pilot-v16',)),'Versão da cópia incompatível.')
+                require(self._schema_signature(c)==(signature8 if marker[0]=='anna-gc-pilot-v8' else signature9 if marker[0]=='anna-gc-pilot-v9' else signature10 if marker[0]=='anna-gc-pilot-v10' else signature11 if marker[0]=='anna-gc-pilot-v11' else signature12 if marker[0]=='anna-gc-pilot-v12' else signature13 if marker[0]=='anna-gc-pilot-v13' else signature14 if marker[0]=='anna-gc-pilot-v14' else signature15 if marker[0]=='anna-gc-pilot-v15' else signature16),'Cópia com estrutura incompatível. Nenhum banco ativo foi alterado.')
                 instance=c.execute("SELECT value FROM meta WHERE key='instance'").fetchone()
                 require(instance and isinstance(instance[0],str) and 1<=len(instance[0])<=128,'Identificação da cópia inválida.')
                 require(c.execute('SELECT 1 FROM stores WHERE org=? AND id=?',self.scope).fetchone(),'A cópia não contém esta loja.')
                 require(c.execute('PRAGMA integrity_check(1)').fetchone()==('ok',),'Cópia SQLite inconsistente.')
                 require(c.execute('PRAGMA foreign_key_check').fetchone() is None,'Cópia com registros relacionados inconsistentes.')
                 counts={name:c.execute('SELECT count(*) FROM '+name).fetchone()[0] for name in ('stores','products','sales','purchases','returns','quotes','customers','credits','credit_receipts','stock_counts')}
-                if marker[0] in ('anna-gc-pilot-v11','anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15'):counts['opening_credits']=c.execute('SELECT count(*) FROM opening_credits').fetchone()[0]
-                if marker[0] in ('anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15'):counts['opening_credit_reversals']=c.execute('SELECT count(*) FROM opening_credit_reversals').fetchone()[0]
-                if marker[0] in ('anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15'):counts['purchase_lots']=c.execute('SELECT count(*) FROM purchase_lots').fetchone()[0]
-                if marker[0] in ('anna-gc-pilot-v14','anna-gc-pilot-v15'):counts['lot_checks']=c.execute('SELECT count(*) FROM lot_checks').fetchone()[0]
-                if marker[0]=='anna-gc-pilot-v15':counts['sale_lot_allocations']=c.execute('SELECT count(*) FROM sale_lot_allocations').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v11','anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16'):counts['opening_credits']=c.execute('SELECT count(*) FROM opening_credits').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16'):counts['opening_credit_reversals']=c.execute('SELECT count(*) FROM opening_credit_reversals').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16'):counts['purchase_lots']=c.execute('SELECT count(*) FROM purchase_lots').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16'):counts['lot_checks']=c.execute('SELECT count(*) FROM lot_checks').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v15','anna-gc-pilot-v16'):counts['sale_lot_allocations']=c.execute('SELECT count(*) FROM sale_lot_allocations').fetchone()[0]
+                if marker[0]=='anna-gc-pilot-v16':counts['return_lot_allocations']=c.execute('SELECT count(*) FROM return_lot_allocations').fetchone()[0]
                 return {'counts':counts,'format':marker[0],'sameInstance':instance[0]==self.state()['instance'],'integrity':'ok'}
             finally:c.close()
         except sqlite3.Error:raise RuleError('Arquivo SQLite incompatível ou danificado. Nenhum banco ativo foi alterado.')
@@ -880,7 +886,15 @@ class Database:
                         prior=lots.get(x['code'].casefold())
                         if not prior or prior['expiry']!=x['expiry'] or prior['qty']<x['qty'] or x['baseline']!=baseline['id']:return blocked('Saída por lote não conciliada. Refaça a conferência.')
                         prior['qty']-=x['qty']
-            else:return blocked('Ajuste, devolução ou outra movimentação sem lotes confirmados. Refaça a conferência.')
+            elif m['source']=='return':
+                alloc=c.execute('SELECT s.code,s.expiry,a.qty FROM return_lot_allocations a JOIN sale_lot_allocations s ON s.org=a.org AND s.store=a.store AND s.sale=a.sale AND s.line=a.line AND s.lot_seq=a.lot_seq JOIN return_items r ON r.org=a.org AND r.store=a.store AND r.return_id=a.return_id AND r.line=a.line AND r.sale=a.sale WHERE a.org=? AND a.store=? AND a.return_id=? AND a.line=? AND r.restock=1',(*self.scope,m['source_id'],m['source_line'])).fetchall()
+                if sum(x['qty'] for x in alloc)!=delta:return blocked('Devolução sem lote confirmado. Refaça a conferência.')
+                for x in alloc:
+                    k=x['code'].casefold();prior=lots.get(k)
+                    if prior and prior['expiry']!=x['expiry']:return blocked('Validade de lote devolvido divergente. Refaça a conferência.')
+                    if prior:prior['qty']+=x['qty']
+                    else:lots[k]=dict(x)
+            else:return blocked('Ajuste ou outra movimentação sem lotes confirmados. Refaça a conferência.')
         if sum(x['qty'] for x in lots.values())+unidentified!=state['stock']:return blocked('Projeção por lote não concilia com estoque geral.')
         day=local_today().isoformat()
         rows=[{**x,'expired':bool(x['expiry'] and x['expiry']<day)} for x in sorted(lots.values(),key=lambda x:(not bool(x['expiry']),x['expiry'],x['code'])) if x['qty']>0]
@@ -988,6 +1002,10 @@ class Database:
           COALESCE((SELECT sum(x.qty) FROM return_items x WHERE x.org=i.org AND x.store=i.store AND x.sale=i.sale AND x.line=i.line),0) returned,
           COALESCE((SELECT sum(x.qty) FROM return_items x WHERE x.org=i.org AND x.store=i.store AND x.sale=i.sale AND x.line=i.line AND x.restock=1),0) restocked
           FROM sale_items i WHERE i.org=? AND i.store=? AND i.sale=? ORDER BY i.line""",(*self.scope,sale)).fetchall()
+        items=[{**dict(x),'unit':self.product_unit(c,x['product'])} for x in items]
+        for x in items:
+            x['lots']=[dict(z) for z in c.execute('SELECT a.lot_seq,a.code,a.expiry,a.qty,COALESCE((SELECT sum(r.qty) FROM return_lot_allocations r WHERE r.org=a.org AND r.store=a.store AND r.sale=a.sale AND r.line=a.line AND r.lot_seq=a.lot_seq),0) returned FROM sale_lot_allocations a WHERE a.org=? AND a.store=? AND a.sale=? AND a.line=? ORDER BY a.lot_seq',(*self.scope,sale,x['line']))]
+            x['lotHistoryComplete']=bool(x['lots']) and sum(z['returned'] for z in x['lots'])==x['returned']
         methods={x['method']:x['amount'] for x in c.execute('SELECT method,amount FROM payments WHERE org=? AND store=? AND sale=?',(*self.scope,sale))}
         refund={x['method']:x['total'] for x in c.execute('SELECT p.method,sum(p.amount) total FROM returns r JOIN return_payments p ON p.org=r.org AND p.store=r.store AND p.return_id=r.id WHERE r.org=? AND r.store=? AND r.sale=? GROUP BY p.method',(*self.scope,sale))}
         sources=self.credit_refund_sources(c,sale) if 'fiado' in methods else []
@@ -998,11 +1016,25 @@ class Database:
         debt=self.credit_outstanding(c,sale) if 'fiado' in methods else 0
         if 'fiado' in methods:remaining['fiado']=debt
         records=[dict(x) for x in c.execute('SELECT id,at,reason,total,terminal,operator FROM returns WHERE org=? AND store=? AND sale=? ORDER BY at DESC,id DESC',(*self.scope,sale))]
-        return {**dict(row),'items':[{**dict(x),'unit':self.product_unit(c,x['product'])} for x in items],'methods':methods,'remainingPayments':remaining,'immediateRemaining':immediate,'paidCreditRemaining':paid_remaining,'creditDebtRemaining':debt,'creditVersion':len(sources),'returns':records,'returnVersion':len(records),'refunded':sum(r['total'] for r in records)}
+        for r in records:r['lots']=[dict(x) for x in c.execute('SELECT i.name,a.code,a.expiry,z.qty,ri.restock FROM return_lot_allocations z JOIN sale_lot_allocations a ON a.org=z.org AND a.store=z.store AND a.sale=z.sale AND a.line=z.line AND a.lot_seq=z.lot_seq JOIN return_items ri ON ri.org=z.org AND ri.store=z.store AND ri.return_id=z.return_id AND ri.line=z.line JOIN sale_items i ON i.org=z.org AND i.store=z.store AND i.sale=z.sale AND i.line=z.line WHERE z.org=? AND z.store=? AND z.return_id=? ORDER BY z.line,z.lot_seq',(*self.scope,r['id']))]
+        return {**dict(row),'items':items,'methods':methods,'remainingPayments':remaining,'immediateRemaining':immediate,'paidCreditRemaining':paid_remaining,'creditDebtRemaining':debt,'creditVersion':len(sources),'returns':records,'returnVersion':len(records),'refunded':sum(r['total'] for r in records)}
     def sale_detail(self,sale):
         with self.connect() as c:
             c.execute('BEGIN')
             return self._sale_detail(c,sale)
+    def _return_lots(self,p,q,restock,selection):
+        if selection is None:return []
+        require(isinstance(selection,dict) and selection.get('confirmed') is True and p['lotHistoryComplete'],'Histórico de lote incompleto ou sem confirmação. Realize devolução sem atribuição e reconte.')
+        raw=selection.get('lots');require(isinstance(raw,list) and 1<=len(raw)<=100,'Informe lotes devolvidos.')
+        result=[];seen=set();day=local_today().isoformat()
+        for x in raw:
+            require(isinstance(x,dict),'Lote inválido.');seq=integer(x.get('lotSeq'),1,100);require(seq not in seen,'Lote repetido.');seen.add(seq)
+            original=next((z for z in p['lots'] if z['lot_seq']==seq),None);require(original,'Lote não pertence à venda.')
+            qty=integer(x.get('qty'),1,original['qty']-original['returned'])
+            require(not restock or not original['expiry'] or original['expiry']>=day,'Lote vencido não deve voltar ao estoque disponível. Desmarque a recomposição.')
+            result.append({'lotSeq':seq,'code':original['code'],'expiry':original['expiry'],'qty':qty})
+        require(sum(x['qty'] for x in result)==q,'Lotes devolvidos devem somar a quantidade do item.')
+        return result
     def return_sale(self,rid,d):
         def op(c,rid,d):
             shift=self.shift_for(c,d)
@@ -1012,7 +1044,7 @@ class Database:
             reason=txt(d.get('reason'),'Motivo da devolução')
             rows=d.get('items');require(isinstance(rows,list) and 1<=len(rows)<=99 and all(isinstance(x,dict) for x in rows),'Selecione itens da devolução.')
             keys=[integer(x.get('line'),1,99) for x in rows];require(len(set(keys))==len(keys),'Item repetido.')
-            by={x['line']:x for x in detail['items']};total=0;lines=[]
+            by={x['line']:x for x in detail['items']};total=0;lines=[];lot_map={}
             for x in rows:
                 p=by.get(x['line']);require(p,'Item não pertence à venda.')
                 q=integer(x.get('qty'),1,MAX_QTY);require(q<=p['qty']-p['returned'],'Quantidade maior que o saldo a devolver.')
@@ -1020,7 +1052,7 @@ class Database:
                 # Difference of cumulative rounded quantities ensures the final centavo is refunded exactly once.
                 val=((p['price']*(p['returned']+q)+500)//1000)-((p['price']*p['returned']+500)//1000)
                 cost=(((p['cost']*(p['restocked']+q)+500)//1000)-((p['cost']*p['restocked']+500)//1000)) if x['restock'] else 0
-                total=integer(total+val);lines.append((p,q,x['restock'],val,cost))
+                total=integer(total+val);lines.append((p,q,x['restock'],val,cost));lot_map[p['line']]=self._return_lots(p,q,x['restock'],x.get('lotSelection'))
             require(integer(d.get('expectedTotal'))==total,'Valor calculado diverge. Consulte novamente.')
             payments=d.get('payments');require(isinstance(payments,list) and len(payments)<=len(METHODS) and all(isinstance(x,dict) for x in payments),'Estorno inválido.')
             amounts={}
@@ -1045,10 +1077,11 @@ class Database:
             c.execute('INSERT INTO returns VALUES(?,?,?,?,?,?,?,?,?,?)',(*self.scope,rid,sale,shift['id'],self.terminal,self.operator,stamp,reason,total))
             for p,q,restock,val,cost in lines:
                 c.execute('INSERT INTO return_items VALUES(?,?,?,?,?,?,?,?,?)',(*self.scope,rid,sale,p['line'],q,int(restock),val,cost))
+                for x in lot_map[p['line']]:c.execute('INSERT INTO return_lot_allocations VALUES(?,?,?,?,?,?,?)',(*self.scope,rid,sale,p['line'],x['lotSeq'],x['qty']))
                 if restock:c.execute('INSERT INTO movements VALUES(?,?,?,?,?,?,?,?,?,?)',(*self.scope,new_id(),p['product'],q,'return',rid,p['line'],reason,stamp))
             for k,v in amounts.items():c.execute('INSERT INTO return_payments VALUES(?,?,?,?,?)',(*self.scope,rid,k,v))
             for x in refund_sources:c.execute('INSERT INTO credit_refund_allocations VALUES(?,?,?,?,?,?)',(*self.scope,rid,x['receipt'],sale,x['amount']))
-            return {'id':rid,'sale':sale,'total':total,'methods':amounts,'creditRefunds':refund_sources,'reason':reason,'at':stamp,'items':[{'line':p['line'],'name':p['name'],'qty':q,'unit':p['unit'],'restock':restock,'total':val} for p,q,restock,val,cost in lines],'paymentStatus':'manual_record_only','fiscalStatus':'not_issued'}
+            return {'id':rid,'sale':sale,'total':total,'methods':amounts,'creditRefunds':refund_sources,'reason':reason,'at':stamp,'items':[{'line':p['line'],'name':p['name'],'qty':q,'unit':p['unit'],'restock':restock,'total':val,'lots':lot_map[p['line']]} for p,q,restock,val,cost in lines],'paymentStatus':'manual_record_only','fiscalStatus':'not_issued'}
         return self.command('return',rid,d,op)
     def _purchase_lots(self,raw,qty):
         require(isinstance(raw,list) and len(raw)<=12 and all(isinstance(x,dict) for x in raw),'Informe até 12 lotes por produto.')

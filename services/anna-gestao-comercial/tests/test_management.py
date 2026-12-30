@@ -2,7 +2,7 @@ import tempfile,pathlib,sys,sqlite3,unittest,uuid,base64,struct,zlib
 from datetime import datetime,timezone,timedelta
 from contextlib import closing
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
-from core import Database,RuleError,SCHEMA,SCHEMA_V2,SCHEMA_V3,SCHEMA_V5,SCHEMA_V6,SCHEMA_V7,SCHEMA_V8,SCHEMA_V9,SCHEMA_V10,SCHEMA_V11,SCHEMA_V12,SCHEMA_V13,SCHEMA_V14,VERSION,ORG,STORE
+from core import Database,RuleError,SCHEMA,SCHEMA_V2,SCHEMA_V3,SCHEMA_V5,SCHEMA_V6,SCHEMA_V7,SCHEMA_V8,SCHEMA_V9,SCHEMA_V10,SCHEMA_V11,SCHEMA_V12,SCHEMA_V13,SCHEMA_V14,SCHEMA_V15,VERSION,ORG,STORE
 rid=lambda:str(uuid.uuid4())
 class Management(unittest.TestCase):
     def setUp(self):
@@ -141,7 +141,7 @@ class Management(unittest.TestCase):
             self.assertEqual(c.execute('SELECT count(*) FROM movements').fetchone()[0],2)
             self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
         db.initialize();self.assertEqual(len(list(f.parent.glob('v2.sqlite.pre-v024-*.sqlite'))),1)
-        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v15')
+        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v16')
     def test_weighted_product_sale_purchase_stock_report_and_unit_lock(self):
         p=self.db.save_product(rid(),{'sku':'PESO','name':'Banana a granel','cost':450,'price':1990,'unit':'kg'})
         self.assertEqual(p['unit'],'kg');self.assertEqual(self.db.catalog('PESO')[0]['unit'],'kg')
@@ -292,6 +292,25 @@ class Management(unittest.TestCase):
         return db.sale(rid(),{'shift':sh['shift'],'customer':customer,'dueOn':self.day,'items':[{'id':p['id'],'qty':qty,'revision':p['revision']}],'payments':[{'method':'fiado','amount':250*qty//1000}],'cashReceived':0})
     def receipt_data(self,cid,value,db=None,method='dinheiro'):
         db=db or self.db;return {'customer':cid,'amount':value,'expectedBalance':db.credit_account(cid)['balance'],'shift':db.state()['current']['shift'],'method':method}
+    def test_return_confirmed_lot_restock_and_nonrestock_preserve_projection(self):
+        self.db.purchase(rid(),self.purchase(qty=3000,update=False));p=self.db.stock_snapshot(self.p['id']);self.db.count_lots(rid(),{'id':p['id'],'expected':p['stock'],'stockVersion':p['stockVersion'],'revision':p['revision'],'previous':None,'lots':[{'code':'A','expiry':'2999-01-01','qty':2000},{'code':'B','expiry':'2999-02-01','qty':1000}],'unidentified':0,'reason':'Fictício','apply':False,'confirmed':True})
+        v=self.db.lot_projection(p['id']);sh=self.db.open(rid(),{'opening':0});sale=self.db.sale(rid(),{'shift':sh['shift'],'items':[{'id':p['id'],'qty':2000,'revision':p['revision'],'lotSelection':{'baseline':v['baseline'],'stockVersion':v['stockVersion'],'confirmed':True,'lots':[{'code':'A','expiry':'2999-01-01','qty':1000},{'code':'B','expiry':'2999-02-01','qty':1000}]}}],'payments':[{'method':'dinheiro','amount':500}],'cashReceived':500})
+        d={'sale':sale['id'],'shift':sh['shift'],'returnVersion':0,'expectedTotal':250,'items':[{'line':1,'qty':1000,'restock':True,'lotSelection':{'confirmed':True,'lots':[{'lotSeq':1,'qty':1000}]}}],'payments':[{'method':'dinheiro','amount':250}],'reason':'Retorno fictício'};key=rid();r=self.db.return_sale(key,d);self.assertEqual(r,self.db.return_sale(key,d));self.assertEqual(r['items'][0]['lots'][0]['code'],'A')
+        v=self.db.lot_projection(p['id']);self.assertTrue(v['ready']);self.assertEqual([(x['code'],x['qty']) for x in v['lots']],[('A',2000)])
+        with self.assertRaises(RuleError):self.db.return_sale(rid(),{**d,'returnVersion':1})
+        d['items']=[{'line':1,'qty':1000,'restock':False,'lotSelection':{'confirmed':True,'lots':[{'lotSeq':2,'qty':1000}]}}];d['returnVersion']=1;self.db.return_sale(rid(),d)
+        v=self.db.lot_projection(p['id']);self.assertTrue(v['ready']);self.assertEqual(v['stock'],2000)
+        self.assertEqual(self.db.recovery_copy(self.db.backup_snapshot())['counts']['return_lot_allocations'],2)
+    def test_return_unconfirmed_marks_projection_uncertain_and_v15_migration(self):
+        self.db.purchase(rid(),self.purchase(qty=2000,update=False));p=self.db.stock_snapshot(self.p['id']);self.db.count_lots(rid(),{'id':p['id'],'expected':p['stock'],'stockVersion':p['stockVersion'],'revision':p['revision'],'previous':None,'lots':[{'code':'A','expiry':'2999-01-01','qty':2000}],'unidentified':0,'reason':'Fictício','apply':False,'confirmed':True});v=self.db.lot_projection(p['id']);sh=self.db.open(rid(),{'opening':0})
+        sale=self.db.sale(rid(),{'shift':sh['shift'],'items':[{'id':p['id'],'qty':2000,'revision':p['revision'],'lotSelection':{'baseline':v['baseline'],'stockVersion':v['stockVersion'],'confirmed':True,'lots':[{'code':'A','expiry':'2999-01-01','qty':2000}]}}],'payments':[{'method':'dinheiro','amount':500}],'cashReceived':500})
+        d={'sale':sale['id'],'shift':sh['shift'],'returnVersion':0,'expectedTotal':250,'items':[{'line':1,'qty':1000,'restock':True}],'payments':[{'method':'dinheiro','amount':250}],'reason':'Retorno fictício'};self.db.return_sale(rid(),d);self.assertFalse(self.db.lot_projection(p['id'])['ready']);self.assertFalse(self.db.sale_detail(sale['id'])['items'][0]['lotHistoryComplete'])
+        with self.assertRaises(RuleError):self.db.return_sale(rid(),{**d,'returnVersion':1,'items':[{'line':1,'qty':1000,'restock':True,'lotSelection':{'confirmed':True,'lots':[{'lotSeq':1,'qty':1000}]}}]})
+        f=pathlib.Path(self.tmp.name)/'v15.sqlite'
+        with closing(sqlite3.connect(f)) as c:
+            c.executescript(SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+SCHEMA_V12+SCHEMA_V13+SCHEMA_V14+SCHEMA_V15)
+            c.execute("INSERT INTO meta VALUES('format','anna-gc-pilot-v15')");c.execute("INSERT INTO meta VALUES('instance','old-v15')");c.execute('INSERT INTO stores VALUES(?,?,?)',(ORG,STORE,'Mercado fictício'));c.commit()
+        self.assertEqual(self.db.recovery_copy(f.read_bytes())['format'],'anna-gc-pilot-v15');old=Database(f);old.initialize();self.assertEqual(old.state()['instance'],'old-v15');self.assertEqual(len(list(f.parent.glob('v15.sqlite.pre-v0229-*.sqlite'))),1)
     def test_tracked_sale_fefo_confirmed_projection_and_untracked_sale(self):
         self.db.purchase(rid(),self.purchase(qty=3000,update=False));p=self.db.catalog('7890003')[0];snap=self.db.stock_snapshot(p['id'])
         c=self.db.count_lots(rid(),{'id':p['id'],'expected':3000,'stockVersion':snap['stockVersion'],'revision':p['revision'],'previous':None,'lots':[{'code':'B','expiry':'2999-02-01','qty':1000},{'code':'A','expiry':'2999-01-01','qty':2000}],'unidentified':0,'reason':'Conferência fictícia','apply':False,'confirmed':True})

@@ -1,0 +1,2 @@
+# Beauty Pro 0.0.12 — Indicadores
+Painel administrativo por unidade, profissional e intervalo de até 31 dias: reservas por situação, atendimentos concluídos/agendados/avulsos/não comparecimento, fichas abertas ou faltantes, comandas encerradas, valores operacionais e serviços mais realizados. Agregações sobre a revisão final, sem duplicação de comanda e sem dados pessoais dos clientes. Exportação CSV em pt-BR, com proteção contra fórmulas. Valores não constituem pagamentos, receita recebida nem documentos fiscais. Nenhuma concessão ou cobrança externa.

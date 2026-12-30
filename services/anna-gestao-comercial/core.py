@@ -1,10 +1,10 @@
 """AnnA Commerce — local pilot. SQLite, no cloud, integer centavos/thousandths."""
-import hashlib, json, sqlite3, uuid, re, os, base64, struct, binascii, zlib, tempfile
+import hashlib, json, sqlite3, uuid, re, os, base64, struct, binascii, zlib, tempfile, secrets, hmac
 from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager, closing
 
-VERSION='0.2.11'
+VERSION='0.2.12'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -143,6 +143,16 @@ CREATE TABLE IF NOT EXISTS credit_refund_allocations(org TEXT NOT NULL,store TEX
 CREATE INDEX IF NOT EXISTS credit_refund_receipt ON credit_refund_allocations(org,store,receipt,sale);
 CREATE INDEX IF NOT EXISTS credit_refund_sale ON credit_refund_allocations(org,store,sale);
 """
+SCHEMA_V9="""
+CREATE TABLE IF NOT EXISTS local_operators(org TEXT NOT NULL,store TEXT NOT NULL,code TEXT NOT NULL,name TEXT NOT NULL,actor TEXT NOT NULL,role TEXT NOT NULL CHECK(role='cashier'),salt BLOB NOT NULL,pin_hash BLOB NOT NULL,active INTEGER NOT NULL CHECK(active IN (0,1)),revision INTEGER NOT NULL CHECK(revision>=1),PRIMARY KEY(org,store,code),UNIQUE(org,store,actor),FOREIGN KEY(org,store) REFERENCES stores(org,id));
+CREATE TABLE IF NOT EXISTS operator_events(org TEXT NOT NULL,store TEXT NOT NULL,id TEXT NOT NULL,operator_code TEXT NOT NULL,kind TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(org,store,id),FOREIGN KEY(org,store,operator_code) REFERENCES local_operators(org,store,code));
+"""
+def operator_code(v):
+    require(isinstance(v,str) and bool(re.fullmatch(r'[a-z0-9_-]{3,24}',v)),'Código de operador inválido. Use 3 a 24 letras minúsculas, números, hífen ou sublinhado.')
+    return v
+def pin_hash(pin,salt):
+    require(isinstance(pin,str) and bool(re.fullmatch(r'[0-9]{6,12}',pin)),'PIN deve conter de 6 a 12 dígitos.')
+    return hashlib.scrypt(pin.encode('ascii'),salt=salt,n=16384,r=8,p=1,dklen=32,maxmem=32*1024*1024)
 def local_today():
     return datetime.now(timezone(timedelta(hours=-3))).date()
 def day_range(start,end):
@@ -169,14 +179,14 @@ class Database:
             found=c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()
             if not found:
                 c.execute('PRAGMA journal_mode=WAL')
-                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+"INSERT INTO meta VALUES('format','anna-gc-pilot-v8');COMMIT;")
+                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+"INSERT INTO meta VALUES('format','anna-gc-pilot-v9');COMMIT;")
             else:
                 try: marker=c.execute("SELECT value FROM meta WHERE key='format'").fetchone()
                 except sqlite3.Error: raise RuleError('Banco não pertence ao piloto AnnA; não foi alterado.')
-                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3','anna-gc-pilot-v4','anna-gc-pilot-v5','anna-gc-pilot-v6','anna-gc-pilot-v7','anna-gc-pilot-v8'),'Banco incompatível; não foi alterado.')
-                if marker[0]!='anna-gc-pilot-v8':
+                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3','anna-gc-pilot-v4','anna-gc-pilot-v5','anna-gc-pilot-v6','anna-gc-pilot-v7','anna-gc-pilot-v8','anna-gc-pilot-v9'),'Banco incompatível; não foi alterado.')
+                if marker[0]!='anna-gc-pilot-v9':
                     # SQLite backup API captures WAL-consistent snapshot. Unique name prevents overwriting prior backups.
-                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-' if marker[0]=='anna-gc-pilot-v2' else '.pre-v025-' if marker[0]=='anna-gc-pilot-v3' else '.pre-v026-' if marker[0]=='anna-gc-pilot-v4' else '.pre-v028-' if marker[0]=='anna-gc-pilot-v5' else '.pre-v029-' if marker[0]=='anna-gc-pilot-v6' else '.pre-v0210-')+new_id()+'.sqlite')
+                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-' if marker[0]=='anna-gc-pilot-v2' else '.pre-v025-' if marker[0]=='anna-gc-pilot-v3' else '.pre-v026-' if marker[0]=='anna-gc-pilot-v4' else '.pre-v028-' if marker[0]=='anna-gc-pilot-v5' else '.pre-v029-' if marker[0]=='anna-gc-pilot-v6' else '.pre-v0210-' if marker[0]=='anna-gc-pilot-v7' else '.pre-v0212-')+new_id()+'.sqlite')
                     tmp=backup.with_suffix('.tmp')
                     try:
                         target=sqlite3.connect(tmp)
@@ -185,7 +195,7 @@ class Database:
                             require(target.execute('PRAGMA integrity_check').fetchone()[0]=='ok','Cópia anterior à atualização inválida.')
                         finally:target.close()
                         os.replace(tmp,backup)
-                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+"UPDATE meta SET value='anna-gc-pilot-v8' WHERE key='format';COMMIT;")
+                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+"UPDATE meta SET value='anna-gc-pilot-v9' WHERE key='format';COMMIT;")
                     except Exception:
                         if c.in_transaction:c.rollback()
                         if tmp.exists():tmp.unlink()
@@ -209,19 +219,21 @@ class Database:
         try:
             with closing(sqlite3.connect(':memory:')) as expected:
                 expected.executescript(SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8)
-                signature=self._schema_signature(expected)
+                signature8=self._schema_signature(expected)
+                expected.executescript(SCHEMA_V9);signature9=self._schema_signature(expected)
             c=sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro&immutable=1',uri=True)
             try:
                 c.execute('PRAGMA trusted_schema=OFF');c.execute('PRAGMA query_only=ON')
-                require(self._schema_signature(c)==signature,'Cópia com estrutura incompatível. Nenhum banco ativo foi alterado.')
-                require(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()==('anna-gc-pilot-v8',),'Versão da cópia incompatível.')
+                marker=c.execute("SELECT value FROM meta WHERE key='format'").fetchone()
+                require(marker in (('anna-gc-pilot-v8',),('anna-gc-pilot-v9',)),'Versão da cópia incompatível.')
+                require(self._schema_signature(c)==(signature8 if marker[0]=='anna-gc-pilot-v8' else signature9),'Cópia com estrutura incompatível. Nenhum banco ativo foi alterado.')
                 instance=c.execute("SELECT value FROM meta WHERE key='instance'").fetchone()
                 require(instance and isinstance(instance[0],str) and 1<=len(instance[0])<=128,'Identificação da cópia inválida.')
                 require(c.execute('SELECT 1 FROM stores WHERE org=? AND id=?',self.scope).fetchone(),'A cópia não contém esta loja.')
                 require(c.execute('PRAGMA integrity_check(1)').fetchone()==('ok',),'Cópia SQLite inconsistente.')
                 require(c.execute('PRAGMA foreign_key_check').fetchone() is None,'Cópia com registros relacionados inconsistentes.')
                 counts={name:c.execute('SELECT count(*) FROM '+name).fetchone()[0] for name in ('stores','products','sales','purchases','returns','quotes','customers','credits','credit_receipts','stock_counts')}
-                return {'counts':counts,'format':'anna-gc-pilot-v8','sameInstance':instance[0]==self.state()['instance'],'integrity':'ok'}
+                return {'counts':counts,'format':marker[0],'sameInstance':instance[0]==self.state()['instance'],'integrity':'ok'}
             finally:c.close()
         except sqlite3.Error:raise RuleError('Arquivo SQLite incompatível ou danificado. Nenhum banco ativo foi alterado.')
     def backup_snapshot(self):
@@ -252,6 +264,54 @@ class Database:
             return {**data,'file':dest.name,'directory':'recovery','activeDatabaseChanged':False}
         finally:
             if tmp and tmp.exists():tmp.unlink()
+    def operators(self):
+        with self.connect() as c:
+            return [dict(x) for x in c.execute('SELECT code,name,actor,role,active,revision FROM local_operators WHERE org=? AND store=? ORDER BY name,code',self.scope)]
+    def operator_status(self,code):
+        with self.connect() as c:
+            return as_dict(c.execute('SELECT code,name,actor,role,active,revision FROM local_operators WHERE org=? AND store=? AND code=?',(*self.scope,operator_code(code))).fetchone())
+    def operator_login(self,code,pin):
+        code=operator_code(code)
+        with self.connect() as c:
+            row=c.execute('SELECT * FROM local_operators WHERE org=? AND store=? AND code=?',(*self.scope,code)).fetchone()
+        # Unknown or disabled accounts use the same expensive derivation and generic rejection.
+        salt=row['salt'] if row else b'\x00'*16
+        digest=pin_hash(pin,salt)
+        valid=hmac.compare_digest(digest,row['pin_hash'] if row else b'\x00'*32)
+        require(row and row['active'] and valid,'Código ou PIN inválido.')
+        return {k:row[k] for k in ('code','name','actor','role','revision')}
+    def operator_create(self,d):
+        code=operator_code(d.get('code'));name=txt(d.get('name'),'Nome',80)
+        salt=secrets.token_bytes(16);digest=pin_hash(d.get('pin'),salt);actor='pdv-user-'+code
+        with self.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            try:
+                require(not c.execute('SELECT 1 FROM local_operators WHERE org=? AND store=? AND code=?',(*self.scope,code)).fetchone(),'Código de operador já cadastrado.')
+                require(actor!=self.operator,'Código reservado.')
+                c.execute('INSERT INTO local_operators VALUES(?,?,?,?,?,?,?,?,?,?)',(*self.scope,code,name,actor,'cashier',salt,digest,1,1))
+                c.execute('INSERT INTO operator_events VALUES(?,?,?,?,?,?,?)',(*self.scope,new_id(),code,'created',self.operator,now()))
+                c.commit()
+            except: c.rollback();raise
+        return self.operator_status(code)
+    def operator_update(self,d):
+        code=operator_code(d.get('code'));action=d.get('action')
+        require(action in ('disable','enable','reset-pin'),'Ação inválida.')
+        with self.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            try:
+                row=c.execute('SELECT * FROM local_operators WHERE org=? AND store=? AND code=?',(*self.scope,code)).fetchone()
+                require(row and integer(d.get('revision'),1)==row['revision'],'Cadastro alterado. Recarregue a lista.')
+                require(not c.execute('SELECT 1 FROM shifts WHERE org=? AND store=? AND operator=? AND closed_at IS NULL',(*self.scope,row['actor'])).fetchone(),'Encerre o turno deste operador antes de alterar seu acesso.')
+                if action=='reset-pin':
+                    salt=secrets.token_bytes(16);digest=pin_hash(d.get('pin'),salt)
+                    c.execute('UPDATE local_operators SET salt=?,pin_hash=?,revision=revision+1 WHERE org=? AND store=? AND code=?',(salt,digest,*self.scope,code))
+                else:
+                    active=int(action=='enable');require(active!=row['active'],'Operador já está neste estado.')
+                    c.execute('UPDATE local_operators SET active=?,revision=revision+1 WHERE org=? AND store=? AND code=?',(active,*self.scope,code))
+                c.execute('INSERT INTO operator_events VALUES(?,?,?,?,?,?,?)',(*self.scope,new_id(),code,action,self.operator,now()))
+                c.commit()
+            except: c.rollback();raise
+        return self.operator_status(code)
     def command(self,kind,rid,data,fn):
         rid=request_id(rid);digest=hashlib.sha256(canonical({'kind':kind,'data':data,'terminal':self.terminal,'operator':self.operator}).encode()).hexdigest()
         with self.connect() as c:

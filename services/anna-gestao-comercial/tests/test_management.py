@@ -2,7 +2,7 @@ import tempfile,pathlib,sys,sqlite3,unittest,uuid,base64,struct,zlib
 from datetime import datetime,timezone,timedelta
 from contextlib import closing
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
-from core import Database,RuleError,SCHEMA,SCHEMA_V2,SCHEMA_V3,SCHEMA_V5,SCHEMA_V6,SCHEMA_V7,SCHEMA_V8,SCHEMA_V9,SCHEMA_V10,SCHEMA_V11,SCHEMA_V12,VERSION,ORG,STORE
+from core import Database,RuleError,SCHEMA,SCHEMA_V2,SCHEMA_V3,SCHEMA_V5,SCHEMA_V6,SCHEMA_V7,SCHEMA_V8,SCHEMA_V9,SCHEMA_V10,SCHEMA_V11,SCHEMA_V12,SCHEMA_V13,VERSION,ORG,STORE
 rid=lambda:str(uuid.uuid4())
 class Management(unittest.TestCase):
     def setUp(self):
@@ -141,7 +141,7 @@ class Management(unittest.TestCase):
             self.assertEqual(c.execute('SELECT count(*) FROM movements').fetchone()[0],2)
             self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
         db.initialize();self.assertEqual(len(list(f.parent.glob('v2.sqlite.pre-v024-*.sqlite'))),1)
-        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v13')
+        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v14')
     def test_weighted_product_sale_purchase_stock_report_and_unit_lock(self):
         p=self.db.save_product(rid(),{'sku':'PESO','name':'Banana a granel','cost':450,'price':1990,'unit':'kg'})
         self.assertEqual(p['unit'],'kg');self.assertEqual(self.db.catalog('PESO')[0]['unit'],'kg')
@@ -292,6 +292,30 @@ class Management(unittest.TestCase):
         return db.sale(rid(),{'shift':sh['shift'],'customer':customer,'dueOn':self.day,'items':[{'id':p['id'],'qty':qty,'revision':p['revision']}],'payments':[{'method':'fiado','amount':250*qty//1000}],'cashReceived':0})
     def receipt_data(self,cid,value,db=None,method='dinheiro'):
         db=db or self.db;return {'customer':cid,'amount':value,'expectedBalance':db.credit_account(cid)['balance'],'shift':db.state()['current']['shift'],'method':method}
+    def test_lot_count_snapshot_optional_reconcile_and_stale(self):
+        self.db.purchase(rid(),self.purchase(qty=3000,update=False));p=self.db.catalog('7890003')[0]
+        snap=self.db.stock_snapshot(p['id']);d={'id':p['id'],'expected':snap['stock'],'stockVersion':snap['stockVersion'],'revision':snap['revision'],'previous':None,'lots':[{'code':'A','expiry':self.day,'qty':1000},{'code':'B','expiry':'','qty':1000}],'unidentified':0,'reason':'Conferência de lotes fictícia','apply':False,'confirmed':True}
+        key=rid();a=self.db.count_lots(key,d);self.assertEqual(a,self.db.count_lots(key,d));self.assertEqual((a['total'],a['stock'],a['delta']),(2000,3000,-1000))
+        with self.assertRaises(RuleError):self.db.count_lots(rid(),d)
+        r=self.db.lot_count_history(p['id']);self.assertFalse(r['latest']['stale']);self.assertEqual(r['latest']['total'],2000)
+        b=self.db.count_lots(rid(),{**d,'previous':a['id'],'apply':True});self.assertEqual(b['stock'],2000)
+        r=self.db.lot_count_history(p['id']);self.assertFalse(r['latest']['stale']);self.assertEqual(len(r['history']),2);self.assertEqual(r['latest']['applied'],1)
+        self.sale();r=self.db.lot_count_history(p['id']);self.assertTrue(r['latest']['stale']);self.assertEqual(r['stock'],1000);self.assertEqual(r['latest']['total'],2000)
+        with self.assertRaises(RuleError):self.db.count_lots(rid(),{**d,'previous':b['id']})
+        other=Database(self.path,org='other',store='other');other.initialize()
+        with self.assertRaises(RuleError):other.lot_count_history(p['id'])
+        self.assertEqual(self.db.recovery_copy(self.db.backup_snapshot())['counts']['lot_checks'],2)
+    def test_lot_count_requires_confirmation_validates_qty_and_v13_upgrade(self):
+        p=self.db.stock_snapshot(self.p['id']);d={'id':p['id'],'expected':p['stock'],'stockVersion':p['stockVersion'],'revision':p['revision'],'previous':None,'lots':[{'code':'A','qty':0}],'unidentified':0,'reason':'Fictício','apply':False,'confirmed':True}
+        for change in ({'confirmed':False},{'unidentified':-1},{'lots':[{'code':'A','qty':1},{'code':'a','qty':1}]},{'lots':[{'code':'A','qty':1,'expiry':'2026-02-30'}]}):
+            with self.assertRaises(RuleError):self.db.count_lots(rid(),{**d,**change})
+        self.assertEqual(self.db.lot_count_history(p['id'])['history'],[])
+        f=pathlib.Path(self.tmp.name)/'v13.sqlite'
+        with closing(sqlite3.connect(f)) as c:
+            c.executescript(SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+SCHEMA_V12+SCHEMA_V13)
+            c.execute("INSERT INTO meta VALUES('format','anna-gc-pilot-v13')");c.execute("INSERT INTO meta VALUES('instance','old-v13')");c.execute('INSERT INTO stores VALUES(?,?,?)',(ORG,STORE,'Mercado fictício'));c.commit()
+        self.assertEqual(self.db.recovery_copy(f.read_bytes())['format'],'anna-gc-pilot-v13');old=Database(f);old.initialize();self.assertEqual(old.state()['instance'],'old-v13')
+        self.assertEqual(len(list(f.parent.glob('v13.sqlite.pre-v0227-*.sqlite'))),1)
     def test_purchase_lots_traceability_multiple_expiry_scope_and_stock(self):
         d=self.purchase(qty=3000,document='FICT-LOTES',update=False)
         d['items'][0]['lots']=[{'code':'L-ANTIGO','expiry':'2020-01-01','qty':1000},{'code':'L-ATUAL','expiry':self.day,'qty':1000},{'code':'L-SEM','expiry':'','qty':1000}]

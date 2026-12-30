@@ -1,8 +1,10 @@
-# AnnA Gestão Comercial — v0.1.0 (GC-00/01/02, piloto técnico)
+# AnnA Gestão Comercial — v0.2.0 (GC-03 inicial, piloto técnico)
 Base do Plano Diretor AO-GC-PD-001 v1.0, 29/12/2026. Módulo comercial operacional, não substitui AnnA Business. 
 **Este pacote é um piloto exclusivamente fictício, sem liberação de lojas, emissão fiscal, pagamento real ou cobrança.** Não use informações de clientes.
  
-## Pacote portátil para Windows (revisão P1)
+## Pacote portátil para Windows
+
+**Atualização v0.2.0:** encerre o piloto anterior (inclusive o terminal) antes de extrair e abrir a nova versão em outra pasta. Na abertura o banco v1 é copiado pela API de backup SQLite para arquivo único `.pre-v020-*.sqlite` e recebe somente tabelas e índices aditivos, com validação de integridade da cópia. A versão antiga rejeita o banco atualizado para evitar gravar em schema incompatível. Preserve a cópia; não substitua o banco ativo sem conferência autorizada.
 O ZIP portátil contém Python oficial embutido, SQLite e aplicação. Extraia todo o pacote e abra `INICIAR-PDV.cmd`, sem instalar Python ou baixar dependências durante a execução. Escolha x64 ou x86 de acordo com seu Windows (sistemas antigos fora de suporte não homologados). O caminho do banco não muda. O empacotamento reproduzível fica em `packaging/build_windows.py`, com SHA-256 oficial verificado de Python 3.14.11. O workflow Windows verifica integridade, inicializador e testes no interpretador embutido. Não é ainda o instalador definitivo nem liberação comercial.
 
 ## PDV Lite localhost (código-fonte)
@@ -18,6 +20,12 @@ Python 3.11+ (biblioteca padrão), navegador existente e SQLite. Não requer Ele
 
 A aplicação é local, vinculada a 127.0.0.1, sem CORS e autenticada por token temporário gerado a cada execução (fragmento de URL, não logado pelo HTTP); usa somente um operador, loja e organização fictícios. O acesso por URL/token é exclusivamente para validar o MVP. Login central Portal, provisionamento offline assinado, perfis operacionais reais, credenciais individuais e revogação são requisitos anteriores ao piloto com terceiros. Não publicar o servidor na LAN/Internet nesta versão.
  
+## Gestão de compras, formação de preços e relatórios (GC-03 inicial)
+- Compras: fornecedor, nota fiscal de compra opcional como referência (não emissão nem validação fiscal), itens, quantidade decimal, custo unitário; confirmar gera entradas atômicas no estoque e histórico de compras. Documento repetido pelo mesmo fornecedor é bloqueado. Atualizar custo cadastrado é opcional, nunca altera o preço de venda. NF sem vínculo no cadastro de produtos continua permitida.
+- Produtos: preço direto em R$, acréscimo (markup) ou margem sobre venda. O servidor calcula e valida o preço; custo e preço históricos das vendas anteriores não mudam.
+- Relatórios: até 31 dias (horário de Brasília), filtro por PDV e operador, vendas, meios registrados manualmente, custo histórico, margem bruta, ranking até 100 produtos, saldo negativo atual, CSV gerencial com proteção de células de texto. A lista de compras tem até 200 entradas por consulta; busca por período. Os totais de venda não são liquidação financeira real.
+- Ainda não há importação XML, reversões, inventário formal ou fiado; não confundir referência da NF com emissão fiscal. Não há sincronização ou autenticação produtiva.
+
 ## Limites técnicos e auditoria (GC-00)
 - Portal/Master mantém identidade, concessões e escopo de organização; não criamos login paralelo produtivo. Loja local mantém sua atividade. Nenhuma migration ou concessão em Neon/Portal foi aplicada.
 - Business: `app/business/db/011-catalog.sql` e 012 (catálogo e preços centrais), 021/024 (liquidação/fluxo), 041–043 (estoque central), 032–034 e 097 (fiscal), 079 (concessão), 084/086/087/088 (comandos idempotentes). Gestão não replica razão contábil/licenças; diário local e outbox ainda sem transporte, para integração futura explicitamente autorizada.
@@ -25,7 +33,7 @@ A aplicação é local, vinculada a 127.0.0.1, sem CORS e autenticada por token 
 - Beauty Pro: `services/anna-barber/src/readiness.mjs` exporta `anna.commercial.attendance-draft.v1`, com escopo, chave idempotente, serviços, totais, estado draft_only e sem pagamento/fiscal. O piloto implementa apenas validador puro de prévia de comanda (sem gravação, importação real ou baixa); mapeamento autenticado UUID organização/unidade para loja será necessário.
 - SQLite: transação BEGIN IMMEDIATE, WAL e synchronous FULL, foreign keys e escopo composto loja/organização. Venda, itens congelados, pagamento, estoque, comando idempotente, outbox e auditoria são uma única transação. Quantidades em milésimos; dinheiro em centavos inteiros, arredondado por linha. Não zerar saldo negativo. Repetição do mesmo código devolve a mesma resposta; colisão com outro conteúdo é rejeitada. A interface mantém o comando incerto para recuperação manual (não gera nova venda); o identificador do banco impede reenvio a outro banco. Perda total do armazenamento do navegador exige conferência antes de reiniciar operação.
 - Cadastro e movimento de estoque sem NF são previstos para o piloto. Múltiplos pagamentos e troco estão implementados no domínio, mas na tela inicial há uma forma por venda. Não há TEF, Pix real, fiado, impressão fiscal ou sincronização ativa. O comprovante é gerencial, impressão pelo navegador, não homologação física.
-- Não há exclusão de venda/estoque nem alteração retroativa de preços de venda. Reversões/estornos, compras, XML e inventário formal são próximas etapas, não procedimentos improvisados.
+- Não há exclusão de venda/estoque nem alteração retroativa de preços de venda. Reversões/estornos, importação XML e inventário formal são próximas etapas, não procedimentos improvisados.
 
 ## Testes
 `python -m unittest discover -s tests -v`. Testes browser: `npm ci` (dependência de desenvolvimento apenas), `npx playwright-core install chromium`, `npm run test:browser`. CI automatiza. Benchmark opcional: `python tests/benchmark.py` (20 mil produtos, mil vendas e fechamento; medida sintética, não certifica PC fraco). Os testes usam apenas banco temporário e localhost. Nenhuma chave/conta externa.

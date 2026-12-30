@@ -1,7 +1,7 @@
 """Create a portable, hash-pinned Windows pilot package; no pip or OS installation."""
 import argparse, hashlib, io, json, pathlib, struct, urllib.request, zipfile, shutil
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-VERSION='0.1.0'
+VERSION='0.2.0'
 RUNTIME='3.14.11'
 PROFILES={
  'x64':('amd64','52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964',0x8664),
@@ -22,7 +22,7 @@ if errorlevel 1 (
   exit /b 1
 )
 """
-README="""AnnA PDV Lite - piloto portátil Windows (v0.1.0, revisão P1)
+README="""AnnA PDV Lite - piloto portátil Windows (v0.2.0, compras e relatórios)
 ================================================================
 1. Extraia o ZIP COMPLETO em uma pasta local (não abra diretamente no ZIP).
 2. Dê dois cliques em INICIAR-PDV.cmd.
@@ -34,7 +34,9 @@ Windows 10/11 compatível com a arquitetura do pacote; sistemas antigos sem supo
 não foram homologados. Use x64 para Windows 64 bits e x86 para Windows 32 bits.
 O interpretador Python oficial é incluído na pasta runtime, com sua licença.
 O arquivo piloto padrão permanece em %USERPROFILE%\\.anna-gc-piloto\\pilot.sqlite.
-Se você já usou a versão anterior, o mesmo banco é mantido. Nenhuma base é fornecida
+Encerre totalmente o piloto anterior antes de abrir este. O mesmo banco é mantido;
+a primeira abertura gera uma cópia consistente anterior à migração, sem sobrescrever
+cópias antigas. O piloto antigo não deve ser reaberto sobre o banco atualizado. Nenhuma base é fornecida
 no pacote e nenhuma venda ou configuração real é habilitada.
 
 Somente dados fictícios; pagamentos e impressão são simulados/gerenciais.
@@ -44,7 +46,7 @@ A aplicação não deve ser exposta na rede. Instalador definitivo, assinatura d
 pacotes e homologação de hardware físico são etapas futuras.
 
 Origem Python: https://www.python.org/downloads/release/python-31411/
-Código da aplicação: AnnA One, Gestão Comercial v0.1.0.
+Código da aplicação: AnnA One, Gestão Comercial v0.2.0.
 """
 def machine(binary):
     assert binary[:2]==b'MZ'
@@ -83,7 +85,7 @@ def build(arch,output,local_dir=None):
             out.write(ROOT/n,prefix+'app/'+n)
         for n in sorted((ROOT/'web').glob('*')):
             if n.is_file():out.write(n,prefix+'app/web/'+n.name)
-        for n in ('test_core.py','test_http.py','benchmark.py'):
+        for n in ('test_core.py','test_http.py','test_management.py','benchmark.py'):
             out.write(ROOT/'tests'/n,prefix+'app/tests/'+n)
         out.writestr(prefix+'INICIAR-PDV.cmd',LAUNCHER.replace('\n','\r\n').encode('ascii'))
         out.writestr(prefix+'LEIA-ME.txt',README.replace('\n','\r\n').encode('utf-8-sig'))

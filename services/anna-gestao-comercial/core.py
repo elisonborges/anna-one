@@ -1,9 +1,10 @@
 """AnnA Gestão Comercial — local pilot. SQLite, no cloud, integer centavos/thousandths."""
-import hashlib, json, sqlite3, uuid, re
-from datetime import datetime, timezone
+import hashlib, json, sqlite3, uuid, re, os
+from pathlib import Path
+from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager
 
-VERSION='0.1.0'
+VERSION='0.2.0'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -63,6 +64,24 @@ CREATE INDEX product_name ON products(org,store,active,name);
 CREATE INDEX sales_shift ON sales(org,store,shift);
 """
 
+# Additive second release. Keep v1 layout and commands untouched.
+SCHEMA_V2="""
+CREATE TABLE IF NOT EXISTS purchases(org TEXT NOT NULL,store TEXT NOT NULL,id TEXT NOT NULL,supplier TEXT NOT NULL,doc TEXT,doc_key TEXT,received_at TEXT NOT NULL,total INTEGER NOT NULL CHECK(total>=0),operator TEXT NOT NULL,PRIMARY KEY(org,store,id),FOREIGN KEY(org,store) REFERENCES stores(org,id));
+CREATE UNIQUE INDEX IF NOT EXISTS purchase_document_unique ON purchases(org,store,doc_key) WHERE doc_key IS NOT NULL;
+CREATE TABLE IF NOT EXISTS purchase_items(org TEXT NOT NULL,store TEXT NOT NULL,purchase TEXT NOT NULL,line INTEGER NOT NULL,product TEXT NOT NULL,sku TEXT NOT NULL,name TEXT NOT NULL,qty INTEGER NOT NULL CHECK(qty>0),unit_cost INTEGER NOT NULL CHECK(unit_cost>=0),total INTEGER NOT NULL CHECK(total>=0),price_revision INTEGER NOT NULL,PRIMARY KEY(org,store,purchase,line),FOREIGN KEY(org,store,purchase) REFERENCES purchases(org,store,id),FOREIGN KEY(org,store,product) REFERENCES products(org,store,id));
+CREATE INDEX IF NOT EXISTS sales_date ON sales(org,store,created_at,terminal,operator);
+CREATE INDEX IF NOT EXISTS purchase_date ON purchases(org,store,received_at);
+"""
+def day_range(start,end):
+    try:
+        a=date.fromisoformat(start);b=date.fromisoformat(end)
+    except (ValueError,TypeError):raise RuleError('Informe datas no formato válido.')
+    require(a.isoformat()==start and b.isoformat()==end and 0<=(b-a).days<=30,'Escolha período de até 31 dias.')
+    # Pilot operates in Brasília UTC−03; convert boundaries to UTC consistently.
+    tz=timezone(timedelta(hours=-3))
+    return (datetime.combine(a,datetime.min.time(),tz).astimezone(timezone.utc).isoformat(timespec='milliseconds'),datetime.combine(b+timedelta(days=1),datetime.min.time(),tz).astimezone(timezone.utc).isoformat(timespec='milliseconds'))
+
+
 class Database:
     def __init__(self,path,org=ORG,store=STORE,terminal=TERMINAL,operator=OPERATOR):
         self.path=str(path); self.scope=(ident(org),ident(store)); self.terminal=ident(terminal);self.operator=ident(operator)
@@ -77,11 +96,27 @@ class Database:
             found=c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()
             if not found:
                 c.execute('PRAGMA journal_mode=WAL')
-                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+"INSERT INTO meta VALUES('format','anna-gc-pilot-v1');COMMIT;")
+                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+"INSERT INTO meta VALUES('format','anna-gc-pilot-v2');COMMIT;")
             else:
                 try: marker=c.execute("SELECT value FROM meta WHERE key='format'").fetchone()
                 except sqlite3.Error: raise RuleError('Banco não pertence ao piloto AnnA; não foi alterado.')
-                require(marker and marker[0]=='anna-gc-pilot-v1','Banco incompatível; não foi alterado.')
+                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2'),'Banco incompatível; não foi alterado.')
+                if marker[0]=='anna-gc-pilot-v1':
+                    # SQLite backup API captures WAL-consistent snapshot. Unique name prevents overwriting prior backups.
+                    path=Path(self.path);backup=path.with_name(path.name+'.pre-v020-'+new_id()+'.sqlite')
+                    tmp=backup.with_suffix('.tmp')
+                    try:
+                        target=sqlite3.connect(tmp)
+                        try:
+                            c.backup(target)
+                            require(target.execute('PRAGMA integrity_check').fetchone()[0]=='ok','Cópia anterior à atualização inválida.')
+                        finally:target.close()
+                        os.replace(tmp,backup)
+                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+"UPDATE meta SET value='anna-gc-pilot-v2' WHERE key='format';COMMIT;")
+                    except Exception:
+                        if c.in_transaction:c.rollback()
+                        if tmp.exists():tmp.unlink()
+                        raise
             c.execute('BEGIN IMMEDIATE')
             try:
                 c.execute("INSERT OR IGNORE INTO meta VALUES('instance',?)",(new_id(),))
@@ -123,6 +158,10 @@ class Database:
     def save_product(self,rid,d):
         def op(c,rid,d):
             sku=txt(d.get('sku'),'Código',64);name=txt(d.get('name'),'Nome');cost=integer(d.get('cost'));price=integer(d.get('price'))
+            mode=d.get('pricingMode','manual')
+            require(mode in ('manual','markup','margin'),'Modo de preço inválido.')
+            if mode!='manual':
+                require(price==price_by_percent(cost,integer(d.get('percentBps'),0,100000),mode),'Preço calculado divergente. Revise a margem.')
             pid=d.get('id')
             if pid:
                 p=self.product(c,pid);require(integer(d.get('revision'),1)==p['revision'],'Cadastro alterado; atualize a tela.')
@@ -211,6 +250,58 @@ class Database:
             for method,value in amounts.items():c.execute('INSERT INTO payments VALUES(?,?,?,?,?)',(*self.scope,rid,method,value))
             return {'id':rid,'shift':s['id'],'total':total,'payments':amounts,'change':received-amounts.get('dinheiro',0),'warnings':warnings,'items':receipt,'fiscalStatus':'not_issued','paymentStatus':'manual_record_only'}
         return self.command('sale',rid,d,op)
+    def purchase(self,rid,d):
+        def op(c,rid,d):
+            supplier=txt(d.get('supplier'),'Fornecedor')
+            raw=d.get('document','')
+            require(isinstance(raw,str) and len(raw.strip())<=100,'Referência da nota inválida.')
+            document=raw.strip() or None
+            key=(supplier.casefold()+'|'+document.casefold()) if document else None
+            if key:require(not c.execute('SELECT 1 FROM purchases WHERE org=? AND store=? AND doc_key=?',(*self.scope,key)).fetchone(),'Documento já recebido para esse fornecedor.')
+            items=d.get('items')
+            require(isinstance(items,list) and 1<=len(items)<=99 and all(isinstance(x,dict) for x in items),'Informe itens da compra.')
+            ids=[ident(x.get('id')) for x in items]
+            require(len(set(ids))==len(ids),'Agrupe o mesmo produto em uma linha.')
+            lines=[];total=0
+            for item in items:
+                p=self.product(c,item['id']);q=integer(item.get('qty'),1,MAX_QTY);cost=integer(item.get('unitCost'));sub=amount(cost,q)
+                require(type(item.get('updateCost')) is bool,'Informe se deseja atualizar o custo.')
+                require(type(item.get('revision')) is int and item['revision']==p['revision'],'Produto alterado; atualize os itens da entrada.')
+                total=integer(total+sub);lines.append((p,q,cost,sub,item['updateCost']))
+            stamp=now();c.execute('INSERT INTO purchases VALUES(?,?,?,?,?,?,?,?,?)',(*self.scope,rid,supplier,document,key,stamp,total,self.operator))
+            receipt=[]
+            for n,(p,q,cost,sub,update) in enumerate(lines,1):
+                rev=p['revision']
+                if update and cost!=p['cost']:
+                    rev+=1;c.execute('UPDATE products SET cost=?,revision=? WHERE org=? AND store=? AND id=?',(cost,rev,*self.scope,p['id']))
+                    c.execute('INSERT INTO price_history VALUES(?,?,?,?,?,?,?)',(*self.scope,p['id'],rev,cost,p['price'],stamp))
+                c.execute('INSERT INTO purchase_items VALUES(?,?,?,?,?,?,?,?,?,?,?)',(*self.scope,rid,n,p['id'],p['sku'],p['name'],q,cost,sub,rev))
+                c.execute('INSERT INTO movements VALUES(?,?,?,?,?,?,?,?,?,?)',(*self.scope,new_id(),p['id'],q,'purchase',rid,n,'Entrada comercial',stamp))
+                receipt.append({'id':p['id'],'name':p['name'],'qty':q,'unitCost':cost,'total':sub,'stock':self.stock(c,p['id']),'revision':rev})
+            return {'id':rid,'supplier':supplier,'document':document,'total':total,'items':receipt,'fiscalStatus':'reference_only','at':stamp}
+        return self.command('purchase',rid,d,op)
+    def purchase_history(self,start,end):
+        a,b=day_range(start,end)
+        with self.connect() as c:
+            return [dict(x) for x in c.execute('SELECT id,supplier,doc,received_at,total,operator FROM purchases WHERE org=? AND store=? AND received_at>=? AND received_at<? ORDER BY received_at DESC LIMIT 200',(*self.scope,a,b))]
+    def sales_report(self,start,end,terminal='',operator=''):
+        a,b=day_range(start,end)
+        if terminal:ident(terminal)
+        if operator:ident(operator)
+        with self.connect() as c:
+            args=[*self.scope,a,b,terminal,terminal,operator,operator]
+            base="s.org=? AND s.store=? AND s.created_at>=? AND s.created_at<? AND (?='' OR s.terminal=?) AND (?='' OR s.operator=?)"
+            # Sales aggregate independent of items/payment multiplicity.
+            allsales=c.execute('SELECT count(*) count,COALESCE(sum(total),0) gross FROM sales s WHERE '+base,args).fetchone()
+            pay=c.execute('SELECT p.method,sum(p.amount) total FROM sales s JOIN payments p ON p.org=s.org AND p.store=s.store AND p.sale=s.id WHERE '+base+' GROUP BY p.method',args).fetchall()
+            groups=c.execute('SELECT s.terminal,s.operator,count(*) sales,sum(s.total) gross FROM sales s WHERE '+base+' GROUP BY s.terminal,s.operator ORDER BY gross DESC',args).fetchall()
+            product=c.execute('SELECT i.product, i.sku, max(i.name) name,sum(i.qty) qty,sum(i.total) gross,sum((i.unit_cost*i.qty+500)/1000) cost FROM sales s JOIN sale_items i ON i.org=s.org AND i.store=s.store AND i.sale=s.id WHERE '+base+' GROUP BY i.product,i.sku ORDER BY qty DESC,i.sku LIMIT 100',args).fetchall()
+            costs=c.execute('SELECT COALESCE(sum((i.unit_cost*i.qty+500)/1000),0) cost FROM sales s JOIN sale_items i ON i.org=s.org AND i.store=s.store AND i.sale=s.id WHERE '+base,args).fetchone()
+            methods={m:0 for m in sorted(METHODS)};methods.update({x['method']:x['total'] for x in pay})
+            # options are scoped, and independent of selected filter.
+            options=c.execute('SELECT DISTINCT terminal,operator FROM sales WHERE org=? AND store=? AND created_at>=? AND created_at<?',(*self.scope,a,b)).fetchall()
+            negatives=c.execute('SELECT p.sku,p.name,sum(m.delta) stock FROM products p JOIN movements m ON m.org=p.org AND m.store=p.store AND m.product=p.id WHERE p.org=? AND p.store=? AND p.active=1 GROUP BY p.id,p.sku,p.name HAVING sum(m.delta)<0 ORDER BY stock,p.sku LIMIT 100',self.scope).fetchall()
+            return {'start':start,'end':end,'sales':allsales['count'],'gross':allsales['gross'],'cost':costs['cost'],'grossMargin':allsales['gross']-costs['cost'],'methods':methods,'groups':[dict(x) for x in groups],'products':[dict(x) for x in product],'terminals':sorted({x['terminal'] for x in options}),'operators':sorted({x['operator'] for x in options}),'negativeStock':[dict(x) for x in negatives]}
     def import_draft_preview(self,d):
         """Validate a Beauty Pro draft; only preview, never post or create a sale."""
         require(isinstance(d,dict) and d.get('schema')=='anna.commercial.attendance-draft.v1' and d.get('source')=='anna-barber' and d.get('status')=='draft_only' and d.get('currency')=='BRL' and d.get('paymentStatus')=='not_registered' and d.get('fiscalStatus')=='not_issued','Comanda incompatível.')

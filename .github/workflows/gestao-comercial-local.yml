@@ -30,3 +30,4 @@ jobs:
       - run: npx playwright-core install --with-deps chromium
       - run: npm run test:browser
       - run: node tests/implantacao-browser.mjs
+      - run: node tests/managed-browser.mjs

@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager
 
-VERSION='0.2.6'
+VERSION='0.2.7'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -433,8 +433,9 @@ class Database:
             raw=d.get('document','')
             require(isinstance(raw,str) and len(raw.strip())<=100,'Referência da nota inválida.')
             document=raw.strip() or None
-            key=(supplier.casefold()+'|'+document.casefold()) if document else None
-            if key:require(not c.execute('SELECT 1 FROM purchases WHERE org=? AND store=? AND doc_key=?',(*self.scope,key)).fetchone(),'Documento já recebido para esse fornecedor.')
+            is_nfe=bool(document and re.fullmatch(r'[0-9]{44}',document))
+            key=('nfe:'+document if is_nfe else supplier.casefold()+'|'+document.casefold()) if document else None
+            if key:require(not c.execute('SELECT 1 FROM purchases WHERE org=? AND store=? AND (doc_key=? OR (?=1 AND doc=?))',(*self.scope,key,int(is_nfe),document)).fetchone(),'Documento já recebido nesta loja.' if is_nfe else 'Documento já recebido para esse fornecedor.')
             items=d.get('items')
             require(isinstance(items,list) and 1<=len(items)<=99 and all(isinstance(x,dict) for x in items),'Informe itens da compra.')
             ids=[ident(x.get('id')) for x in items]

@@ -43,3 +43,12 @@ header .brand{flex:0 1 auto;min-width:0}.brand>div{min-width:0}.brand strong{whi
 /* Devoluções: seleção do comprovante, quantidades e estornos manuais. */
 .return-line{display:grid;grid-template-columns:minmax(0,1fr) minmax(74px,100px);gap:7px;padding:9px;border-bottom:1px solid #dee8f1;align-items:center}
 .return-line small{display:block;overflow-wrap:anywhere;color:#536b82}.return-line label{font-size:12px}.return-line .update{grid-column:1/-1;display:flex;gap:5px;align-items:center;margin:0}.return-line .update input{width:auto}.return-pay-line{display:grid;grid-template-columns:minmax(0,1fr) 100px;gap:8px;align-items:center;margin-bottom:6px}#return-list,#return-items,#return-history{max-height:340px;overflow:auto}#return-fields h3{margin-top:12px}#return-code{min-width:0}
+
+/* XML NF-e: revisão e vínculo explícito, sem gravar ao abrir arquivo. */
+.xml-import summary{cursor:pointer;font-weight:750;color:#0c2646}
+.xml-import[open] summary{margin-bottom:8px}
+#xml-key{font-size:13px;overflow-wrap:anywhere}
+#xml-lines{max-height:420px;overflow:auto;margin-top:8px}
+.xml-line{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;padding:10px;border-bottom:1px solid #dce6ee}
+.xml-line>div:first-child,.xml-line>small,.xml-line>select,.xml-search{grid-column:1/-1}.xml-line small{display:block;color:#4e647b;overflow-wrap:anywhere}
+.xml-search{display:flex;gap:6px}.xml-search input{min-width:0}.xml-line label{font-size:12px}

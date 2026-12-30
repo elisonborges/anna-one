@@ -7,6 +7,7 @@ keep_vars = true
 [vars]
 PILOT_ORGANIZATION_ID = "2a17b944-5d32-426a-b73d-8ae2a870db86"
 PILOT_ADMIN_ENABLED = "false"
+PILOT_PROFESSIONAL_ENABLED = "false"
 
 [[services]]
 binding = "MASTER_AUTH"

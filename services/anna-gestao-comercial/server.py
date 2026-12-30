@@ -29,11 +29,18 @@ def make_server(db,token,port=0):
             if not self.authorized():return self.send(401,{'error':'Abra pelo link privado do piloto.'})
             if u.path=='/api/state':return self.send(200,db.state())
             if u.path=='/api/catalog':return self.send(200,db.catalog(parse_qs(u.query).get('q',[''])[0]))
+            q=parse_qs(u.query)
+            if u.path in ('/api/report','/api/purchases'):
+                try:
+                    a=q.get('start',[''])[0];b=q.get('end',[''])[0]
+                    result=db.sales_report(a,b,q.get('terminal',[''])[0],q.get('operator',[''])[0]) if u.path=='/api/report' else db.purchase_history(a,b)
+                    return self.send(200,result)
+                except RuleError as e:return self.send(400,{'error':str(e)})
             return self.send(404,{'error':'Rota inexistente.'})
         def do_POST(self):
             if not self.authorized():return self.send(401,{'error':'Acesso não autorizado.'})
             if self.headers.get('Origin')!=f'http://127.0.0.1:{self.server.server_port}' or self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.send(403,{'error':'Origem ou formato inválido.'})
-            commands={'/api/open':db.open,'/api/close':db.close,'/api/cash':db.cash,'/api/sale':db.sale,'/api/product':db.save_product,'/api/adjust':db.adjust,'/api/customer':db.save_customer}
+            commands={'/api/open':db.open,'/api/close':db.close,'/api/cash':db.cash,'/api/sale':db.sale,'/api/product':db.save_product,'/api/adjust':db.adjust,'/api/customer':db.save_customer,'/api/purchase':db.purchase}
             if self.path not in commands:return self.send(404,{'error':'Rota indisponível.'})
             try:
                 size=int(self.headers.get('Content-Length','0')); 

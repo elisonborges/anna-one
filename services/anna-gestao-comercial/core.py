@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager, closing
 
-VERSION='0.2.14'
+VERSION='0.2.15'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -687,7 +687,7 @@ class Database:
                 except (TypeError,ValueError):raise RuleError('Informe vencimento válido.')
                 require(due_date.isoformat()==d.get('dueOn') and local_today()<=due_date<=local_today()+timedelta(days=365),'Vencimento deve estar nos próximos 365 dias.')
                 due=due_date.isoformat()
-            c.execute('INSERT INTO sales VALUES(?,?,?,?,?,?,?,?,?)',(*self.scope,rid,s['id'],self.terminal,self.operator,now(),total,cid or None))
+            created_at=now();c.execute('INSERT INTO sales VALUES(?,?,?,?,?,?,?,?,?)',(*self.scope,rid,s['id'],self.terminal,self.operator,created_at,total,cid or None))
             warnings=[];receipt=[]
             for n,(p,qty,sub) in enumerate(lines,1):
                 c.execute('INSERT INTO sale_items VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(*self.scope,rid,n,p['id'],p['sku'],p['name'],qty,p['cost'],p['price'],sub,p['revision']))
@@ -698,8 +698,23 @@ class Database:
             for method,value in amounts.items():c.execute('INSERT INTO payments VALUES(?,?,?,?,?)',(*self.scope,rid,method,value))
             if credit:c.execute('INSERT INTO credits VALUES(?,?,?,?,?,?,?)',(*self.scope,rid,cid,credit,now(),due))
             if quote:c.execute('INSERT INTO quote_closures VALUES(?,?,?,?,?,?,?,?,?,?)',(*self.scope,quote,rid,'converted',rid,'Venda vinculada',now(),self.operator,self.terminal))
-            return {'id':rid,'shift':s['id'],'total':total,'payments':amounts,'change':received-amounts.get('dinheiro',0),'quote':quote or None,'credit':credit,'dueOn':due,'warnings':warnings,'items':receipt,'fiscalStatus':'not_issued','paymentStatus':'manual_record_only'}
+            return {'id':rid,'shift':s['id'],'created_at':created_at,'terminal':self.terminal,'operator':self.operator,'total':total,'payments':amounts,'change':received-amounts.get('dinheiro',0),'quote':quote or None,'credit':credit,'dueOn':due,'warnings':warnings,'items':receipt,'fiscalStatus':'not_issued','paymentStatus':'manual_record_only'}
         return self.command('sale',rid,d,op)
+    def receipt(self,code,admin=False):
+        require(isinstance(code,str) and bool(re.fullmatch(r'[a-fA-F0-9-]{8,36}',code.strip())),'Informe o código da venda (ao menos 8 caracteres).')
+        code=code.strip().lower()
+        with self.connect() as c:
+            c.execute('BEGIN')
+            rows=c.execute("SELECT id,created_at,terminal,operator,total FROM sales WHERE org=? AND store=? AND id LIKE ?"+("" if admin else " AND terminal=? AND operator=?")+" LIMIT 2",(*self.scope,code+'%',*(() if admin else (self.terminal,self.operator)))).fetchall()
+            require(len(rows)==1,'Venda não encontrada neste acesso ou código ambíguo. Informe o código completo.')
+            row=dict(rows[0]);sid=row['id']
+            items=[{**dict(x),'unit':self.product_unit(c,x['product'])} for x in c.execute("SELECT product,sku,name,qty,unit_price price,total FROM sale_items WHERE org=? AND store=? AND sale=? ORDER BY line",(*self.scope,sid))]
+            methods={x['method']:x['amount'] for x in c.execute('SELECT method,amount FROM payments WHERE org=? AND store=? AND sale=?',(*self.scope,sid))}
+            prior=c.execute("SELECT response FROM commands WHERE org=? AND store=? AND id=? AND kind='sale'",(*self.scope,sid)).fetchone()
+            change=json.loads(prior['response']).get('change') if prior else None
+            due=c.execute('SELECT due_on FROM credits WHERE org=? AND store=? AND sale=?',(*self.scope,sid)).fetchone()
+            refunded=c.execute('SELECT COALESCE(sum(total),0) FROM returns WHERE org=? AND store=? AND sale=?',(*self.scope,sid)).fetchone()[0]
+            return {**row,'items':items,'payments':methods,'change':change,'credit':methods.get('fiado',0),'dueOn':due[0] if due else None,'refunded':refunded,'fiscalStatus':'not_issued','paymentStatus':'manual_record_only'}
     def sales_history(self,start,end,code=''):
         a,b=day_range(start,end)
         require(isinstance(code,str) and bool(re.fullmatch(r'[a-fA-F0-9-]{0,36}',code.strip())),'Código de venda inválido.')

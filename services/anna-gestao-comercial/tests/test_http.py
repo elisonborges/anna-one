@@ -17,6 +17,32 @@ class HTTP(unittest.TestCase):
         except urllib.error.HTTPError as e:
             try:return e.code,e.read()
             finally:e.close()
+    def test_receipt_reprint_minimized_and_scoped(self):
+        def cmd(route,body,token=True):
+            status,raw=self.get('/api/'+route,token,data={'id':str(uuid.uuid4()),'data':body})
+            self.assertEqual(status,200,raw);return json.loads(raw)
+        p=self.db.catalog('7890003')[0];shift=cmd('open',{'opening':0})['shift']
+        sale=cmd('sale',{'shift':shift,'items':[{'id':p['id'],'qty':1000,'revision':p['revision']}],'payments':[{'method':'dinheiro','amount':250}],'cashReceived':500})
+        path='/api/receipt?code='+sale['id'][:8]
+        self.assertEqual(self.get(path,False)[0],401)
+        status,raw=self.get(path);self.assertEqual(status,200);r=json.loads(raw)
+        self.assertEqual(r['change'],250);self.assertEqual(r['total'],250);self.assertEqual(r['created_at'],sale['created_at'])
+        self.assertNotIn('cost',r['items'][0]);self.assertNotIn('customer',r);self.assertNotIn('warnings',r)
+        self.assertEqual(self.get('/api/receipt?code=abc')[0],400)
+        self.assertEqual(self.get('/api/operator-create',data={'code':'reprint','name':'Fictício','pin':'123456'})[0],200)
+        status,raw=self.get('/api/login',False,data={'code':'reprint','pin':'123456'})
+        self.assertEqual(status,200);token=json.loads(raw)['token']
+        self.assertEqual(self.get(path,token)[0],400)
+        # no side effect when querying original receipt, never repeats the sale
+        self.assertEqual(self.db.state()['current']['sales'],1)
+        cmd('close',{'shift':shift,'counted':250})
+        shift2=cmd('open',{'opening':0},token)['shift']
+        own=cmd('sale',{'shift':shift2,'items':[{'id':p['id'],'qty':1000,'revision':p['revision']}],'payments':[{'method':'pix_manual','amount':250}],'cashReceived':0},token)
+        ownpath='/api/receipt?code='+own['id'][:8]
+        status,raw=self.get(ownpath,token);self.assertEqual(status,200)
+        self.assertEqual(json.loads(raw)['payments'],{'pix_manual':250})
+        self.assertEqual(self.get(ownpath)[0],200)
+        self.assertEqual(self.get(path,token)[0],400)
     def test_auth_and_origin(self):
         self.assertEqual(self.get('/api/state',False)[0],401)
         self.assertEqual(self.get('/api/state',host='other.invalid')[0],403)

@@ -14,6 +14,15 @@ class Management(unittest.TestCase):
     def sale(self,db=None,product=None,method='dinheiro'):
         db=db or self.db;product=product or db.catalog('7890003')[0];s=db.state()['current'] or db.open(rid(),{'opening':0})
         return db.sale(rid(),{'shift':s['shift'],'items':[{'id':product['id'],'qty':1000,'revision':product['revision']}],'payments':[{'method':method,'amount':product['price']}],'cashReceived':product['price'] if method=='dinheiro' else 0})
+    def test_weight_label_profile_is_scoped_validated_and_persistent(self):
+        self.assertFalse(self.db.weight_label_profile()['enabled'])
+        p={'enabled':True,'prefix':'23','pluLength':6,'gramsPerUnit':1};key=rid()
+        self.assertEqual(self.db.save_weight_label(key,p),p);self.assertEqual(self.db.save_weight_label(key,p),p)
+        self.assertEqual(Database(self.path).weight_label_profile(),p)
+        other=Database(self.path,org='other',store='other');other.initialize();self.assertFalse(other.weight_label_profile()['enabled'])
+        for change in ({'prefix':'31'},{'pluLength':True},{'gramsPerUnit':3},{'enabled':'true'}):
+            with self.assertRaises(RuleError):self.db.save_weight_label(rid(),{**p,**change})
+        self.assertEqual(self.db.weight_label_profile(),p)
     def test_brand_per_store_persistence_and_integrity(self):
         def chunk(t,d):return struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d))
         raw=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',1,1,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(b'\x00\xff\x00\x00\xff'))+chunk(b'IEND',b'')

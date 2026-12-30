@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager, closing
 
-VERSION='0.2.22'
+VERSION='0.2.23'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -602,6 +602,19 @@ class Database:
             row=c.execute('SELECT terminal,operator FROM shifts WHERE org=? AND store=? AND id=?'+('' if admin else ' AND terminal=? AND operator=?'),(*self.scope,ident(sid),*(() if admin else (self.terminal,self.operator)))).fetchone()
             require(row,'Turno não encontrado neste acesso.')
             return Database(self.path,*self.scope,terminal=row['terminal'],operator=row['operator']).report(c,sid)
+    def weight_label_profile(self,c=None):
+        if c is None:
+            with self.connect() as con:return self.weight_label_profile(con)
+        row=c.execute('SELECT value FROM meta WHERE key=?',('weight-label:'+':'.join(self.scope),)).fetchone()
+        return json.loads(row[0]) if row else {'enabled':False,'prefix':'23','pluLength':6,'gramsPerUnit':1}
+    def save_weight_label(self,rid,d):
+        def op(c,rid,d):
+            enabled=d.get('enabled');prefix=d.get('prefix');plu=d.get('pluLength');grams=d.get('gramsPerUnit')
+            require(type(enabled) is bool and isinstance(prefix,str) and re.fullmatch(r'2[0-9]',prefix) and type(plu) is int and plu in (4,5,6) and type(grams) is int and grams in (1,10,100),'Perfil de etiqueta inválido.')
+            profile={'enabled':enabled,'prefix':prefix,'pluLength':plu,'gramsPerUnit':grams}
+            c.execute('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',('weight-label:'+':'.join(self.scope),canonical(profile)))
+            return profile
+        return self.command('weight-label',rid,d,op)
     def save_brand(self,rid,d):
         def op(c,rid,d):
             name=txt(d.get('name'),'Nome da loja',80); logo=brand_logo(d.get('logo'))

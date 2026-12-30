@@ -1,6 +1,6 @@
 import {CENTRAL_AUTH} from '../../identity-flow-policy.mjs?v=3.0';
 import {sessionActor,freshSdkToken,createBoundCredential,watchSession} from '../../master-session-binding.mjs?v=1.0';
-import {mount} from './controller.mjs?v=218';
+import {mount} from './controller.mjs?v=220';
 const API='https://anna-commerce-provisioning.elisonborg.workers.dev';let credential;
 function downloadFile(content,name){const url=URL.createObjectURL(new Blob([content],{type:'text/plain'})),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 const ui=mount({downloadFile,call:async(path,body)=>{if(!credential)throw Error('Entre pelo Portal AnnA One.');const token=await credential.get();let res;try{res=await fetch(API+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)})}catch{throw Error('Serviço de autorização indisponível. Tente novamente mais tarde.')}let d;try{d=await res.json()}catch{throw Error('Resposta de autorização inválida.')}if(!res.ok){if([401,403].includes(res.status))credential.invalidate();throw Error(d.error||'Autorização indisponível.')}if(credential.invalid())throw Error('Sessão não confirmada.');return d}});

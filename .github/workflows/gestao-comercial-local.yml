@@ -23,10 +23,10 @@ jobs:
         with:
           node-version: '24'
       - run: 'python -m pip install --require-hashes --only-binary=:all: -r requirements-pilot.txt'
-      - run: node --test issuer/worker.test.mjs
+      - run: npm ci --ignore-scripts
+      - run: node --test issuer/worker.test.mjs issuer/registry.test.mjs
       - run: python -m unittest discover -s tests -v
       - run: python tests/benchmark.py
-      - run: npm ci --ignore-scripts
       - run: npx playwright-core install --with-deps chromium
       - run: npm run test:browser
       - run: node tests/implantacao-browser.mjs

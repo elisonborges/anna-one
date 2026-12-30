@@ -14,7 +14,9 @@ class HTTP(unittest.TestCase):
         if host:h['Host']=host
         try:
             with urllib.request.urlopen(urllib.request.Request(self.base+path,data=None if data is None else json.dumps(data).encode(),headers=h)) as r:return r.status,r.read()
-        except urllib.error.HTTPError as e:return e.code,e.read()
+        except urllib.error.HTTPError as e:
+            try:return e.code,e.read()
+            finally:e.close()
     def test_auth_and_origin(self):
         self.assertEqual(self.get('/api/state',False)[0],401)
         self.assertEqual(self.get('/api/state',host='other.invalid')[0],403)

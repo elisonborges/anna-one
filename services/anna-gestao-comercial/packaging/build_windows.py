@@ -15,7 +15,7 @@ if not exist "%~dp0runtime\python.exe" (
   pause
   exit /b 1
 )
-"%~dp0runtime\python.exe" -B "%~dp0app\server.py" %*
+"%~dp0runtime\python.exe" -X utf8 -B "%~dp0app\server.py" %*
 if errorlevel 1 (
   echo O PDV nao iniciou ou foi encerrado com erro.
   pause

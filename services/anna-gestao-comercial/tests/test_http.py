@@ -58,6 +58,12 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.get('/api/return',False,data=d)[0],401);self.assertEqual(self.get('/api/return',data=d,origin='http://evil.invalid')[0],403)
         self.assertEqual(self.get('/api/return',data=d)[0],200);self.assertEqual(self.get('/api/return',data=d)[0],200)
         self.assertEqual(self.db.state()['current']['expected'],0)
+    def test_quote_auth_and_origin(self):
+        p=self.db.catalog('7890003')[0];d={'id':str(uuid.uuid4()),'data':{'customer':'Cliente fictício','days':7,'items':[{'id':p['id'],'qty':1000,'revision':p['revision']}]}}
+        self.assertEqual(self.get('/api/quote',False,data=d)[0],401);self.assertEqual(self.get('/api/quote',data=d,origin='http://evil.invalid')[0],403)
+        code,body=self.get('/api/quote',data=d);self.assertEqual(code,200);qid=json.loads(body)['id']
+        self.assertEqual(self.get('/api/quote-detail?id='+qid,False)[0],401);self.assertEqual(self.get('/api/quote-detail?id='+qid)[0],200)
+        self.assertIsNone(self.db.state()['current'])
     def test_no_duplicate_post(self):
         d={'id':str(uuid.uuid4()),'data':{'opening':500}}
         a=self.get('/api/open',data=d);b=self.get('/api/open',data=d);self.assertEqual(a[0],b[0]);self.assertEqual(json.loads(a[1]),json.loads(b[1]))

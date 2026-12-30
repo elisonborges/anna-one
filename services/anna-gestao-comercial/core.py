@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager
 
-VERSION='0.2.7'
+VERSION='0.2.8'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -120,6 +120,14 @@ CREATE INDEX IF NOT EXISTS return_shift_idx ON returns(org,store,shift);
 CREATE INDEX IF NOT EXISTS return_date_idx ON returns(org,store,at,terminal,operator);
 CREATE INDEX IF NOT EXISTS return_line_idx ON return_items(org,store,sale,line);
 """
+SCHEMA_V6="""
+CREATE TABLE IF NOT EXISTS quotes(org TEXT NOT NULL,store TEXT NOT NULL,id TEXT NOT NULL,customer_label TEXT NOT NULL,created_at TEXT NOT NULL,expires_on TEXT NOT NULL,operator TEXT NOT NULL,terminal TEXT NOT NULL,total INTEGER NOT NULL CHECK(total>0),PRIMARY KEY(org,store,id),FOREIGN KEY(org,store) REFERENCES stores(org,id));
+CREATE TABLE IF NOT EXISTS quote_items(org TEXT NOT NULL,store TEXT NOT NULL,quote TEXT NOT NULL,line INTEGER NOT NULL,product TEXT NOT NULL,sku TEXT NOT NULL,name TEXT NOT NULL,unit TEXT NOT NULL CHECK(unit IN ('un','kg')),qty INTEGER NOT NULL CHECK(qty>0),price INTEGER NOT NULL CHECK(price>=0),revision INTEGER NOT NULL,total INTEGER NOT NULL CHECK(total>=0),PRIMARY KEY(org,store,quote,line),FOREIGN KEY(org,store,quote) REFERENCES quotes(org,store,id),FOREIGN KEY(org,store,product) REFERENCES products(org,store,id));
+CREATE TABLE IF NOT EXISTS quote_closures(org TEXT NOT NULL,store TEXT NOT NULL,quote TEXT NOT NULL,id TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('cancelled','converted')),sale TEXT,reason TEXT NOT NULL,at TEXT NOT NULL,operator TEXT NOT NULL,terminal TEXT NOT NULL,PRIMARY KEY(org,store,quote),UNIQUE(org,store,sale),FOREIGN KEY(org,store,quote) REFERENCES quotes(org,store,id),FOREIGN KEY(org,store,sale) REFERENCES sales(org,store,id),CHECK((kind='converted' AND sale IS NOT NULL) OR (kind='cancelled' AND sale IS NULL)));
+CREATE INDEX IF NOT EXISTS quote_date_idx ON quotes(org,store,created_at);
+"""
+def local_today():
+    return datetime.now(timezone(timedelta(hours=-3))).date()
 def day_range(start,end):
     try:
         a=date.fromisoformat(start);b=date.fromisoformat(end)
@@ -144,14 +152,14 @@ class Database:
             found=c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()
             if not found:
                 c.execute('PRAGMA journal_mode=WAL')
-                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+"INSERT INTO meta VALUES('format','anna-gc-pilot-v5');COMMIT;")
+                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+"INSERT INTO meta VALUES('format','anna-gc-pilot-v6');COMMIT;")
             else:
                 try: marker=c.execute("SELECT value FROM meta WHERE key='format'").fetchone()
                 except sqlite3.Error: raise RuleError('Banco não pertence ao piloto AnnA; não foi alterado.')
-                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3','anna-gc-pilot-v4','anna-gc-pilot-v5'),'Banco incompatível; não foi alterado.')
-                if marker[0]!='anna-gc-pilot-v5':
+                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3','anna-gc-pilot-v4','anna-gc-pilot-v5','anna-gc-pilot-v6'),'Banco incompatível; não foi alterado.')
+                if marker[0]!='anna-gc-pilot-v6':
                     # SQLite backup API captures WAL-consistent snapshot. Unique name prevents overwriting prior backups.
-                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-' if marker[0]=='anna-gc-pilot-v2' else '.pre-v025-' if marker[0]=='anna-gc-pilot-v3' else '.pre-v026-')+new_id()+'.sqlite')
+                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-' if marker[0]=='anna-gc-pilot-v2' else '.pre-v025-' if marker[0]=='anna-gc-pilot-v3' else '.pre-v026-' if marker[0]=='anna-gc-pilot-v4' else '.pre-v028-')+new_id()+'.sqlite')
                     tmp=backup.with_suffix('.tmp')
                     try:
                         target=sqlite3.connect(tmp)
@@ -160,7 +168,7 @@ class Database:
                             require(target.execute('PRAGMA integrity_check').fetchone()[0]=='ok','Cópia anterior à atualização inválida.')
                         finally:target.close()
                         os.replace(tmp,backup)
-                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+"UPDATE meta SET value='anna-gc-pilot-v5' WHERE key='format';COMMIT;")
+                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+"UPDATE meta SET value='anna-gc-pilot-v6' WHERE key='format';COMMIT;")
                     except Exception:
                         if c.in_transaction:c.rollback()
                         if tmp.exists():tmp.unlink()
@@ -338,6 +346,56 @@ class Database:
             c.execute('UPDATE shifts SET closed_at=?,counted=?,expected=? WHERE org=? AND store=? AND id=?',(now(),counted,r['expected'],*self.scope,s['id']))
             return self.report(c,s['id'])
         return self.command('close',rid,d,op)
+    def quote_status(self,row):
+        return row['kind'] or ('expired' if row['expires_on']<local_today().isoformat() else 'open')
+    def _quote_detail(self,c,qid):
+        row=c.execute("""SELECT q.*,cl.kind,cl.sale,cl.reason,cl.at closed_at FROM quotes q LEFT JOIN quote_closures cl ON cl.org=q.org AND cl.store=q.store AND cl.quote=q.id WHERE q.org=? AND q.store=? AND q.id=?""",(*self.scope,ident(qid))).fetchone()
+        require(row,'Orçamento não encontrado nesta loja.')
+        items=[];convertible=self.quote_status(row)=='open'
+        for x in c.execute('SELECT * FROM quote_items WHERE org=? AND store=? AND quote=? ORDER BY line',(*self.scope,qid)):
+            p=c.execute('SELECT active,revision,price FROM products WHERE org=? AND store=? AND id=?',(*self.scope,x['product'])).fetchone()
+            current=bool(p and p['active'] and p['revision']==x['revision'] and p['price']==x['price'] and self.product_unit(c,x['product'])==x['unit'])
+            convertible=convertible and current
+            items.append({'id':x['product'],'sku':x['sku'],'name':x['name'],'unit':x['unit'],'qty':x['qty'],'price':x['price'],'revision':x['revision'],'total':x['total'],'current':current,'stock':self.stock(c,x['product'])})
+        return {'id':row['id'],'customer':row['customer_label'],'at':row['created_at'],'expiresOn':row['expires_on'],'total':row['total'],'status':self.quote_status(row),'sale':row['sale'],'reason':row['reason'],'items':items,'convertible':bool(convertible),'operator':row['operator'],'terminal':row['terminal']}
+    def quote_detail(self,qid):
+        with self.connect() as c:
+            c.execute('BEGIN')
+            return self._quote_detail(c,qid)
+    def quote_history(self,start,end,code=''):
+        a,b=day_range(start,end)
+        require(isinstance(code,str) and bool(re.fullmatch(r'[a-fA-F0-9-]{0,36}',code.strip())),'Código de orçamento inválido.')
+        with self.connect() as c:
+            rows=c.execute("""SELECT q.id,q.customer_label,q.created_at,q.expires_on,q.total,cl.kind,cl.sale FROM quotes q
+              LEFT JOIN quote_closures cl ON cl.org=q.org AND cl.store=q.store AND cl.quote=q.id
+              WHERE q.org=? AND q.store=? AND q.created_at>=? AND q.created_at<? AND q.id LIKE ? ORDER BY q.created_at DESC,q.id DESC LIMIT 201""",(*self.scope,a,b,code.strip().lower()+'%')).fetchall()
+            return {'rows':[{'id':r['id'],'customer':r['customer_label'],'at':r['created_at'],'expiresOn':r['expires_on'],'total':r['total'],'status':self.quote_status(r),'sale':r['sale']} for r in rows[:200]],'truncated':len(rows)>200}
+    def save_quote(self,rid,d):
+        def op(c,rid,d):
+            label=d.get('customer','')
+            require(isinstance(label,str) and len(label.strip())<=100,'Nome de referência inválido.')
+            days=integer(d.get('days'),1,30);expires=(local_today()+timedelta(days=days)).isoformat()
+            items=d.get('items');require(isinstance(items,list) and 1<=len(items)<=99 and all(isinstance(x,dict) for x in items),'Informe itens do orçamento.')
+            ids=[ident(x.get('id')) for x in items];require(len(set(ids))==len(ids),'Agrupe itens iguais.')
+            total=0;lines=[]
+            for i in items:
+                p=self.product(c,i['id']);q=integer(i.get('qty'),1,MAX_QTY)
+                require(integer(i.get('revision'),1)==p['revision'],'Cadastro alterado; atualize a consulta.')
+                sub=amount(p['price'],q);total=integer(total+sub);lines.append((p,q,sub))
+            require(total>0,'Orçamento deve ter valor positivo.')
+            stamp=now();c.execute('INSERT INTO quotes VALUES(?,?,?,?,?,?,?,?,?)',(*self.scope,rid,label.strip(),stamp,expires,self.operator,self.terminal,total))
+            for n,(p,q,sub) in enumerate(lines,1):
+                c.execute('INSERT INTO quote_items VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(*self.scope,rid,n,p['id'],p['sku'],p['name'],p['unit'],q,p['price'],p['revision'],sub))
+            return {'id':rid,'customer':label.strip(),'expiresOn':expires,'total':total,'status':'open'}
+        return self.command('quote',rid,d,op)
+    def cancel_quote(self,rid,d):
+        def op(c,rid,d):
+            q=self._quote_detail(c,d.get('quote'))
+            require(q['status'] in ('open','expired'),'Orçamento já encerrado.')
+            reason=txt(d.get('reason'),'Motivo')
+            c.execute('INSERT INTO quote_closures VALUES(?,?,?,?,?,?,?,?,?,?)',(*self.scope,q['id'],rid,'cancelled',None,reason,now(),self.operator,self.terminal))
+            return {'id':q['id'],'status':'cancelled','reason':reason}
+        return self.command('quote_cancel',rid,d,op)
     def sale(self,rid,d):
         def op(c,rid,d):
             s=self.shift_for(c,d);items=d.get('items');require(isinstance(items,list) and 1<=len(items)<=99,'Informe itens.')
@@ -350,6 +408,10 @@ class Database:
                 sub=amount(p['price'],qty);total=integer(total+sub)
                 lines.append((p,qty,sub))
             require(total>0,'Venda deve ter valor positivo.')
+            quote=d.get('quote')
+            if quote:
+                q=self._quote_detail(c,quote);require(q['convertible'],'Orçamento encerrado, vencido ou com cadastro alterado. Gere um novo.')
+                require({x['id']:(x['qty'],x['revision']) for x in q['items']}=={p['id']:(qty,p['revision']) for p,qty,sub in lines} and q['total']==total,'Venda diverge do orçamento. Desvincule ou revise o orçamento.')
             tender=d.get('payments');require(isinstance(tender,list) and 1<=len(tender)<=len(METHODS) and all(isinstance(x,dict) for x in tender),'Pagamento inválido.')
             amounts={}
             for t in tender:
@@ -367,7 +429,8 @@ class Database:
                 if stock<0:warnings.append({'product':p['name'],'stock':stock,'unit':p['unit']})
                 receipt.append({'name':p['name'],'sku':p['sku'],'qty':qty,'price':p['price'],'total':sub,'unit':p['unit']})
             for method,value in amounts.items():c.execute('INSERT INTO payments VALUES(?,?,?,?,?)',(*self.scope,rid,method,value))
-            return {'id':rid,'shift':s['id'],'total':total,'payments':amounts,'change':received-amounts.get('dinheiro',0),'warnings':warnings,'items':receipt,'fiscalStatus':'not_issued','paymentStatus':'manual_record_only'}
+            if quote:c.execute('INSERT INTO quote_closures VALUES(?,?,?,?,?,?,?,?,?,?)',(*self.scope,quote,rid,'converted',rid,'Venda vinculada',now(),self.operator,self.terminal))
+            return {'id':rid,'shift':s['id'],'total':total,'payments':amounts,'change':received-amounts.get('dinheiro',0),'quote':quote or None,'warnings':warnings,'items':receipt,'fiscalStatus':'not_issued','paymentStatus':'manual_record_only'}
         return self.command('sale',rid,d,op)
     def sales_history(self,start,end,code=''):
         a,b=day_range(start,end)

@@ -2,7 +2,7 @@ import tempfile,pathlib,sys,sqlite3,unittest,uuid,base64,struct,zlib
 from datetime import datetime,timezone,timedelta
 from contextlib import closing
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
-from core import Database,RuleError,SCHEMA,SCHEMA_V2,SCHEMA_V3,VERSION,ORG,STORE
+from core import Database,RuleError,SCHEMA,SCHEMA_V2,SCHEMA_V3,SCHEMA_V5,VERSION,ORG,STORE
 rid=lambda:str(uuid.uuid4())
 class Management(unittest.TestCase):
     def setUp(self):
@@ -132,7 +132,7 @@ class Management(unittest.TestCase):
             self.assertEqual(c.execute('SELECT count(*) FROM movements').fetchone()[0],2)
             self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
         db.initialize();self.assertEqual(len(list(f.parent.glob('v2.sqlite.pre-v024-*.sqlite'))),1)
-        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v5')
+        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v6')
     def test_weighted_product_sale_purchase_stock_report_and_unit_lock(self):
         p=self.db.save_product(rid(),{'sku':'PESO','name':'Banana a granel','cost':450,'price':1990,'unit':'kg'})
         self.assertEqual(p['unit'],'kg');self.assertEqual(self.db.catalog('PESO')[0]['unit'],'kg')
@@ -236,6 +236,48 @@ class Management(unittest.TestCase):
         with closing(sqlite3.connect(copies[0])) as c:
             self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v4');self.assertEqual(c.execute('SELECT count(*) FROM sales').fetchone()[0],1)
         db.return_sale(rid(),self.return_data(sale,db=db));self.assertEqual(db.stock_snapshot('legacy')['stock'],0)
+    def save_demo_quote(self,db=None,p=None):
+        db=db or self.db;p=p or self.p
+        return db.save_quote(rid(),{'customer':'Cliente fictício','days':7,'items':[{'id':p['id'],'qty':1000,'revision':p['revision']}]})
+    def test_quote_no_stock_cash_then_convert_once(self):
+        q=self.save_demo_quote();self.assertIsNone(self.db.state()['current']);self.assertEqual(self.db.stock_snapshot(self.p['id'])['stock'],0)
+        self.assertEqual(self.db.quote_detail(q['id'])['status'],'open')
+        sh=self.db.open(rid(),{'opening':0});d={'shift':sh['shift'],'quote':q['id'],'items':[{'id':self.p['id'],'qty':1000,'revision':self.p['revision']}],'payments':[{'method':'dinheiro','amount':250}],'cashReceived':250}
+        key=rid();sale=self.db.sale(key,d);self.assertEqual(sale,self.db.sale(key,d));self.assertEqual(sale['quote'],q['id'])
+        self.assertEqual(self.db.quote_detail(q['id'])['sale'],sale['id']);self.assertEqual(self.db.quote_detail(q['id'])['status'],'converted')
+        with self.assertRaises(RuleError):self.db.sale(rid(),d)
+        with self.assertRaises(RuleError):self.db.cancel_quote(rid(),{'quote':q['id'],'reason':'Teste'})
+        self.assertEqual(self.db.stock_snapshot(self.p['id'])['stock'],-1000)
+        self.assertEqual(self.db.quote_history(self.day,self.day,q['id'][:8])['rows'][0]['status'],'converted')
+    def test_quote_cancel_stale_expired_scope_and_exact_items(self):
+        old=self.save_demo_quote();cancel=self.save_demo_quote()
+        self.db.cancel_quote(rid(),{'quote':cancel['id'],'reason':'Cliente desistiu'})
+        self.assertEqual(self.db.quote_detail(cancel['id'])['status'],'cancelled')
+        q=self.save_demo_quote();sh=self.db.open(rid(),{'opening':1000})
+        d={'shift':sh['shift'],'quote':q['id'],'items':[{'id':self.p['id'],'qty':2000,'revision':self.p['revision']}],'payments':[{'method':'dinheiro','amount':500}],'cashReceived':500}
+        with self.assertRaises(RuleError):self.db.sale(rid(),d)
+        self.db.save_product(rid(),{**self.p,'price':300})
+        self.assertFalse(self.db.quote_detail(old['id'])['convertible'])
+        with self.db.connect() as c:c.execute('UPDATE quotes SET expires_on=? WHERE id=?',('2000-01-01',q['id']))
+        self.assertEqual(self.db.quote_detail(q['id'])['status'],'expired')
+        self.assertEqual(self.db.stock_snapshot(self.p['id'])['stock'],0)
+        other=Database(self.path,org='other',store='other');other.initialize()
+        with self.assertRaises(RuleError):other.quote_detail(q['id'])
+    def test_quote_conversion_transaction_rollback(self):
+        q=self.save_demo_quote();sh=self.db.open(rid(),{'opening':0})
+        data={'shift':sh['shift'],'quote':q['id'],'items':[{'id':self.p['id'],'qty':1000,'revision':self.p['revision']}],'payments':[{'method':'dinheiro','amount':250}],'cashReceived':250}
+        with self.db.connect() as c:c.execute("CREATE TRIGGER quote_fault BEFORE INSERT ON quote_closures BEGIN SELECT RAISE(ABORT,'test'); END")
+        with self.assertRaises(sqlite3.IntegrityError):self.db.sale(rid(),data)
+        self.assertEqual(self.db.quote_detail(q['id'])['status'],'open');self.assertEqual(self.db.state()['current']['sales'],0);self.assertEqual(self.db.stock_snapshot(self.p['id'])['stock'],0)
+    def test_v5_to_v6_quote_backup_preserves_sale(self):
+        f=pathlib.Path(self.tmp.name)/'v5.sqlite'
+        with closing(sqlite3.connect(f)) as c:
+            c.executescript(SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5);c.execute("INSERT INTO meta VALUES('format','anna-gc-pilot-v5')");c.execute("INSERT INTO meta VALUES('instance','old-v5')")
+            c.execute('INSERT INTO stores VALUES(?,?,?)',(ORG,STORE,'Mercado fictício'));c.execute("INSERT INTO products VALUES(?,?,?,?,?,?,?,?,1)",(ORG,STORE,'legacy','LEG','Legado',100,250,1));c.commit()
+        db=Database(f);p=db.catalog('LEG')[0];sale=self.sale(db,p);db.initialize();self.assertEqual(db.state()['instance'],'old-v5')
+        copies=list(f.parent.glob('v5.sqlite.pre-v028-*.sqlite'));self.assertEqual(len(copies),1)
+        with closing(sqlite3.connect(copies[0])) as c:self.assertEqual(c.execute("SELECT count(*) FROM sales").fetchone()[0],1)
+        q=self.save_demo_quote(db,p);self.assertEqual(q['total'],250);self.assertEqual(db.stock_snapshot('legacy')['stock'],-1000);self.assertEqual(db.state()['current']['gross'],sale['total'])
     def test_v1_migration_consistent_backup_and_preserves_sale_and_instance(self):
         # Create exact old schema and use legacy DB methods without calling v2 initialize.
         f=pathlib.Path(self.tmp.name)/'legacy.sqlite'

@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager
 
-VERSION='0.2.9'
+VERSION='0.2.10'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -137,6 +137,11 @@ CREATE INDEX IF NOT EXISTS credit_receipt_shift ON credit_receipts(org,store,shi
 CREATE INDEX IF NOT EXISTS credit_receipt_date ON credit_receipts(org,store,at,terminal,operator);
 CREATE INDEX IF NOT EXISTS credit_alloc_sale ON credit_allocations(org,store,sale);
 """
+SCHEMA_V8="""
+CREATE TABLE IF NOT EXISTS credit_refund_allocations(org TEXT NOT NULL,store TEXT NOT NULL,return_id TEXT NOT NULL,receipt TEXT NOT NULL,sale TEXT NOT NULL,amount INTEGER NOT NULL CHECK(amount>0),PRIMARY KEY(org,store,return_id,receipt,sale),FOREIGN KEY(org,store,return_id,sale) REFERENCES returns(org,store,id,sale),FOREIGN KEY(org,store,receipt,sale) REFERENCES credit_allocations(org,store,receipt,sale));
+CREATE INDEX IF NOT EXISTS credit_refund_receipt ON credit_refund_allocations(org,store,receipt,sale);
+CREATE INDEX IF NOT EXISTS credit_refund_sale ON credit_refund_allocations(org,store,sale);
+"""
 def local_today():
     return datetime.now(timezone(timedelta(hours=-3))).date()
 def day_range(start,end):
@@ -163,14 +168,14 @@ class Database:
             found=c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()
             if not found:
                 c.execute('PRAGMA journal_mode=WAL')
-                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+"INSERT INTO meta VALUES('format','anna-gc-pilot-v7');COMMIT;")
+                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+"INSERT INTO meta VALUES('format','anna-gc-pilot-v8');COMMIT;")
             else:
                 try: marker=c.execute("SELECT value FROM meta WHERE key='format'").fetchone()
                 except sqlite3.Error: raise RuleError('Banco não pertence ao piloto AnnA; não foi alterado.')
-                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3','anna-gc-pilot-v4','anna-gc-pilot-v5','anna-gc-pilot-v6','anna-gc-pilot-v7'),'Banco incompatível; não foi alterado.')
-                if marker[0]!='anna-gc-pilot-v7':
+                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3','anna-gc-pilot-v4','anna-gc-pilot-v5','anna-gc-pilot-v6','anna-gc-pilot-v7','anna-gc-pilot-v8'),'Banco incompatível; não foi alterado.')
+                if marker[0]!='anna-gc-pilot-v8':
                     # SQLite backup API captures WAL-consistent snapshot. Unique name prevents overwriting prior backups.
-                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-' if marker[0]=='anna-gc-pilot-v2' else '.pre-v025-' if marker[0]=='anna-gc-pilot-v3' else '.pre-v026-' if marker[0]=='anna-gc-pilot-v4' else '.pre-v028-' if marker[0]=='anna-gc-pilot-v5' else '.pre-v029-')+new_id()+'.sqlite')
+                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-' if marker[0]=='anna-gc-pilot-v2' else '.pre-v025-' if marker[0]=='anna-gc-pilot-v3' else '.pre-v026-' if marker[0]=='anna-gc-pilot-v4' else '.pre-v028-' if marker[0]=='anna-gc-pilot-v5' else '.pre-v029-' if marker[0]=='anna-gc-pilot-v6' else '.pre-v0210-')+new_id()+'.sqlite')
                     tmp=backup.with_suffix('.tmp')
                     try:
                         target=sqlite3.connect(tmp)
@@ -179,7 +184,7 @@ class Database:
                             require(target.execute('PRAGMA integrity_check').fetchone()[0]=='ok','Cópia anterior à atualização inválida.')
                         finally:target.close()
                         os.replace(tmp,backup)
-                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+"UPDATE meta SET value='anna-gc-pilot-v7' WHERE key='format';COMMIT;")
+                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+"UPDATE meta SET value='anna-gc-pilot-v8' WHERE key='format';COMMIT;")
                     except Exception:
                         if c.in_transaction:c.rollback()
                         if tmp.exists():tmp.unlink()
@@ -311,7 +316,8 @@ class Database:
     def credit_rows(self,c,cid):
         return [dict(x) for x in c.execute("""SELECT cr.sale,cr.principal,cr.at,cr.due_on,
             COALESCE((SELECT sum(a.amount) FROM credit_allocations a WHERE a.org=cr.org AND a.store=cr.store AND a.sale=cr.sale),0) paid,
-            COALESCE((SELECT sum(p.amount) FROM returns r JOIN return_payments p ON p.org=r.org AND p.store=r.store AND p.return_id=r.id WHERE r.org=cr.org AND r.store=cr.store AND r.sale=cr.sale AND p.method='fiado'),0) credited
+            COALESCE((SELECT sum(p.amount) FROM returns r JOIN return_payments p ON p.org=r.org AND p.store=r.store AND p.return_id=r.id WHERE r.org=cr.org AND r.store=cr.store AND r.sale=cr.sale AND p.method='fiado'),0) credited,
+            COALESCE((SELECT sum(a.amount) FROM credit_refund_allocations a WHERE a.org=cr.org AND a.store=cr.store AND a.sale=cr.sale),0) refunded_paid
             FROM credits cr WHERE cr.org=? AND cr.store=? AND cr.customer=? ORDER BY cr.at,cr.sale""",(*self.scope,cid))]
     def credit_outstanding(self,c,sale):
         row=c.execute('SELECT customer FROM credits WHERE org=? AND store=? AND sale=?',(*self.scope,sale)).fetchone()
@@ -339,9 +345,11 @@ class Database:
             customer=c.execute("""SELECT c.id,c.name,COALESCE(t.phone,'') phone FROM customers c LEFT JOIN customer_contacts t ON t.org=c.org AND t.store=c.store AND t.customer=c.id WHERE c.org=? AND c.store=? AND c.id=?""",(*self.scope,ident(cid))).fetchone()
             require(customer,'Cliente não encontrado nesta loja.')
             rows=self.credit_rows(c,cid)
-            for x in rows:x['balance']=x['principal']-x['paid']-x['credited']
-            receipts=[dict(x) for x in c.execute('SELECT id,at,amount,method,terminal,operator FROM credit_receipts WHERE org=? AND store=? AND customer=? ORDER BY at DESC,id DESC LIMIT 101',(*self.scope,cid))]
-            return {'customer':dict(customer),'balance':sum(x['balance'] for x in rows),'outstanding':[x for x in rows if x['balance']>0][:200],'settled':[x for x in reversed(rows) if x['balance']==0][:100],'receipts':receipts[:100],'truncatedOpen':sum(x['balance']>0 for x in rows)>200}
+            for x in rows:
+                x['balance']=x['principal']-x['paid']-x['credited'];x['paid_net']=x['paid']-x['refunded_paid']
+            receipts=[dict(x) for x in c.execute('SELECT r.id,r.at,r.amount,r.method,r.terminal,r.operator,COALESCE((SELECT sum(a.amount) FROM credit_refund_allocations a WHERE a.org=r.org AND a.store=r.store AND a.receipt=r.id),0) refunded FROM credit_receipts r WHERE r.org=? AND r.store=? AND r.customer=? ORDER BY r.at DESC,r.id DESC LIMIT 101',(*self.scope,cid))]
+            refunds=[dict(x) for x in c.execute('SELECT r.id,r.sale,r.at,r.reason,r.terminal,r.operator,sum(a.amount) amount FROM credit_refund_allocations a JOIN returns r ON r.org=a.org AND r.store=a.store AND r.id=a.return_id JOIN credits cr ON cr.org=a.org AND cr.store=a.store AND cr.sale=a.sale WHERE cr.org=? AND cr.store=? AND cr.customer=? GROUP BY r.id,r.sale,r.at,r.reason,r.terminal,r.operator ORDER BY r.at DESC,r.id DESC LIMIT 100',(*self.scope,cid))]
+            return {'customer':dict(customer),'balance':sum(x['balance'] for x in rows),'outstanding':[x for x in rows if x['balance']>0][:200],'settled':[x for x in reversed(rows) if x['balance']==0][:100],'receipts':receipts[:100],'refunds':refunds,'refundedPaid':sum(x['refunded_paid'] for x in rows),'truncatedOpen':sum(x['balance']>0 for x in rows)>200}
     def settle_credit(self,rid,d):
         def op(c,rid,d):
             sh=self.shift_for(c,d);cid=ident(d.get('customer'))
@@ -388,8 +396,11 @@ class Database:
         count=c.execute('SELECT count(*) FROM sales WHERE org=? AND store=? AND shift=?',(*self.scope,sid)).fetchone()[0]
         returns,refunded,refund_methods=self.return_totals(c,sid)
         credit_received=self.credit_shift_receipts(c,sid)
+        credit_refunded=0
+        if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='credit_refund_allocations'").fetchone():
+            credit_refunded=c.execute('SELECT COALESCE(sum(a.amount),0) FROM credit_refund_allocations a JOIN returns r ON r.org=a.org AND r.store=a.store AND r.id=a.return_id WHERE r.org=? AND r.store=? AND r.shift=?',(*self.scope,sid)).fetchone()[0]
         expected=s['opening']+methods['dinheiro']+cash['supplies']-cash['withdrawals']-refund_methods['dinheiro']+credit_received['dinheiro']
-        return {'shift':sid,'operator':s['operator'],'terminal':s['terminal'],'opening':s['opening'],'openedAt':s['opened_at'],'closedAt':s['closed_at'],'methods':methods,'gross':sum(methods.values()),'returns':returns,'refunded':refunded,'creditReceived':sum(credit_received.values()),'creditReceiptMethods':credit_received,'refundMethods':refund_methods,'net':sum(methods.values())-refunded,'sales':count,'supplies':cash['supplies'],'withdrawals':cash['withdrawals'],'expected':expected,'counted':s['counted'],'difference':None if s['counted'] is None else s['counted']-expected}
+        return {'shift':sid,'operator':s['operator'],'terminal':s['terminal'],'opening':s['opening'],'openedAt':s['opened_at'],'closedAt':s['closed_at'],'methods':methods,'gross':sum(methods.values()),'returns':returns,'refunded':refunded,'creditReceived':sum(credit_received.values()),'creditRefunded':credit_refunded,'creditReceiptMethods':credit_received,'refundMethods':refund_methods,'net':sum(methods.values())-refunded,'sales':count,'supplies':cash['supplies'],'withdrawals':cash['withdrawals'],'expected':expected,'counted':s['counted'],'difference':None if s['counted'] is None else s['counted']-expected}
     def save_brand(self,rid,d):
         def op(c,rid,d):
             name=txt(d.get('name'),'Nome da loja',80); logo=brand_logo(d.get('logo'))
@@ -524,6 +535,12 @@ class Database:
               FROM sales s WHERE s.org=? AND s.store=? AND s.created_at>=? AND s.created_at<? AND s.id LIKE ?
               ORDER BY s.created_at DESC,s.id DESC LIMIT 201""",(*self.scope,a,b,code+'%')).fetchall()
             return {'rows':[dict(x) for x in rows[:200]],'truncated':len(rows)>200}
+    def credit_refund_sources(self,c,sale):
+        # Preserve receipt-level attribution; never refund more than its allocation to this sale.
+        return [dict(x) for x in c.execute("""SELECT a.receipt,r.method,a.amount,
+          COALESCE((SELECT sum(f.amount) FROM credit_refund_allocations f WHERE f.org=a.org AND f.store=a.store AND f.receipt=a.receipt AND f.sale=a.sale),0) refunded
+          FROM credit_allocations a JOIN credit_receipts r ON r.org=a.org AND r.store=a.store AND r.id=a.receipt
+          WHERE a.org=? AND a.store=? AND a.sale=? ORDER BY r.at,a.receipt""",(*self.scope,sale))]
     def _sale_detail(self,c,sale):
         row=c.execute('SELECT id,created_at,terminal,operator,total FROM sales WHERE org=? AND store=? AND id=?',(*self.scope,ident(sale))).fetchone()
         require(row,'Venda não encontrada nesta loja.')
@@ -533,10 +550,15 @@ class Database:
           FROM sale_items i WHERE i.org=? AND i.store=? AND i.sale=? ORDER BY i.line""",(*self.scope,sale)).fetchall()
         methods={x['method']:x['amount'] for x in c.execute('SELECT method,amount FROM payments WHERE org=? AND store=? AND sale=?',(*self.scope,sale))}
         refund={x['method']:x['total'] for x in c.execute('SELECT p.method,sum(p.amount) total FROM returns r JOIN return_payments p ON p.org=r.org AND p.store=r.store AND p.return_id=r.id WHERE r.org=? AND r.store=? AND r.sale=? GROUP BY p.method',(*self.scope,sale))}
-        remaining={k:v-refund.get(k,0) for k,v in methods.items()}
-        if 'fiado' in remaining:remaining['fiado']=min(remaining['fiado'],self.credit_outstanding(c,sale))
+        sources=self.credit_refund_sources(c,sale) if 'fiado' in methods else []
+        paid_refunds={m:sum(x['refunded'] for x in sources if x['method']==m) for m in RECEIPT_METHODS}
+        paid_remaining={m:sum(x['amount']-x['refunded'] for x in sources if x['method']==m) for m in RECEIPT_METHODS}
+        immediate={m:methods.get(m,0)-refund.get(m,0)+paid_refunds[m] for m in RECEIPT_METHODS}
+        remaining={m:immediate[m]+paid_remaining[m] for m in RECEIPT_METHODS if m in methods or paid_remaining[m]>0}
+        debt=self.credit_outstanding(c,sale) if 'fiado' in methods else 0
+        if 'fiado' in methods:remaining['fiado']=debt
         records=[dict(x) for x in c.execute('SELECT id,at,reason,total,terminal,operator FROM returns WHERE org=? AND store=? AND sale=? ORDER BY at DESC,id DESC',(*self.scope,sale))]
-        return {**dict(row),'items':[{**dict(x),'unit':self.product_unit(c,x['product'])} for x in items],'methods':methods,'remainingPayments':remaining,'returns':records,'returnVersion':len(records),'refunded':sum(r['total'] for r in records)}
+        return {**dict(row),'items':[{**dict(x),'unit':self.product_unit(c,x['product'])} for x in items],'methods':methods,'remainingPayments':remaining,'immediateRemaining':immediate,'paidCreditRemaining':paid_remaining,'creditDebtRemaining':debt,'creditVersion':len(sources),'returns':records,'returnVersion':len(records),'refunded':sum(r['total'] for r in records)}
     def sale_detail(self,sale):
         with self.connect() as c:
             c.execute('BEGIN')
@@ -546,6 +568,7 @@ class Database:
             shift=self.shift_for(c,d)
             sale=ident(d.get('sale'));detail=self._sale_detail(c,sale)
             require(integer(d.get('returnVersion'),0,9_000_000_000)==detail['returnVersion'],'A venda já foi atualizada. Consulte os itens novamente.')
+            if 'fiado' in detail['methods']:require(integer(d.get('creditVersion'),0,9_000_000_000)==detail['creditVersion'],'Recebimentos mudaram. Consulte a venda novamente.')
             reason=txt(d.get('reason'),'Motivo da devolução')
             rows=d.get('items');require(isinstance(rows,list) and 1<=len(rows)<=99 and all(isinstance(x,dict) for x in rows),'Selecione itens da devolução.')
             keys=[integer(x.get('line'),1,99) for x in rows];require(len(set(keys))==len(keys),'Item repetido.')
@@ -565,6 +588,18 @@ class Database:
                 method=x.get('method');require(isinstance(method,str) and method in detail['remainingPayments'] and method not in amounts,'Forma de estorno inválida ou repetida.')
                 amount_paid=integer(x.get('amount'),1);require(amount_paid<=detail['remainingPayments'][method],'Estorno excede o valor original disponível.');amounts[method]=amount_paid
             require(sum(amounts.values())==total,'A soma dos estornos deve corresponder ao valor devolvido.')
+            # Immediate tender first within each actual method; refund a settled credit receipt only after
+            # the still-outstanding debt on the original sale has been abated.
+            paid_refund={m:max(0,amounts.get(m,0)-detail['immediateRemaining'][m]) for m in RECEIPT_METHODS}
+            if sum(paid_refund.values())>0:
+                require(amounts.get('fiado',0)==detail['creditDebtRemaining'],'Abata primeiro o fiado ainda em aberto antes de reembolsar recebimentos.')
+            refund_sources=[]
+            if sum(paid_refund.values())>0:
+                for source in self.credit_refund_sources(c,sale):
+                    m=source['method'];value=min(paid_refund[m],source['amount']-source['refunded'])
+                    if value:refund_sources.append({'receipt':source['receipt'],'method':m,'amount':value});paid_refund[m]-=value
+                require(not any(paid_refund.values()),'Recebimentos insuficientes para o reembolso.')
+
             require(self.report(c,shift['id'])['expected']>=amounts.get('dinheiro',0),'Dinheiro insuficiente no caixa atual para devolver.')
             stamp=now()
             c.execute('INSERT INTO returns VALUES(?,?,?,?,?,?,?,?,?,?)',(*self.scope,rid,sale,shift['id'],self.terminal,self.operator,stamp,reason,total))
@@ -572,7 +607,8 @@ class Database:
                 c.execute('INSERT INTO return_items VALUES(?,?,?,?,?,?,?,?,?)',(*self.scope,rid,sale,p['line'],q,int(restock),val,cost))
                 if restock:c.execute('INSERT INTO movements VALUES(?,?,?,?,?,?,?,?,?,?)',(*self.scope,new_id(),p['product'],q,'return',rid,p['line'],reason,stamp))
             for k,v in amounts.items():c.execute('INSERT INTO return_payments VALUES(?,?,?,?,?)',(*self.scope,rid,k,v))
-            return {'id':rid,'sale':sale,'total':total,'methods':amounts,'reason':reason,'at':stamp,'items':[{'line':p['line'],'name':p['name'],'qty':q,'unit':p['unit'],'restock':restock,'total':val} for p,q,restock,val,cost in lines],'paymentStatus':'manual_record_only','fiscalStatus':'not_issued'}
+            for x in refund_sources:c.execute('INSERT INTO credit_refund_allocations VALUES(?,?,?,?,?,?)',(*self.scope,rid,x['receipt'],sale,x['amount']))
+            return {'id':rid,'sale':sale,'total':total,'methods':amounts,'creditRefunds':refund_sources,'reason':reason,'at':stamp,'items':[{'line':p['line'],'name':p['name'],'qty':q,'unit':p['unit'],'restock':restock,'total':val} for p,q,restock,val,cost in lines],'paymentStatus':'manual_record_only','fiscalStatus':'not_issued'}
         return self.command('return',rid,d,op)
     def purchase(self,rid,d):
         def op(c,rid,d):
@@ -637,7 +673,8 @@ class Database:
             credit_methods={m:0 for m in sorted(RECEIPT_METHODS)}
             credit_methods.update({x['method']:x['total'] for x in c.execute('SELECT method,sum(amount) total FROM credit_receipts WHERE '+cbase+' GROUP BY method',args)})
             options=list(options)+c.execute('SELECT DISTINCT terminal,operator FROM credit_receipts WHERE org=? AND store=? AND at>=? AND at<?',(*self.scope,a,b)).fetchall()
-            return {'start':start,'end':end,'sales':allsales['count'],'gross':allsales['gross'],'cost':costs['cost'],'grossMargin':allsales['gross']-costs['cost'],'returns':returns['count'],'refunded':returns['total'],'net':allsales['gross']-returns['total'],'returnedCost':returned_cost,'netCost':costs['cost']-returned_cost,'netMargin':allsales['gross']-returns['total']-costs['cost']+returned_cost,'creditReceived':sum(credit_methods.values()),'creditReceiptMethods':credit_methods,'refundMethods':refund_methods,'returnGroups':[dict(x) for x in return_groups],'methods':methods,'groups':[dict(x) for x in groups],'products':[{**dict(x),'unit':self.product_unit(c,x['product'])} for x in product],'terminals':sorted({x['terminal'] for x in options}),'operators':sorted({x['operator'] for x in options}),'negativeStock':[{**dict(x),'unit':self.product_unit(c,x['id'])} for x in negatives]}
+            credit_refunded=c.execute('SELECT COALESCE(sum(a.amount),0) total FROM credit_refund_allocations a JOIN returns r ON r.org=a.org AND r.store=a.store AND r.id=a.return_id WHERE '+rbase,args).fetchone()['total']
+            return {'start':start,'end':end,'sales':allsales['count'],'gross':allsales['gross'],'cost':costs['cost'],'grossMargin':allsales['gross']-costs['cost'],'returns':returns['count'],'refunded':returns['total'],'net':allsales['gross']-returns['total'],'returnedCost':returned_cost,'netCost':costs['cost']-returned_cost,'netMargin':allsales['gross']-returns['total']-costs['cost']+returned_cost,'creditReceived':sum(credit_methods.values()),'creditRefunded':credit_refunded,'creditReceiptMethods':credit_methods,'refundMethods':refund_methods,'returnGroups':[dict(x) for x in return_groups],'methods':methods,'groups':[dict(x) for x in groups],'products':[{**dict(x),'unit':self.product_unit(c,x['product'])} for x in product],'terminals':sorted({x['terminal'] for x in options}),'operators':sorted({x['operator'] for x in options}),'negativeStock':[{**dict(x),'unit':self.product_unit(c,x['id'])} for x in negatives]}
     def import_draft_preview(self,d):
         """Validate a Beauty Pro draft; only preview, never post or create a sale."""
         require(isinstance(d,dict) and d.get('schema')=='anna.commercial.attendance-draft.v1' and d.get('source')=='anna-barber' and d.get('status')=='draft_only' and d.get('currency')=='BRL' and d.get('paymentStatus')=='not_registered' and d.get('fiscalStatus')=='not_issued','Comanda incompatível.')

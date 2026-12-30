@@ -1,4 +1,4 @@
-# AnnA Commerce — v0.2.9 (GC-04, piloto técnico)
+# AnnA Commerce — v0.2.10 (GC-04, piloto técnico)
 Base do Plano Diretor AO-GC-PD-001 v1.0, 29/12/2026. Módulo comercial operacional, não substitui AnnA Business. 
 **Este pacote é um piloto exclusivamente fictício, sem liberação de lojas, emissão fiscal, pagamento real ou cobrança.** Não use informações de clientes.
  
@@ -10,7 +10,7 @@ O ZIP portátil contém Python oficial embutido, SQLite e aplicação. Extraia t
 ## Identidade visual da loja (v0.2.3)
 Nome oficial aprovado: AnnA Commerce; frente de caixa AnnA Commerce PDV. Área Loja permite editar nome comercial (até 80 caracteres) e logomarca PNG/JPG/WebP; a imagem é redimensionada para PNG 96 × 96 no próprio dispositivo, sem upload externo. Nome e imagem são armazenados localmente e isolados por organização/loja, com fallback de inicial e sem alteração dos registros comerciais. A prévia usa somente sessionStorage. A configuração é uma função administrativa do piloto de operador único; a separação de permissões reais depende do provisionamento GC-01. Nenhuma migração de esquema foi necessária.
 
-## Prévia online contínua (v0.2.9)
+## Prévia online contínua (v0.2.10)
 Link: https://annaone.com.br/app/gestao-comercial/ . A página aponta para o mesmo HTML, CSS e JS utilizados pelo AnnA Commerce PDV local; não há cópia manual de telas. O caminho online seleciona exclusivamente `web/preview-api.mjs`, um simulador em memória/sessionStorage da aba com dados fictícios, sem chamadas ao backend, Neon, Portal, serviços financeiros ou WhatsApp. A identificação visual e o botão Reiniciar demonstração distinguem esse ambiente; a primeira abertura oferece um caixa fictício aberto e dois itens de exemplo. O simulador não substitui os testes de SQLite, consistência, recuperação, periféricos ou homologação presencial do programa instalado. Não inserir dados reais. Não integrar o link ao Hub de produção nem liberar clientes. Manter a prévia atualizada com a mesma interface a cada entrega; disponibilizar instalador para Elison apenas no marco final, conforme solicitado. O usuário não precisa baixar um ZIP a cada alteração.
 
 ## Frente de caixa v0.2.1
@@ -29,10 +29,14 @@ Python 3.11+ (biblioteca padrão), navegador existente e SQLite. Não requer Ele
 
 A aplicação é local, vinculada a 127.0.0.1, sem CORS e autenticada por token temporário gerado a cada execução (fragmento de URL, não logado pelo HTTP); usa somente um operador, loja e organização fictícios. O acesso por URL/token é exclusivamente para validar o MVP. Login central Portal, provisionamento offline assinado, perfis operacionais reais, credenciais individuais e revogação são requisitos anteriores ao piloto com terceiros. Não publicar o servidor na LAN/Internet nesta versão.
  
+## Reembolso de fiado recebido (v0.2.10)
+- Para devolver uma venda fiada, o saldo em aberto tem prioridade sobre o reembolso de recebimentos já registrados. Valores pagos anteriormente podem ser reembolsados pelos meios em que foram recebidos, com limites por alocação de recibo e venda. Em venda mista, pagamentos imediatos e recebimentos de fiado são reconciliados separadamente; o sistema não duplica o estorno. Mudanças de recebimentos durante a devolução exigem nova consulta.
+- O reembolso mantém venda, dívida original e recibos; registra a quantia devolvida vinculada ao recibo, atualiza caixa/relatório e extrato particular. Saldo em aberto não é reativado por reembolso de uma compra devolvida. Sem estorno eletrônico, Pix ou cartão real. Nova migração v7→v8 aditiva com backup `.pre-v0210-*.sqlite`.
+
 ## Caderninho Digital / fiado (v0.2.9)
 - Cadastre cliente por nome e telefone opcional, com código de referência. Localize pelo nome, código ou telefone e filtre contas pendentes. Na venda, escolha Fiado, cliente e vencimento. A venda baixa o estoque e cria conta a receber, sem entrada financeira imediata. Não é operação de crédito bancário nem cobrança automática.
 - Recebimento parcial ou total no caixa aberto, em dinheiro/Pix/cartão informado manualmente. Alocação às compras mais antigas (FIFO) com controle de saldo, idempotência e transação; saldo zero sai de pendências, mas compras, quitações e recibos permanecem. Recebimentos não duplicam faturamento e dinheiro recebido é somado ao caixa do turno atual. Extrato particular imprimível para o cliente, nunca público. Consulta remota autenticada/links privados dependem de integração e sincronização futura.
-- Devolução de venda a prazo pode abater apenas saldo ainda em aberto no meio Fiado; montante já quitado não pode ser devolvido automaticamente neste piloto, para evitar estorno incorreto. Devolução acima do saldo a receber depende de conciliação/fluxo posterior de reembolso de recebimento. Demais meios originais permanecem sujeitos aos limites.
+- Devolução de venda a prazo abate saldo em aberto no meio Fiado; a v0.2.10 acrescenta reembolso manual dos montantes quitados conforme as alocações dos recebimentos. Demais meios originais permanecem sujeitos aos limites.
 - Migração v6→v7 com backup consistente `.pre-v029-*.sqlite`, tabelas aditivas de contatos, contas, recebimentos e alocações. Nenhuma cobrança, Pix efetivo, envio de mensagens ou liberação de clientes reais. Acesso ainda piloto de operador único.
 
 ## Orçamentos (v0.2.8)

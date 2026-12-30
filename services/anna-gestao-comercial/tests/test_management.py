@@ -2,7 +2,7 @@ import tempfile,pathlib,sys,sqlite3,unittest,uuid,base64,struct,zlib
 from datetime import datetime,timezone,timedelta
 from contextlib import closing
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
-from core import Database,RuleError,SCHEMA,SCHEMA_V2,SCHEMA_V3,SCHEMA_V5,SCHEMA_V6,VERSION,ORG,STORE
+from core import Database,RuleError,SCHEMA,SCHEMA_V2,SCHEMA_V3,SCHEMA_V5,SCHEMA_V6,SCHEMA_V7,VERSION,ORG,STORE
 rid=lambda:str(uuid.uuid4())
 class Management(unittest.TestCase):
     def setUp(self):
@@ -132,7 +132,7 @@ class Management(unittest.TestCase):
             self.assertEqual(c.execute('SELECT count(*) FROM movements').fetchone()[0],2)
             self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
         db.initialize();self.assertEqual(len(list(f.parent.glob('v2.sqlite.pre-v024-*.sqlite'))),1)
-        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v7')
+        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v8')
     def test_weighted_product_sale_purchase_stock_report_and_unit_lock(self):
         p=self.db.save_product(rid(),{'sku':'PESO','name':'Banana a granel','cost':450,'price':1990,'unit':'kg'})
         self.assertEqual(p['unit'],'kg');self.assertEqual(self.db.catalog('PESO')[0]['unit'],'kg')
@@ -177,7 +177,7 @@ class Management(unittest.TestCase):
         db.initialize();self.assertEqual(len(list(f.parent.glob('old-v3.sqlite.pre-v025-*.sqlite'))),1)
     def return_data(self,sale,qty=1000,restock=True,db=None,method='dinheiro',total=250):
         db=db or self.db;detail=db.sale_detail(sale['id'])
-        return {'sale':sale['id'],'shift':db.state()['current']['shift'],'returnVersion':detail['returnVersion'],'expectedTotal':total,'reason':'Devolução fictícia','items':[{'line':1,'qty':qty,'restock':restock}],'payments':[{'method':method,'amount':total}] if total else []}
+        return {'sale':sale['id'],'shift':db.state()['current']['shift'],'returnVersion':detail['returnVersion'],'creditVersion':detail['creditVersion'],'expectedTotal':total,'reason':'Devolução fictícia','items':[{'line':1,'qty':qty,'restock':restock}],'payments':[{'method':method,'amount':total}] if total else []}
     def test_return_full_preserves_sale_replenishes_stock_and_cash(self):
         sale=self.sale();self.assertEqual(self.db.stock_snapshot(self.p['id'])['stock'],-1000)
         data=self.return_data(sale);key=rid();r=self.db.return_sale(key,data);self.assertEqual(r,self.db.return_sale(key,data))
@@ -333,6 +333,57 @@ class Management(unittest.TestCase):
         self.assertEqual(db.state()['instance'],'old-v6');self.assertEqual(db.credit_account('oldcustomer')['balance'],0)
         copies=list(f.parent.glob('v6.sqlite.pre-v029-*.sqlite'));self.assertEqual(len(copies),1)
         with closing(sqlite3.connect(copies[0])) as c:self.assertEqual(c.execute('SELECT count(*) FROM sales').fetchone()[0],1)
+    def test_paid_credit_refund_mixed_sale_conserves_original_and_receipt_sources(self):
+        c=self.db.save_customer(rid(),{'name':'Cliente fictício'});sh=self.db.open(rid(),{'opening':0})
+        sale=self.db.sale(rid(),{'shift':sh['shift'],'customer':c['id'],'dueOn':self.day,'items':[{'id':self.p['id'],'qty':4000,'revision':self.p['revision']}],'payments':[{'method':'dinheiro','amount':300},{'method':'fiado','amount':700}],'cashReceived':300})
+        receipt=self.db.settle_credit(rid(),self.receipt_data(c['id'],400,method='pix_manual'))
+        self.assertEqual(self.db.sale_detail(sale['id'])['remainingPayments'],{'dinheiro':300,'pix_manual':400,'fiado':300})
+        first=self.return_data(sale,qty=2000,total=500,method='fiado')
+        first['payments']=[{'method':'fiado','amount':300},{'method':'dinheiro','amount':200}]
+        self.db.return_sale(rid(),first)
+        self.assertEqual(self.db.credit_account(c['id'])['balance'],0)
+        second=self.return_data(sale,qty=2000,total=500,method='dinheiro')
+        second['payments']=[{'method':'dinheiro','amount':100},{'method':'pix_manual','amount':400}]
+        key=rid();r=self.db.return_sale(key,second);self.assertEqual(r,self.db.return_sale(key,second))
+        self.assertEqual(r['creditRefunds'],[{'receipt':receipt['id'],'method':'pix_manual','amount':400}])
+        account=self.db.credit_account(c['id']);self.assertEqual((account['balance'],account['refundedPaid'],account['settled'][0]['paid_net']),(0,400,0));self.assertEqual(account['receipts'][0]['refunded'],400)
+        report=self.db.sales_report(self.day,self.day);self.assertEqual((report['gross'],report['refunded'],report['creditReceived'],report['creditRefunded']),(1000,1000,400,400))
+        self.assertEqual(self.db.state()['current']['expected'],0)
+        self.assertEqual(self.db.stock_snapshot(self.p['id'])['stock'],0)
+        self.assertEqual(self.db.sale_detail(sale['id'])['remainingPayments'],{'dinheiro':0,'fiado':0})
+        with self.assertRaises(RuleError):self.db.return_sale(rid(),second)
+    def test_paid_credit_refund_requires_debt_first_and_current_receipt_version(self):
+        c=self.db.save_customer(rid(),{'name':'Cliente fictício'});sale=self.credit_sale(c['id'],2000)
+        self.db.settle_credit(rid(),self.receipt_data(c['id'],300))
+        bad=self.return_data(sale,qty=1000,total=250,method='dinheiro')
+        with self.assertRaises(RuleError):self.db.return_sale(rid(),bad)
+        self.db.settle_credit(rid(),self.receipt_data(c['id'],200))
+        with self.assertRaises(RuleError):self.db.return_sale(rid(),bad)
+        valid=self.return_data(sale,qty=1000,total=250,method='dinheiro');r=self.db.return_sale(rid(),valid)
+        self.assertEqual(sum(x['amount'] for x in r['creditRefunds']),250)
+        self.assertEqual(self.db.credit_account(c['id'])['balance'],0)
+        self.assertEqual(self.db.state()['current']['expected'],250)
+    def test_paid_credit_refund_cash_shortage_and_atomic_rollback(self):
+        c=self.db.save_customer(rid(),{'name':'Cliente fictício'});sale=self.credit_sale(c['id']);self.db.settle_credit(rid(),self.receipt_data(c['id'],250))
+        closed=self.db.close(rid(),{'shift':sale['shift'],'counted':250});sh=self.db.open(rid(),{'opening':0})
+        with self.assertRaises(RuleError):self.db.return_sale(rid(),self.return_data(sale,method='dinheiro'))
+        self.db.cash(rid(),{'shift':sh['shift'],'delta':250,'reason':'Suprimento'})
+        with self.db.connect() as db:db.execute("CREATE TRIGGER refund_fault BEFORE INSERT ON credit_refund_allocations BEGIN SELECT RAISE(ABORT,'test'); END")
+        with self.assertRaises(sqlite3.IntegrityError):self.db.return_sale(rid(),self.return_data(sale,method='dinheiro'))
+        self.assertEqual(self.db.credit_account(c['id'])['refundedPaid'],0);self.assertEqual(self.db.sale_detail(sale['id'])['refunded'],0)
+        self.assertEqual(self.db.state()['last'],closed);self.assertEqual(self.db.state()['current']['expected'],250)
+    def test_v7_migration_backup_preserves_credit(self):
+        f=pathlib.Path(self.tmp.name)/'v7.sqlite'
+        with closing(sqlite3.connect(f)) as c:
+            c.executescript(SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7)
+            c.execute("INSERT INTO meta VALUES('format','anna-gc-pilot-v7')");c.execute("INSERT INTO meta VALUES('instance','old-v7')")
+            c.execute('INSERT INTO stores VALUES(?,?,?)',(ORG,STORE,'Mercado fictício'));c.execute("INSERT INTO products VALUES(?,?,?,?,?,?,?,?,1)",(ORG,STORE,'legacy','LEG','Legado',100,250,1));c.execute("INSERT INTO customers VALUES(?,?,?,?)",(ORG,STORE,'oldcustomer','Cliente antigo'));c.commit()
+        old=Database(f);p=old.catalog('LEG')[0];sh=old.open(rid(),{'opening':0})
+        sale=old.sale(rid(),{'shift':sh['shift'],'customer':'oldcustomer','dueOn':self.day,'items':[{'id':p['id'],'qty':1000,'revision':p['revision']}],'payments':[{'method':'fiado','amount':250}],'cashReceived':0})
+        old.initialize()
+        self.assertEqual(old.credit_account('oldcustomer')['balance'],250)
+        self.assertEqual(len(list(f.parent.glob('v7.sqlite.pre-v0210-*.sqlite'))),1)
+        self.assertEqual(old.state()['instance'],'old-v7')
     def test_v1_migration_consistent_backup_and_preserves_sale_and_instance(self):
         # Create exact old schema and use legacy DB methods without calling v2 initialize.
         f=pathlib.Path(self.tmp.name)/'legacy.sqlite'

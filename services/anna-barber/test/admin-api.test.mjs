@@ -300,3 +300,18 @@ test('indicators scoped summaries use only latest closed tab, no customer data o
  assert.equal((await adminBookingCall('/v1/admin/indicators?unitId='+qu+'&from=2027-01-01&to=2027-03-01')).status,400);
  assert.equal((await call(url,null,null)).status,401);
 });
+
+test('professional walk-in restricted to own link, services and history',async()=>{
+ const qu='15151515-1515-4151-8151-151515151515',qp='16161616-1616-4161-8161-161616161616',qs='17171717-1717-4171-8171-171717171717',path='/v1/professional/walkin';
+ let r=await journeyCall(path,null,profToken);assert.equal(r.status,200,await r.clone().text());const catalog=await r.json();assert.equal(catalog.unit.slug,'fila-ficticia');assert.equal(catalog.services[0].id,qs);
+ const body={name:'Avulso profissional fictício',phone:'',services:[qs],requestId:requestId(400),token:'d'.repeat(64)};
+ assert.equal((await journeyCall(path,{...body,professionalId:other},profToken)).status,400);
+ assert.equal((await journeyCall(path,{...body,unitId:other},profToken)).status,400);
+ assert.equal((await journeyCall(path,{...body,services:[svc]},profToken)).status,409);
+ r=await journeyCall(path,body,profToken);assert.equal(r.status,201,await r.clone().text());const entry=await r.json();assert.equal(entry.source,'admin');assert.equal((await (await journeyCall(path,body,profToken)).json()).code,entry.code);
+ const rows=(await (await adminBookingCall('/v1/admin/queue?unitId='+qu)).json()).items;assert.equal(rows.find(x=>x.code===entry.code).requestedProfessional,qp);assert.equal(rows.filter(x=>x.code===entry.code).length,1);
+ const own=(await (await journeyCall('/v1/professional/queue',null,profToken)).json()).items;assert.equal(own.find(x=>x.code===entry.code).phone,undefined);
+ const history=(await (await journeyCall('/v1/professional/queue?day='+entry.day,null,profToken)).json()).items;assert(history.some(x=>x.state==='completed'));assert(!history.some(x=>x.code===entry.code));
+ assert.equal((await journeyCall(path,null,profToken,{...centralFixture,PILOT_PROFESSIONAL_ENABLED:'false'})).status,403);
+ assert.equal((await call(path,null,null)).status,401);
+});

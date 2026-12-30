@@ -66,3 +66,5 @@ header .brand{flex:0 1 auto;min-width:0}.brand>div{min-width:0}.brand strong{whi
 .auth-panel{max-width:420px;margin:20px auto;padding:18px;width:calc(100% - 24px)}
 .auth-panel[hidden],main[hidden],nav button[hidden]{display:none!important}
 #operators-list{max-height:280px;overflow:auto}#operator-actions{margin:10px 0}
+
+#pair-details{margin:10px 0;padding:8px;border:1px solid #d8e2ee;border-radius:8px}#pair-details summary{cursor:pointer;font-weight:650}#terminals-list{max-height:280px;overflow:auto}#terminal-key-box{margin-top:10px;padding:9px;background:#eef5fc;border:1px solid #d8e7f3;border-radius:8px}#terminal-key-box[hidden]{display:none}

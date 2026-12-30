@@ -1,5 +1,5 @@
 """AnnA Commerce PDV piloto localhost: sem servidor na Internet, sem acesso real."""
-import argparse, hashlib, hmac, json, secrets, webbrowser, threading, time
+import argparse, hashlib, hmac, json, secrets, webbrowser, threading, time, ipaddress, ssl
 from collections import deque
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
@@ -8,7 +8,23 @@ from core import Database, RuleError, VERSION, MAX_BACKUP_BYTES
 import sqlite3
 
 ROOT=Path(__file__).resolve().parent
-def make_server(db,token,port=0):
+PRIVATE_LANS=tuple(ipaddress.ip_network(x) for x in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16'))
+def validate_lan(bind,network):
+    address=ipaddress.IPv4Address(bind);net=ipaddress.IPv4Network(network)
+    if not any(net.subnet_of(x) for x in PRIVATE_LANS) or address not in net or address in (net.network_address,net.broadcast_address) or not 16<=net.prefixlen<=30:
+        raise ValueError('Informe IP e sub-rede local privada RFC1918 (prefixo /16 a /30); não use endereço público ou curinga.')
+    return net
+def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=None):
+    lan_mode=lan_network is not None
+    if bind!='127.0.0.1':
+        if not lan_mode or not tls_context:raise ValueError('A rede local exige sub-rede privada e TLS.')
+        lan_network=validate_lan(bind,str(lan_network))
+    if lan_mode and not tls_context:raise ValueError('Modo LAN exige TLS.')
+    if lan_mode and ipaddress.ip_address(bind) not in lan_network:raise ValueError('IP fora da sub-rede autorizada.')
+    scheme='https' if tls_context else 'http'
+    def peer_allowed(peer):
+        return ipaddress.ip_address(peer) in lan_network if lan_mode else peer=='127.0.0.1'
+
     # Only the bootstrap administrator and short-lived, local pilot cashier sessions.
     # Protect permission checks and commands against concurrent revocation on this local server.
     gate=threading.RLock();sessions={};attempts=deque();by_code={}
@@ -23,14 +39,16 @@ def make_server(db,token,port=0):
             self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer')
             self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
             self.end_headers();self.wfile.write(body)
-        def trusted_host(self):return self.headers.get('Host')==f'127.0.0.1:{self.server.server_port}'
+        def trusted_host(self):return peer_allowed(self.client_address[0]) and self.headers.get('Host')==f'{bind}:{self.server.server_port}'
         def bearer(self):
             value=self.headers.get('Authorization','')
             return value[7:] if value.startswith('Bearer ') and len(value)<=200 else ''
         def identity(self):
             if not self.trusted_host():return None
             supplied=self.bearer()
-            if hmac.compare_digest(supplied.encode(),token.encode()):return {'role':'admin','actor':db.operator,'name':'Administrador do piloto'}
+            if hmac.compare_digest(supplied.encode(),token.encode()):
+                if lan_mode and self.client_address[0]!=bind:return None
+                return {'role':'admin','actor':db.operator,'name':'Administrador do piloto','terminal':db.terminal}
             session=sessions.get(supplied)
             if not session:return None
             if session['expires']<=time.monotonic():
@@ -38,9 +56,13 @@ def make_server(db,token,port=0):
             row=db.operator_status(session['code'])
             if not row or not row['active'] or row['revision']!=session['revision']:
                 sessions.pop(supplied,None);return None
+            if session.get('terminalCode'):
+                term=db.terminal_status(session['terminalCode'])
+                if not term or not term['active'] or term['revision']!=session['terminalRevision']:
+                    sessions.pop(supplied,None);return None
             return {**session,'name':row['name']}
         def local_db(self,identity):
-            return db if identity['role']=='admin' else Database(db.path,*db.scope,terminal=db.terminal,operator=identity['actor'])
+            return db if identity['role']=='admin' else Database(db.path,*db.scope,terminal=identity['terminal'],operator=identity['actor'])
         def read_json(self,limit=65536):
             size=int(self.headers.get('Content-Length','0'))
             if not 1<=size<=limit:raise RuleError('Requisição demasiado grande ou vazia.')
@@ -50,7 +72,7 @@ def make_server(db,token,port=0):
             if not isinstance(value,dict):raise RuleError('Dados inválidos.')
             return value
         def json_origin(self):
-            return self.trusted_host() and self.headers.get('Origin')==f'http://127.0.0.1:{self.server.server_port}' and self.headers.get('Content-Type','').split(';')[0]=='application/json'
+            return self.trusted_host() and self.headers.get('Origin')==f'{scheme}://{bind}:{self.server.server_port}' and self.headers.get('Content-Type','').split(';')[0]=='application/json'
         def login(self):
             # Bound both global and per-account failures, without logging or exposing the PIN.
             stamp=time.monotonic()
@@ -63,17 +85,24 @@ def make_server(db,token,port=0):
             bucket=code if isinstance(code,str) and len(code)<=24 else 'invalid'
             q=by_code.setdefault(bucket,deque())
             if len(q)>=5:return self.send(429,{'error':'Muitas tentativas. Aguarde antes de tentar novamente.'})
-            try:op=db.operator_login(code,d.get('pin'))
+            try:
+                op=db.operator_login(code,d.get('pin'))
+                term=d.get('terminal','');secret=d.get('pairingKey','')
+                if lan_mode or term or secret:
+                    paired=db.terminal_pair(term,secret)
+                    op.update(terminal=paired['code'],terminalCode=paired['code'],terminalRevision=paired['revision'])
+                else:op.update(terminal=db.terminal)
             except RuleError:
                 attempts.append(stamp);q.append(stamp)
                 if len(by_code)>256:by_code.clear()
-                return self.send(401,{'error':'Código ou PIN inválido.'})
+                return self.send(401,{'error':'Código, PIN ou pareamento inválido.'})
             by_code.pop(bucket,None)
+            if db.operator_open_elsewhere(op['actor'],op['terminal']):return self.send(409,{'error':'Operador com turno aberto em outro PDV. Encerre antes de trocar.'})
             # A single active credential session per operator on this pilot server.
             for k,v in list(sessions.items()):
                 if v['code']==op['code'] or v['expires']<=stamp:sessions.pop(k,None)
             sid=secrets.token_urlsafe(32);sessions[sid]={**op,'expires':stamp+8*3600}
-            return self.send(200,{'token':sid,'role':op['role'],'operator':op['actor'],'operatorName':op['name']})
+            return self.send(200,{'token':sid,'role':op['role'],'operator':op['actor'],'operatorName':op['name'],'terminal':op['terminal']})
         def do_GET(self):
             with gate:return self.get_impl()
         def get_impl(self):
@@ -82,17 +111,19 @@ def make_server(db,token,port=0):
             assets={'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8'),'/logo.svg':('logo.svg','image/svg+xml'),'/backup.mjs':('backup.mjs','text/javascript; charset=utf-8')}
             if u.path in assets:
                 name,mime=assets[u.path];return self.send(200,(ROOT/'web'/name).read_bytes(),mime)
+            if u.path=='/api/login-config':return self.send(200,{'lanMode':lan_mode,'pairingRequired':lan_mode})
             who=self.identity()
             if not who:return self.send(401,{'error':'Acesse com operador cadastrado ou link privado do administrador.'})
             if who['role']!='admin' and u.path not in cashier_get:return self.send(403,{'error':'Seu perfil não permite esta área.'})
             active_db=self.local_db(who)
             if u.path=='/api/operators':return self.send(200,db.operators())
+            if u.path=='/api/terminals':return self.send(200,db.terminals())
             if u.path=='/api/backup':
                 try:return self.send(200,db.backup_snapshot(),'application/octet-stream')
                 except RuleError as e:return self.send(400,{'error':str(e)})
                 except (sqlite3.Error,OSError):return self.send(503,{'error':'Não foi possível preparar a cópia local.'})
             if u.path=='/api/state':
-                result=active_db.state();result['role']=who['role'];result['operatorName']=who['name']
+                result=active_db.state();result['role']=who['role'];result['operatorName']=who['name'];result['lanMode']=lan_mode
                 result['occupied']=bool(result['current'] and result['current']['operator']!=who['actor'])
                 if result['occupied']:result['current']=None
                 if result['last'] and result['last']['operator']!=who['actor']:result['last']=None
@@ -130,7 +161,7 @@ def make_server(db,token,port=0):
             if not who:return self.send(401,{'error':'Acesso não autorizado.'})
             if who['role']!='admin' and self.path not in cashier_post:return self.send(403,{'error':'Seu perfil não permite esta operação.'})
             active_db=self.local_db(who)
-            if self.path in ('/api/logout','/api/operator-create','/api/operator-update'):
+            if self.path in ('/api/logout','/api/operator-create','/api/operator-update','/api/terminal-create','/api/terminal-update'):
                 if not self.json_origin():return self.send(403,{'error':'Origem ou formato inválido.'})
                 try:
                     d=self.read_json(4096)
@@ -138,7 +169,10 @@ def make_server(db,token,port=0):
                         if who['role']!='admin':sessions.pop(self.bearer(),None)
                         return self.send(200,{'success':True})
                     if who['role']!='admin':return self.send(403,{'error':'Somente administrador do piloto.'})
-                    result=db.operator_create(d) if self.path=='/api/operator-create' else db.operator_update(d)
+                    result={'/api/operator-create':db.operator_create,'/api/operator-update':db.operator_update,'/api/terminal-create':db.terminal_create,'/api/terminal-update':db.terminal_update}[self.path](d)
+                    if self.path=='/api/terminal-update':
+                        for key,v in list(sessions.items()):
+                            if v.get('terminalCode')==result['code']:sessions.pop(key,None)
                     if self.path=='/api/operator-update':
                         for key,v in list(sessions.items()):
                             if v['code']==result['code']:sessions.pop(key,None)
@@ -146,7 +180,7 @@ def make_server(db,token,port=0):
                 except (RuleError,ValueError,TypeError,UnicodeError) as e:return self.send(400,{'error':str(e)[:180]})
                 except sqlite3.Error:return self.send(503,{'error':'Não foi possível concluir a configuração.'})
             if self.path=='/api/backup-recovery':
-                if self.headers.get('Origin')!=f'http://127.0.0.1:{self.server.server_port}' or self.headers.get('Content-Type','').split(';')[0]!='application/octet-stream':return self.send(403,{'error':'Origem ou formato inválido.'})
+                if self.headers.get('Origin')!=f'{scheme}://{bind}:{self.server.server_port}' or self.headers.get('Content-Type','').split(';')[0]!='application/octet-stream':return self.send(403,{'error':'Origem ou formato inválido.'})
                 try:
                     size=int(self.headers.get('Content-Length','0'))
                     if not 100<=size<=MAX_BACKUP_BYTES:return self.send(413,{'error':'Cópia fora do limite permitido.'})
@@ -155,7 +189,7 @@ def make_server(db,token,port=0):
                     return self.send(200,db.recovery_copy(raw))
                 except (RuleError,ValueError) as e:return self.send(400,{'error':str(e)[:180]})
                 except (sqlite3.Error,OSError):return self.send(503,{'error':'Não foi possível preparar uma recuperação separada.'})
-            if self.headers.get('Origin')!=f'http://127.0.0.1:{self.server.server_port}' or self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.send(403,{'error':'Origem ou formato inválido.'})
+            if self.headers.get('Origin')!=f'{scheme}://{bind}:{self.server.server_port}' or self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.send(403,{'error':'Origem ou formato inválido.'})
             commands={'/api/open':active_db.open,'/api/close':active_db.close,'/api/cash':active_db.cash,'/api/sale':active_db.sale,'/api/product':active_db.save_product,'/api/adjust':active_db.adjust,'/api/customer':active_db.save_customer,'/api/purchase':active_db.purchase,'/api/brand':active_db.save_brand,'/api/stock-count':active_db.count_stock,'/api/return':active_db.return_sale,'/api/quote':active_db.save_quote,'/api/quote-cancel':active_db.cancel_quote,'/api/credit-receipt':active_db.settle_credit}
             if self.path not in commands:return self.send(404,{'error':'Rota indisponível.'})
             try:
@@ -167,11 +201,31 @@ def make_server(db,token,port=0):
                 result=commands[self.path](payload['id'],payload['data']);return self.send(200,result)
             except (RuleError,ValueError,KeyError,TypeError,UnicodeError) as e:return self.send(400,{'error':str(e)[:180]})
             except sqlite3.Error:return self.send(503,{'error':'Banco local indisponível. Preserve o código da operação e tente novamente.'})
-    return ThreadingHTTPServer(('127.0.0.1',port),Handler)
+    class LocalServer(ThreadingHTTPServer):
+        def get_request(self):
+            sock,addr=super().get_request()
+            if not peer_allowed(addr[0]):
+                sock.close();raise OSError('Origem não autorizada')
+            if tls_context:
+                try:
+                    sock.settimeout(15)
+                    sock=tls_context.wrap_socket(sock,server_side=True,do_handshake_on_connect=False)
+                except Exception:
+                    sock.close();raise
+            return sock,addr
+    return LocalServer((bind,port),Handler)
 def main():
-    p=argparse.ArgumentParser(description='AnnA Commerce PDV piloto — somente dados fictícios');p.add_argument('--data',type=Path,default=Path.home()/'.anna-gc-piloto'/'pilot.sqlite');p.add_argument('--port',type=int,default=8787);p.add_argument('--no-browser',action='store_true');a=p.parse_args()
-    a.data.parent.mkdir(parents=True,exist_ok=True);db=Database(a.data);db.initialize(seed=True);token=secrets.token_urlsafe(32);server=make_server(db,token,a.port)
-    url=f'http://127.0.0.1:{server.server_port}/#acesso={token}'
+    p=argparse.ArgumentParser(description='AnnA Commerce PDV piloto — somente dados fictícios');p.add_argument('--data',type=Path,default=Path.home()/'.anna-gc-piloto'/'pilot.sqlite');p.add_argument('--port',type=int,default=8787);p.add_argument('--no-browser',action='store_true');p.add_argument('--lan-address');p.add_argument('--lan-network');p.add_argument('--tls-cert',type=Path);p.add_argument('--tls-key',type=Path);a=p.parse_args()
+    bind='127.0.0.1';network=None;tls=None
+    if any((a.lan_address,a.lan_network,a.tls_cert,a.tls_key)):
+        if not all((a.lan_address,a.lan_network,a.tls_cert,a.tls_key)):p.error('Modo LAN exige endereço, sub-rede e certificado/chave TLS confiáveis.')
+        try:
+            bind=a.lan_address;network=validate_lan(bind,a.lan_network)
+            tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);tls.minimum_version=ssl.TLSVersion.TLSv1_2;tls.load_cert_chain(a.tls_cert,a.tls_key)
+        except (ValueError,OSError,ssl.SSLError) as e:p.error('Configuração LAN/TLS inválida: '+str(e))
+    a.data.parent.mkdir(parents=True,exist_ok=True);db=Database(a.data);db.initialize(seed=True);token=secrets.token_urlsafe(32);server=make_server(db,token,a.port,bind,network,tls)
+    url=f'{"https" if tls else "http"}://{bind}:{server.server_port}/#acesso={token}'
+    if tls:print('PILOTO LAN: somente sub-rede '+str(network)+'. Use certificado confiável nos terminais e pareamento. Não encaminhe a porta à Internet.',flush=True)
     print(f'AnnA Commerce PDV piloto {VERSION}. Use exclusivamente dados fictícios.\nAbra o link privado: {url}\nCtrl+C encerra o serviço; os registros ficam salvos.',flush=True)
     if not a.no_browser:webbrowser.open(url)
     try:server.serve_forever()

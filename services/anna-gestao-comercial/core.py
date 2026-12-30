@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager, closing
 
-VERSION='0.2.12'
+VERSION='0.2.13'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -147,6 +147,16 @@ SCHEMA_V9="""
 CREATE TABLE IF NOT EXISTS local_operators(org TEXT NOT NULL,store TEXT NOT NULL,code TEXT NOT NULL,name TEXT NOT NULL,actor TEXT NOT NULL,role TEXT NOT NULL CHECK(role='cashier'),salt BLOB NOT NULL,pin_hash BLOB NOT NULL,active INTEGER NOT NULL CHECK(active IN (0,1)),revision INTEGER NOT NULL CHECK(revision>=1),PRIMARY KEY(org,store,code),UNIQUE(org,store,actor),FOREIGN KEY(org,store) REFERENCES stores(org,id));
 CREATE TABLE IF NOT EXISTS operator_events(org TEXT NOT NULL,store TEXT NOT NULL,id TEXT NOT NULL,operator_code TEXT NOT NULL,kind TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(org,store,id),FOREIGN KEY(org,store,operator_code) REFERENCES local_operators(org,store,code));
 """
+SCHEMA_V10="""
+CREATE TABLE IF NOT EXISTS local_terminals(org TEXT NOT NULL,store TEXT NOT NULL,code TEXT NOT NULL,name TEXT NOT NULL,pair_hash BLOB NOT NULL,active INTEGER NOT NULL CHECK(active IN (0,1)),revision INTEGER NOT NULL CHECK(revision>=1),PRIMARY KEY(org,store,code));
+CREATE TABLE IF NOT EXISTS terminal_events(org TEXT NOT NULL,store TEXT NOT NULL,id TEXT NOT NULL,terminal_code TEXT NOT NULL,kind TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(org,store,id),FOREIGN KEY(org,store,terminal_code) REFERENCES local_terminals(org,store,code));
+"""
+def terminal_code(v):
+    require(isinstance(v,str) and bool(re.fullmatch(r'[A-Z0-9_-]{3,24}',v)),'Código de terminal inválido. Use 3 a 24 letras maiúsculas, números, hífen ou sublinhado.')
+    return v
+def pair_hash(secret):
+    require(isinstance(secret,str) and bool(re.fullmatch(r'AP1-[A-Za-z0-9_-]{32}',secret)),'Chave de pareamento inválida.')
+    return hashlib.sha256(('anna.gc.pair.v1:'+secret).encode()).digest()
 def operator_code(v):
     require(isinstance(v,str) and bool(re.fullmatch(r'[a-z0-9_-]{3,24}',v)),'Código de operador inválido. Use 3 a 24 letras minúsculas, números, hífen ou sublinhado.')
     return v
@@ -179,14 +189,14 @@ class Database:
             found=c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()
             if not found:
                 c.execute('PRAGMA journal_mode=WAL')
-                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+"INSERT INTO meta VALUES('format','anna-gc-pilot-v9');COMMIT;")
+                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+"INSERT INTO meta VALUES('format','anna-gc-pilot-v10');COMMIT;")
             else:
                 try: marker=c.execute("SELECT value FROM meta WHERE key='format'").fetchone()
                 except sqlite3.Error: raise RuleError('Banco não pertence ao piloto AnnA; não foi alterado.')
-                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3','anna-gc-pilot-v4','anna-gc-pilot-v5','anna-gc-pilot-v6','anna-gc-pilot-v7','anna-gc-pilot-v8','anna-gc-pilot-v9'),'Banco incompatível; não foi alterado.')
-                if marker[0]!='anna-gc-pilot-v9':
+                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3','anna-gc-pilot-v4','anna-gc-pilot-v5','anna-gc-pilot-v6','anna-gc-pilot-v7','anna-gc-pilot-v8','anna-gc-pilot-v9','anna-gc-pilot-v10'),'Banco incompatível; não foi alterado.')
+                if marker[0]!='anna-gc-pilot-v10':
                     # SQLite backup API captures WAL-consistent snapshot. Unique name prevents overwriting prior backups.
-                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-' if marker[0]=='anna-gc-pilot-v2' else '.pre-v025-' if marker[0]=='anna-gc-pilot-v3' else '.pre-v026-' if marker[0]=='anna-gc-pilot-v4' else '.pre-v028-' if marker[0]=='anna-gc-pilot-v5' else '.pre-v029-' if marker[0]=='anna-gc-pilot-v6' else '.pre-v0210-' if marker[0]=='anna-gc-pilot-v7' else '.pre-v0212-')+new_id()+'.sqlite')
+                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-' if marker[0]=='anna-gc-pilot-v2' else '.pre-v025-' if marker[0]=='anna-gc-pilot-v3' else '.pre-v026-' if marker[0]=='anna-gc-pilot-v4' else '.pre-v028-' if marker[0]=='anna-gc-pilot-v5' else '.pre-v029-' if marker[0]=='anna-gc-pilot-v6' else '.pre-v0210-' if marker[0]=='anna-gc-pilot-v7' else '.pre-v0212-' if marker[0]=='anna-gc-pilot-v8' else '.pre-v0213-')+new_id()+'.sqlite')
                     tmp=backup.with_suffix('.tmp')
                     try:
                         target=sqlite3.connect(tmp)
@@ -195,7 +205,7 @@ class Database:
                             require(target.execute('PRAGMA integrity_check').fetchone()[0]=='ok','Cópia anterior à atualização inválida.')
                         finally:target.close()
                         os.replace(tmp,backup)
-                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+"UPDATE meta SET value='anna-gc-pilot-v9' WHERE key='format';COMMIT;")
+                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+"UPDATE meta SET value='anna-gc-pilot-v10' WHERE key='format';COMMIT;")
                     except Exception:
                         if c.in_transaction:c.rollback()
                         if tmp.exists():tmp.unlink()
@@ -221,12 +231,13 @@ class Database:
                 expected.executescript(SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8)
                 signature8=self._schema_signature(expected)
                 expected.executescript(SCHEMA_V9);signature9=self._schema_signature(expected)
+                expected.executescript(SCHEMA_V10);signature10=self._schema_signature(expected)
             c=sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro&immutable=1',uri=True)
             try:
                 c.execute('PRAGMA trusted_schema=OFF');c.execute('PRAGMA query_only=ON')
                 marker=c.execute("SELECT value FROM meta WHERE key='format'").fetchone()
-                require(marker in (('anna-gc-pilot-v8',),('anna-gc-pilot-v9',)),'Versão da cópia incompatível.')
-                require(self._schema_signature(c)==(signature8 if marker[0]=='anna-gc-pilot-v8' else signature9),'Cópia com estrutura incompatível. Nenhum banco ativo foi alterado.')
+                require(marker in (('anna-gc-pilot-v8',),('anna-gc-pilot-v9',),('anna-gc-pilot-v10',)),'Versão da cópia incompatível.')
+                require(self._schema_signature(c)==(signature8 if marker[0]=='anna-gc-pilot-v8' else signature9 if marker[0]=='anna-gc-pilot-v9' else signature10),'Cópia com estrutura incompatível. Nenhum banco ativo foi alterado.')
                 instance=c.execute("SELECT value FROM meta WHERE key='instance'").fetchone()
                 require(instance and isinstance(instance[0],str) and 1<=len(instance[0])<=128,'Identificação da cópia inválida.')
                 require(c.execute('SELECT 1 FROM stores WHERE org=? AND id=?',self.scope).fetchone(),'A cópia não contém esta loja.')
@@ -312,6 +323,57 @@ class Database:
                 c.commit()
             except: c.rollback();raise
         return self.operator_status(code)
+    def terminals(self):
+        with self.connect() as c:
+            return [dict(x) for x in c.execute("""SELECT t.code,t.name,t.active,t.revision,
+              (SELECT s.operator FROM shifts s WHERE s.org=t.org AND s.store=t.store AND s.terminal=t.code AND s.closed_at IS NULL) occupied
+              FROM local_terminals t WHERE t.org=? AND t.store=? ORDER BY t.code""",self.scope)]
+    def terminal_status(self,code):
+        with self.connect() as c:
+            return as_dict(c.execute('SELECT code,name,active,revision FROM local_terminals WHERE org=? AND store=? AND code=?',(*self.scope,terminal_code(code))).fetchone())
+    def terminal_pair(self,code,secret):
+        code=terminal_code(code);digest=pair_hash(secret)
+        with self.connect() as c:
+            row=c.execute('SELECT code,name,active,revision,pair_hash FROM local_terminals WHERE org=? AND store=? AND code=?',(*self.scope,code)).fetchone()
+        valid=hmac.compare_digest(digest,row['pair_hash'] if row else b'\x00'*32)
+        require(row and row['active'] and valid,'Terminal ou chave inválidos.')
+        return {k:row[k] for k in ('code','name','revision')}
+    def terminal_create(self,d):
+        code=terminal_code(d.get('code'));name=txt(d.get('name'),'Nome',80)
+        secret='AP1-'+secrets.token_urlsafe(24);digest=pair_hash(secret)
+        with self.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            try:
+                require(not c.execute('SELECT 1 FROM local_terminals WHERE org=? AND store=? AND code=?',(*self.scope,code)).fetchone(),'Código de terminal já cadastrado.')
+                c.execute('INSERT INTO local_terminals VALUES(?,?,?,?,?,?,?)',(*self.scope,code,name,digest,1,1))
+                c.execute('INSERT INTO terminal_events VALUES(?,?,?,?,?,?,?)',(*self.scope,new_id(),code,'created',self.operator,now()))
+                c.commit()
+            except:c.rollback();raise
+        return {**self.terminal_status(code),'pairingKey':secret}
+    def terminal_update(self,d):
+        code=terminal_code(d.get('code'));action=d.get('action')
+        require(action in ('disable','enable','rotate-key'),'Ação inválida.');secret=None
+        with self.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            try:
+                row=c.execute('SELECT * FROM local_terminals WHERE org=? AND store=? AND code=?',(*self.scope,code)).fetchone()
+                require(row and integer(d.get('revision'),1)==row['revision'],'Cadastro alterado. Recarregue a lista.')
+                require(not c.execute('SELECT 1 FROM shifts WHERE org=? AND store=? AND terminal=? AND closed_at IS NULL',(*self.scope,code)).fetchone(),'Encerre o turno deste PDV antes de alterar seu pareamento.')
+                if action=='rotate-key':
+                    secret='AP1-'+secrets.token_urlsafe(24)
+                    c.execute('UPDATE local_terminals SET pair_hash=?,revision=revision+1 WHERE org=? AND store=? AND code=?',(pair_hash(secret),*self.scope,code))
+                else:
+                    active=int(action=='enable');require(active!=row['active'],'Terminal já está neste estado.')
+                    c.execute('UPDATE local_terminals SET active=?,revision=revision+1 WHERE org=? AND store=? AND code=?',(active,*self.scope,code))
+                c.execute('INSERT INTO terminal_events VALUES(?,?,?,?,?,?,?)',(*self.scope,new_id(),code,action,self.operator,now()))
+                c.commit()
+            except:c.rollback();raise
+        result=self.terminal_status(code)
+        if secret:result['pairingKey']=secret
+        return result
+    def operator_open_elsewhere(self,actor,terminal):
+        with self.connect() as c:
+            return bool(c.execute('SELECT 1 FROM shifts WHERE org=? AND store=? AND operator=? AND terminal<>? AND closed_at IS NULL',(*self.scope,ident(actor),ident(terminal))).fetchone())
     def command(self,kind,rid,data,fn):
         rid=request_id(rid);digest=hashlib.sha256(canonical({'kind':kind,'data':data,'terminal':self.terminal,'operator':self.operator}).encode()).hexdigest()
         with self.connect() as c:
@@ -487,7 +549,9 @@ class Database:
         return c.execute('SELECT * FROM shifts WHERE org=? AND store=? AND terminal=? AND closed_at IS NULL',(*self.scope,self.terminal)).fetchone()
     def open(self,rid,d):
         def op(c,rid,d):
-            require(not self.current(c),'O caixa já está aberto.');opening=integer(d.get('opening'))
+            require(not self.current(c),'O caixa já está aberto.');
+            if self.operator.startswith('pdv-user-'):require(not c.execute('SELECT 1 FROM shifts WHERE org=? AND store=? AND operator=? AND closed_at IS NULL',(*self.scope,self.operator)).fetchone(),'Operador já tem turno aberto em outro PDV.')
+            opening=integer(d.get('opening'))
             c.execute('INSERT INTO shifts(org,store,id,terminal,operator,opened_at,opening) VALUES(?,?,?,?,?,?,?)',(*self.scope,rid,self.terminal,self.operator,now(),opening))
             return self.report(c,rid)
         return self.command('open',rid,d,op)

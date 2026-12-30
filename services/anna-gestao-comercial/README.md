@@ -1,4 +1,4 @@
-# AnnA Commerce — v0.2.12 (GC-01, piloto técnico)
+# AnnA Commerce — v0.2.13 (GC-05, piloto técnico)
 Base do Plano Diretor AO-GC-PD-001 v1.0, 29/12/2026. Módulo comercial operacional, não substitui AnnA Business. 
 **Este pacote é um piloto exclusivamente fictício, sem liberação de lojas, emissão fiscal, pagamento real ou cobrança.** Não use informações de clientes.
  
@@ -10,7 +10,7 @@ O ZIP portátil contém Python oficial embutido, SQLite e aplicação. Extraia t
 ## Identidade visual da loja (v0.2.3)
 Nome oficial aprovado: AnnA Commerce; frente de caixa AnnA Commerce PDV. Área Loja permite editar nome comercial (até 80 caracteres) e logomarca PNG/JPG/WebP; a imagem é redimensionada para PNG 96 × 96 no próprio dispositivo, sem upload externo. Nome e imagem são armazenados localmente e isolados por organização/loja, com fallback de inicial e sem alteração dos registros comerciais. A prévia usa somente sessionStorage. A configuração é uma função administrativa do piloto de operador único; a separação de permissões reais depende do provisionamento GC-01. Nenhuma migração de esquema foi necessária.
 
-## Prévia online contínua (v0.2.12)
+## Prévia online contínua (v0.2.13)
 Link: https://annaone.com.br/app/gestao-comercial/ . A página aponta para o mesmo HTML, CSS e JS utilizados pelo AnnA Commerce PDV local; não há cópia manual de telas. O caminho online seleciona exclusivamente `web/preview-api.mjs`, um simulador em memória/sessionStorage da aba com dados fictícios, sem chamadas ao backend, Neon, Portal, serviços financeiros ou WhatsApp. A identificação visual e o botão Reiniciar demonstração distinguem esse ambiente; a primeira abertura oferece um caixa fictício aberto e dois itens de exemplo. O simulador não substitui os testes de SQLite, consistência, recuperação, periféricos ou homologação presencial do programa instalado. Não inserir dados reais. Não integrar o link ao Hub de produção nem liberar clientes. Manter a prévia atualizada com a mesma interface a cada entrega; disponibilizar instalador para Elison apenas no marco final, conforme solicitado. O usuário não precisa baixar um ZIP a cada alteração.
 
 ## Frente de caixa v0.2.1
@@ -29,6 +29,12 @@ Python 3.11+ (biblioteca padrão), navegador existente e SQLite. Não requer Ele
 
 A aplicação é local, vinculada a 127.0.0.1, sem CORS e autenticada por token temporário gerado a cada execução (fragmento de URL, não logado pelo HTTP); usa somente um operador, loja e organização fictícios. O acesso por URL/token é exclusivamente para validar o MVP. Login central Portal, provisionamento offline assinado, perfis operacionais reais, credenciais individuais e revogação são requisitos anteriores ao piloto com terceiros. Não publicar o servidor na LAN/Internet nesta versão.
  
+## Terminais pareados e rede local (v0.2.13)
+- Em Loja → Terminais, cadastre código/nome e gere chave aleatória independente, mostrada uma vez. No acesso do operador, selecione PDV pelo código e chave de pareamento. Sessões vinculadas a operador e terminal; turnos separados, estoque/contas/base SQLite compartilhados pelo servidor. Rotação/ativação exige turno encerrado e revoga sessões. Operador não pode trocar PDV enquanto houver turno seu aberto em outro. Nenhuma pasta de banco compartilhada na rede.
+- Modo padrão permanece localhost, sem exposição. A opção LAN do piloto exige endereço IPv4 RFC1918 específico, sub-rede /16 a /30, certificado TLS confiável com SAN IP correto e chave, e pareamento obrigatório. Exemplo de configuração local (substitua endereços e caminhos pelos reais): `python server.py --lan-address 192.168.1.20 --lan-network 192.168.1.0/24 --tls-cert loja-cert.pem --tls-key loja-key.pem`. Não use curinga, endereço público, encaminhamento de porta, proxy externo ou ignore alertas de certificado. Link administrativo inicial somente no próprio servidor; estações da loja usam o mesmo endereço HTTPS e credencial de operador.
+- Testes de múltiplos PDVs usam loopback/dados fictícios e verificam estoque compartilhado, relatórios por operador/terminal, sessão/turno e TLS controlado. Nem rede de cliente, navegador físico, certificados, firewall ou credencial do Portal foram provisionados; instalação e homologação física ainda necessárias. Prévia online simula terminais sem rede real.
+- Migração v9→v10 com backup `.pre-v0213-*.sqlite`; cópias v8/v9 antigas continuam válidas para recuperação separada/migração. Sem custos ou alterações no banco de módulos externos.
+
 ## Operadores e permissões locais de piloto (v0.2.12)
 - Administrador fictício entra pelo link privado gerado no terminal. Loja → Operadores permite criar código e PIN de 6–12 dígitos para cada caixa, desativar/reativar ou redefinir PIN (revogação das sessões anteriores; turno aberto precisa ser encerrado pelo operador). PIN local derivado com scrypt e salt individual, sem registro de PIN em comandos/auditoria; sessões aleatórias em memória, expiração e limite de tentativas. O servidor continua somente localhost.
 - Operadores têm Venda, Caixa, Fiado e Orçamentos; o servidor nega cadastro/preço/estoque/compra, cancelamento de orçamento/devoluções, relatórios gerenciais, backup e configuração. Catálogo para operador não inclui custo. A venda/turno é atribuída ao operador autenticado; outro operador não pode assumir o caixa aberto. Operação incerta só pode ser recuperada pelo mesmo operador. Cadastros e PINs nesta fase são **exclusivamente fictícios**; autenticação simulada na prévia (sem dados reais).

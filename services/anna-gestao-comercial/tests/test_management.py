@@ -2,7 +2,7 @@ import tempfile,pathlib,sys,sqlite3,unittest,uuid,base64,struct,zlib
 from datetime import datetime,timezone,timedelta
 from contextlib import closing
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
-from core import Database,RuleError,SCHEMA,SCHEMA_V2,SCHEMA_V3,SCHEMA_V5,SCHEMA_V6,SCHEMA_V7,SCHEMA_V8,VERSION,ORG,STORE
+from core import Database,RuleError,SCHEMA,SCHEMA_V2,SCHEMA_V3,SCHEMA_V5,SCHEMA_V6,SCHEMA_V7,SCHEMA_V8,SCHEMA_V9,VERSION,ORG,STORE
 rid=lambda:str(uuid.uuid4())
 class Management(unittest.TestCase):
     def setUp(self):
@@ -132,7 +132,7 @@ class Management(unittest.TestCase):
             self.assertEqual(c.execute('SELECT count(*) FROM movements').fetchone()[0],2)
             self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
         db.initialize();self.assertEqual(len(list(f.parent.glob('v2.sqlite.pre-v024-*.sqlite'))),1)
-        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v9')
+        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v10')
     def test_weighted_product_sale_purchase_stock_report_and_unit_lock(self):
         p=self.db.save_product(rid(),{'sku':'PESO','name':'Banana a granel','cost':450,'price':1990,'unit':'kg'})
         self.assertEqual(p['unit'],'kg');self.assertEqual(self.db.catalog('PESO')[0]['unit'],'kg')
@@ -418,6 +418,18 @@ class Management(unittest.TestCase):
         o=old.operator_create({'code':'caixa01','name':'Operador fictício','pin':'123456'});self.assertTrue(o['active'])
         self.assertEqual(old.operator_login('caixa01','123456')['actor'],'pdv-user-caixa01')
         self.assertFalse(self.db.operators())
+    def test_v9_to_v10_pairing_backup_and_recovery(self):
+        f=pathlib.Path(self.tmp.name)/'v9.sqlite'
+        with closing(sqlite3.connect(f)) as c:
+            c.executescript(SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9)
+            c.execute("INSERT INTO meta VALUES('format','anna-gc-pilot-v9')");c.execute("INSERT INTO meta VALUES('instance','old-v9')")
+            c.execute('INSERT INTO stores VALUES(?,?,?)',(ORG,STORE,'Mercado fictício'));c.commit()
+        raw=f.read_bytes();self.assertEqual(self.db.recovery_copy(raw)['format'],'anna-gc-pilot-v9')
+        old=Database(f);old.initialize();self.assertEqual(old.state()['instance'],'old-v9')
+        self.assertEqual(len(list(f.parent.glob('v9.sqlite.pre-v0213-*.sqlite'))),1)
+        term=old.terminal_create({'code':'PDV-02','name':'Caixa 02'});self.assertEqual(old.terminal_pair('PDV-02',term['pairingKey'])['code'],'PDV-02')
+        self.assertNotIn('pairingKey',old.terminals()[0]);self.assertFalse(self.db.terminals())
+        self.assertTrue(old.backup_snapshot().startswith(b'SQLite format 3\x00'))
     def test_v1_migration_consistent_backup_and_preserves_sale_and_instance(self):
         # Create exact old schema and use legacy DB methods without calling v2 initialize.
         f=pathlib.Path(self.tmp.name)/'legacy.sqlite'

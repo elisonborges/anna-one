@@ -57,3 +57,6 @@ header .brand{flex:0 1 auto;min-width:0}.brand>div{min-width:0}.brand strong{whi
 .quote-item{grid-template-columns:minmax(0,1fr) 74px auto auto}.quote-item input{min-width:0}.quote-link{display:flex;justify-content:space-between;align-items:center;gap:7px;background:#e3effc;border:1px solid #bcd7ef;border-radius:7px;padding:6px 8px;font-size:12px}.quote-link[hidden]{display:none}#quote-catalog,#quote-items,#quote-history-list,#quote-detail-items{max-height:330px;overflow:auto}
 #quote-print{padding:20px;background:white}#quote-print[hidden]{display:none}
 @media print{body.printing-quote>header,body.printing-quote>main,body.printing-quote>footer{display:none!important}body.printing-quote>#quote-print{display:block!important;position:static!important;visibility:visible!important;color:#000;background:#fff}}
+
+#credit-list,#credit-open-items,#credit-settled-items,#credit-receipts{max-height:285px;overflow:auto}#credit-detail h3{margin-top:12px}#credit-payment .hint-inline{font-size:12px}#credit-print{padding:18px;background:white}#credit-print[hidden]{display:none}
+@media print{body.printing-credit>header,body.printing-credit>main,body.printing-credit>footer{display:none!important}body.printing-credit>#credit-print{display:block!important;position:static!important;visibility:visible!important;color:#000;background:#fff}}

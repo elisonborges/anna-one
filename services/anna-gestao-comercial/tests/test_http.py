@@ -64,6 +64,14 @@ class HTTP(unittest.TestCase):
         code,body=self.get('/api/quote',data=d);self.assertEqual(code,200);qid=json.loads(body)['id']
         self.assertEqual(self.get('/api/quote-detail?id='+qid,False)[0],401);self.assertEqual(self.get('/api/quote-detail?id='+qid)[0],200)
         self.assertIsNone(self.db.state()['current'])
+    def test_credit_account_auth_privacy_and_origin(self):
+        cid=self.db.save_customer(str(uuid.uuid4()),{'name':'Cliente fictício'})['id']
+        self.assertEqual(self.get('/api/customers',False)[0],401)
+        self.assertEqual(self.get('/api/credit-account?id='+cid,False)[0],401)
+        self.assertEqual(self.get('/api/credit-account?id='+cid)[0],200)
+        d={'id':str(uuid.uuid4()),'data':{'customer':cid,'amount':100,'method':'dinheiro','expectedBalance':0,'shift':'fake'}}
+        self.assertEqual(self.get('/api/credit-receipt',False,data=d)[0],401)
+        self.assertEqual(self.get('/api/credit-receipt',data=d,origin='http://evil.invalid')[0],403)
     def test_no_duplicate_post(self):
         d={'id':str(uuid.uuid4()),'data':{'opening':500}}
         a=self.get('/api/open',data=d);b=self.get('/api/open',data=d);self.assertEqual(a[0],b[0]);self.assertEqual(json.loads(a[1]),json.loads(b[1]))

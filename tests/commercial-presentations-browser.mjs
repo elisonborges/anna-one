@@ -22,6 +22,16 @@ try{
    assert(links.includes('app/'+slug+'-apresentacao.html'));
    const resp=await page.goto(base+'/app/'+slug+'-apresentacao.html');assert.equal(resp.status(),200);
    await page.getByRole('heading',{name,exact:true}).waitFor();assert((await page.locator('.status').innerText()).includes(status));
+   const illustration={ 'beauty-pro':'.mini-calendar',commerce:'.pos-table',food:'.kitchen-board',auto:'.vehicle-card'}[slug];
+   assert(await page.locator(illustration).isVisible(),slug+' missing specific product illustration');
+   assert.equal(await page.locator('.scene figcaption').count(),1);
+   assert(await page.locator('.scene figcaption').isVisible());
+   assert(await page.locator('.scene').evaluate(el=>{
+    const caption=el.querySelector('figcaption').getBoundingClientRect();
+    return [...el.querySelector('.scene-composition').children].filter(x=>!x.matches('.scene-orbit')).every(x=>x.getBoundingClientRect().bottom<=caption.top+1);
+   }),slug+' illustration covers its caption at '+width);
+
+   assert(await page.locator('.scene').evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1;}),slug+' illustration offscreen');
    assert.equal(await page.locator('.features .feature').count(),6);assert.equal(await page.locator('.steps li').count(),4);
    assert.equal(await page.locator('.actions .primary').getAttribute('href'),cta);
    assert(await page.locator('.anna-brand').isVisible());assert(await page.locator('.anna-institutional-footer').isVisible());

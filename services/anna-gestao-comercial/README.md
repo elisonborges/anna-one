@@ -1,4 +1,4 @@
-# AnnA Commerce — v0.2.4 (GC-03, piloto técnico)
+# AnnA Commerce — v0.2.5 (GC-03, piloto técnico)
 Base do Plano Diretor AO-GC-PD-001 v1.0, 29/12/2026. Módulo comercial operacional, não substitui AnnA Business. 
 **Este pacote é um piloto exclusivamente fictício, sem liberação de lojas, emissão fiscal, pagamento real ou cobrança.** Não use informações de clientes.
  
@@ -10,7 +10,7 @@ O ZIP portátil contém Python oficial embutido, SQLite e aplicação. Extraia t
 ## Identidade visual da loja (v0.2.3)
 Nome oficial aprovado: AnnA Commerce; frente de caixa AnnA Commerce PDV. Área Loja permite editar nome comercial (até 80 caracteres) e logomarca PNG/JPG/WebP; a imagem é redimensionada para PNG 96 × 96 no próprio dispositivo, sem upload externo. Nome e imagem são armazenados localmente e isolados por organização/loja, com fallback de inicial e sem alteração dos registros comerciais. A prévia usa somente sessionStorage. A configuração é uma função administrativa do piloto de operador único; a separação de permissões reais depende do provisionamento GC-01. Nenhuma migração de esquema foi necessária.
 
-## Prévia online contínua (v0.2.4)
+## Prévia online contínua (v0.2.5)
 Link: https://annaone.com.br/app/gestao-comercial/ . A página aponta para o mesmo HTML, CSS e JS utilizados pelo AnnA Commerce PDV local; não há cópia manual de telas. O caminho online seleciona exclusivamente `web/preview-api.mjs`, um simulador em memória/sessionStorage da aba com dados fictícios, sem chamadas ao backend, Neon, Portal, serviços financeiros ou WhatsApp. A identificação visual e o botão Reiniciar demonstração distinguem esse ambiente; a primeira abertura oferece um caixa fictício aberto e dois itens de exemplo. O simulador não substitui os testes de SQLite, consistência, recuperação, periféricos ou homologação presencial do programa instalado. Não inserir dados reais. Não integrar o link ao Hub de produção nem liberar clientes. Manter a prévia atualizada com a mesma interface a cada entrega; disponibilizar instalador para Elison apenas no marco final, conforme solicitado. O usuário não precisa baixar um ZIP a cada alteração.
 
 ## Frente de caixa v0.2.1
@@ -29,6 +29,12 @@ Python 3.11+ (biblioteca padrão), navegador existente e SQLite. Não requer Ele
 
 A aplicação é local, vinculada a 127.0.0.1, sem CORS e autenticada por token temporário gerado a cada execução (fragmento de URL, não logado pelo HTTP); usa somente um operador, loja e organização fictícios. O acesso por URL/token é exclusivamente para validar o MVP. Login central Portal, provisionamento offline assinado, perfis operacionais reais, credenciais individuais e revogação são requisitos anteriores ao piloto com terceiros. Não publicar o servidor na LAN/Internet nesta versão.
  
+## Produtos vendidos por peso e balanças (v0.2.5)
+- No cadastro, selecione unidade ou peso (kg). Preço de venda e custo são por unidade de medida indicada. Os produtos antigos preservam unidade original (un); unidade de produto com qualquer movimentação ou conferência torna-se imutável para não reinterpretar o estoque/vendas anteriores. Para mudar nesses casos, cadastre código novo.
+- Ao escanear/selecionar produto por peso, informe o peso líquido explicitamente em kg (até três casas decimais) ou gramas inteiras. Nunca assume 1 kg. A quantidade interna em milésimos de kg equivale a gramas; subtotal em centavos é arredondado por linha. Estoque, entrada de compra, recibo, histórico e relatório exibem a unidade. Total de carrinho separa unidades e kg; ranking de vendas por faturamento, não mistura kg com unidades.
+- Entrada manual e dispositivos que enviam peso numérico como teclado (modo HID/keyboard wedge) podem preencher o campo de peso. Enter vindo do dispositivo não fecha venda nem confirma peso automaticamente. O operador confere o peso líquido e confirma. **Ainda não há captura por USB serial/RS-232, rede, protocolos proprietários, identificação de estabilidade/tara, ou leitura de etiquetas de balanças; validar modelos e protocolos reais em GC-06.** Não substituir balança homologada, sua própria indicação de peso ou validação fiscal.
+- A prévia oferece Banana a granel no estado fictício inicial; pode criar outros produtos. Banco local v3→v4 usa backup consistente `.pre-v025-*.sqlite`, marca v4 e metadados de unidade aditivos; nenhuma venda/unidade histórica reescrita e versões antigas rejeitam o schema atualizado. Migração direta de v1/v2 mantém os mesmos padrões de backup anteriores.
+
 ## Conferência e histórico de estoque (v0.2.4)
 - Área Estoque: pesquise pelo nome ou código e confira o saldo, registre quantidade física e motivo obrigatório. O servidor verifica a versão do histórico de movimentações e do cadastro; se houver mudança durante a contagem, exige nova consulta e conferência. Qualquer diferença gera movimento compensatório, nunca apaga o movimento original. Contagem exata conserva a evidência sem adicionar movimento zero.
 - Histórico filtrável por produto, tipo e período de até 31 dias; 200 registros por consulta, aviso explícito se houver mais resultados, CSV gerencial apenas para consulta não truncada. Vendas, entradas, ajustes e contagens mostram data de Brasília, motivo, referência e operador/PDV quando registrado. Estoque negativo permanece válido, inclusive após venda.

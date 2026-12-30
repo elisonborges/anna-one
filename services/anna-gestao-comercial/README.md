@@ -10,7 +10,7 @@ O ZIP portátil contém Python oficial embutido, SQLite e aplicação. Extraia t
 ## Identidade visual da loja (v0.2.3)
 Nome oficial aprovado: AnnA Commerce; frente de caixa AnnA Commerce PDV. Área Loja permite editar nome comercial (até 80 caracteres) e logomarca PNG/JPG/WebP; a imagem é redimensionada para PNG 96 × 96 no próprio dispositivo, sem upload externo. Nome e imagem são armazenados localmente e isolados por organização/loja, com fallback de inicial e sem alteração dos registros comerciais. A prévia usa somente sessionStorage. A configuração é uma função administrativa do piloto de operador único; a separação de permissões reais depende do provisionamento GC-01. Nenhuma migração de esquema foi necessária.
 
-## Prévia online contínua (v0.2.32)
+## Prévia online contínua (v0.2.33)
 Link: https://annaone.com.br/app/gestao-comercial/ . A página aponta para o mesmo HTML, CSS e JS utilizados pelo AnnA Commerce PDV local; não há cópia manual de telas. O caminho online seleciona exclusivamente `web/preview-api.mjs`, um simulador em memória/sessionStorage da aba com dados fictícios, sem chamadas ao backend, Neon, Portal, serviços financeiros ou WhatsApp. A identificação visual e o botão Reiniciar demonstração distinguem esse ambiente; a primeira abertura oferece um caixa fictício aberto e dois itens de exemplo. O simulador não substitui os testes de SQLite, consistência, recuperação, periféricos ou homologação presencial do programa instalado. Não inserir dados reais. Não integrar o link ao Hub de produção nem liberar clientes. Manter a prévia atualizada com a mesma interface a cada entrega; disponibilizar instalador para Elison apenas no marco final, conforme solicitado. O usuário não precisa baixar um ZIP a cada alteração.
 
 ## Frente de caixa v0.2.1
@@ -29,6 +29,11 @@ Python 3.11+ (biblioteca padrão), navegador existente e SQLite. Não requer Ele
 
 Por padrão a aplicação é local em 127.0.0.1, sem CORS, com token de configuração temporário no servidor e operadores individuais autenticados por PIN local. A operação LAN por certificado e pareamento é opcional e exige configuração explícita (ver seção de terminais). Uso apenas com dados fictícios enquanto a identidade Portal/Master e concessão assinar/revogar não estiverem concluídas e homologadas. Não exponha à Internet nem libere clientes externos.
  
+## Recuperação independente do servidor (v0.2.33)
+- Se o servidor original e o banco ativo não estiverem disponíveis, a ferramenta local `recovery_tool.py` (no pacote Windows, `RECUPERAR-DADOS.cmd`) descriptografa a cópia `.annabackup` com qualquer uma das duas chaves de recuperação. Não precisa internet, banco ativo ou serviço externo.
+- Exige novo caminho .sqlite inexistente e pasta protegida; valida o formato AES-GCM v1 compatível com a interface, integridade SQLite, schema conhecido, FKs e escopo organização/loja. Não aceita arquivo de demonstração, adulteração, chave incorreta ou sobrescrita. Não imprime chaves ou conteúdo pessoal, apenas contagens e resultado.
+- O novo arquivo fica marcado como recuperação pendente: tentativa de inicializar o PDV normalmente é bloqueada. Não promova servidor em paralelo ao original; autorização de retomada explícita e conferência de operações incertas são próxima etapa. Não modifica servidor/banco original e não faz recuperação de dados reais sem autorização. Usar utilitário no piloto somente com dados fictícios.
+
 ## Continuidade — reabertura offline e rascunho automático (v0.2.32)
 - No PDV local em origem segura, o navegador pode preparar os recursos estáticos para recarregar a mesma aba durante falha de rede. Não armazena respostas de API, credenciais, cliente ou pagamento em CacheStorage; a prévia pública não instala esse cache.
 - Só a mesma sessão anteriormente validada, com turno conhecido e cópia recente de catálogo, entra em modo rascunho após recarga offline; acesso administrativo, nova autenticação/sessão e confirmação financeira ficam bloqueados. Nova aba sem sessão precisa reconectar.

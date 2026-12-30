@@ -276,6 +276,7 @@ def main():
             tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);tls.minimum_version=ssl.TLSVersion.TLSv1_2;tls.load_cert_chain(a.tls_cert,a.tls_key)
         except (ValueError,OSError,ssl.SSLError) as e:p.error('Configuração LAN/TLS inválida: '+str(e))
     a.data.parent.mkdir(parents=True,exist_ok=True);guard=None;trust=None
+    if Database(a.data).pending_recovery():p.error('Cópia de recuperação aguardando conferência e autorização de retomada. Não inicie em paralelo ao servidor original.')
     try:
         if a.prepare_installation or a.installation_info:
             if a.prepare_installation==a.installation_info or not a.organization or not a.store or a.managed_pilot or a.grant or a.issuer_key or network:p.error('Informe somente um modo de identificação, --data, organização, loja e arquivo de solicitação opcional.')

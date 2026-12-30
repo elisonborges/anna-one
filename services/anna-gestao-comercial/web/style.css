@@ -39,3 +39,7 @@ header .brand{flex:0 1 auto;min-width:0}.brand>div{min-width:0}.brand strong{whi
 #stock-list .item{grid-template-columns:minmax(0,1fr) auto auto}
 #stock-count-fields .row{align-items:end}
 @media(max-width:650px){.stock-filter{grid-template-columns:repeat(2,minmax(0,1fr))}.stock-filter button{grid-column:span 2}#stock-list .item{grid-template-columns:minmax(0,1fr) auto auto;gap:6px}#stock-list .item .amount{font-size:12px}}
+
+/* Devoluções: seleção do comprovante, quantidades e estornos manuais. */
+.return-line{display:grid;grid-template-columns:minmax(0,1fr) minmax(74px,100px);gap:7px;padding:9px;border-bottom:1px solid #dee8f1;align-items:center}
+.return-line small{display:block;overflow-wrap:anywhere;color:#536b82}.return-line label{font-size:12px}.return-line .update{grid-column:1/-1;display:flex;gap:5px;align-items:center;margin:0}.return-line .update input{width:auto}.return-pay-line{display:grid;grid-template-columns:minmax(0,1fr) 100px;gap:8px;align-items:center;margin-bottom:6px}#return-list,#return-items,#return-history{max-height:340px;overflow:auto}#return-fields h3{margin-top:12px}#return-code{min-width:0}

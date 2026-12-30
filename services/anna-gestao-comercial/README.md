@@ -10,7 +10,7 @@ O ZIP portátil contém Python oficial embutido, SQLite e aplicação. Extraia t
 ## Identidade visual da loja (v0.2.3)
 Nome oficial aprovado: AnnA Commerce; frente de caixa AnnA Commerce PDV. Área Loja permite editar nome comercial (até 80 caracteres) e logomarca PNG/JPG/WebP; a imagem é redimensionada para PNG 96 × 96 no próprio dispositivo, sem upload externo. Nome e imagem são armazenados localmente e isolados por organização/loja, com fallback de inicial e sem alteração dos registros comerciais. A prévia usa somente sessionStorage. A configuração é uma função administrativa do piloto de operador único; a separação de permissões reais depende do provisionamento GC-01. Nenhuma migração de esquema foi necessária.
 
-## Prévia online contínua (v0.2.23)
+## Prévia online contínua (v0.2.24)
 Link: https://annaone.com.br/app/gestao-comercial/ . A página aponta para o mesmo HTML, CSS e JS utilizados pelo AnnA Commerce PDV local; não há cópia manual de telas. O caminho online seleciona exclusivamente `web/preview-api.mjs`, um simulador em memória/sessionStorage da aba com dados fictícios, sem chamadas ao backend, Neon, Portal, serviços financeiros ou WhatsApp. A identificação visual e o botão Reiniciar demonstração distinguem esse ambiente; a primeira abertura oferece um caixa fictício aberto e dois itens de exemplo. O simulador não substitui os testes de SQLite, consistência, recuperação, periféricos ou homologação presencial do programa instalado. Não inserir dados reais. Não integrar o link ao Hub de produção nem liberar clientes. Manter a prévia atualizada com a mesma interface a cada entrega; disponibilizar instalador para Elison apenas no marco final, conforme solicitado. O usuário não precisa baixar um ZIP a cada alteração.
 
 ## Frente de caixa v0.2.1
@@ -29,6 +29,11 @@ Python 3.11+ (biblioteca padrão), navegador existente e SQLite. Não requer Ele
 
 Por padrão a aplicação é local em 127.0.0.1, sem CORS, com token de configuração temporário no servidor e operadores individuais autenticados por PIN local. A operação LAN por certificado e pareamento é opcional e exige configuração explícita (ver seção de terminais). Uso apenas com dados fictícios enquanto a identidade Portal/Master e concessão assinar/revogar não estiverem concluídas e homologadas. Não exponha à Internet nem libere clientes externos.
  
+## Saldo anterior do caderninho (v0.2.24)
+- No Caderninho Digital, administrador seleciona o cliente e registra apenas o saldo líquido pendente conferido na data de corte, com vencimento e referência opcionais. Não cria venda nem altera estoque ou caixa; evita duplicação por cliente e comando idempotente.
+- Recebimentos parciais ou totais abatem a dívida, aumentam o caixa conforme forma de recebimento e preservam o histórico. Correção administrativa exige motivo, saldo de origem e valor recebido atuais, não pode reduzir abaixo do recebido e não equivale a estorno. Operadores não podem importar/corrigir.
+- Migração SQLite v10 → v11 com backup consistente; tabelas aditivas de saldos, alocações e ajustes, sem alterar FKs de vendas ou devoluções. Prévia fictícia e testes de aceite: R$70 → R$50 → R$0; sem venda nova. Nenhum dado real inserido.
+
 ## Etiquetas de balança (v0.2.23)
 - Perfil opcional de peso por estabelecimento, desabilitado por padrão: prefixo 20–29, código de produto de 4/5/6 dígitos e unidade do campo de peso de 1/10/100 g. Configuração exclusiva do administrador e auditada; operador consulta sem poder alterar.
 - No PDV, código exato cadastrado tem prioridade. Etiqueta EAN-13 com prefixo configurado exige checksum válido, PLU exato de produto por kg e peso dentro dos limites. Exibe peso e subtotal calculado pelo preço vigente do cadastro; não interpreta campo de preço, não adiciona automaticamente. Zero/negativo em estoque não bloqueia a venda.

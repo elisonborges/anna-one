@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager, closing
 
-VERSION='0.2.23'
+VERSION='0.2.24'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -151,6 +151,13 @@ SCHEMA_V10="""
 CREATE TABLE IF NOT EXISTS local_terminals(org TEXT NOT NULL,store TEXT NOT NULL,code TEXT NOT NULL,name TEXT NOT NULL,pair_hash BLOB NOT NULL,active INTEGER NOT NULL CHECK(active IN (0,1)),revision INTEGER NOT NULL CHECK(revision>=1),PRIMARY KEY(org,store,code));
 CREATE TABLE IF NOT EXISTS terminal_events(org TEXT NOT NULL,store TEXT NOT NULL,id TEXT NOT NULL,terminal_code TEXT NOT NULL,kind TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(org,store,id),FOREIGN KEY(org,store,terminal_code) REFERENCES local_terminals(org,store,code));
 """
+SCHEMA_V11="""
+CREATE TABLE IF NOT EXISTS opening_credits(org TEXT NOT NULL,store TEXT NOT NULL,id TEXT NOT NULL,customer TEXT NOT NULL,principal INTEGER NOT NULL CHECK(principal>0),cutoff TEXT NOT NULL,due_on TEXT,reference TEXT NOT NULL,at TEXT NOT NULL,operator TEXT NOT NULL,terminal TEXT NOT NULL,PRIMARY KEY(org,store,id),UNIQUE(org,store,customer),FOREIGN KEY(org,store,customer) REFERENCES customers(org,store,id));
+CREATE TABLE IF NOT EXISTS opening_credit_allocations(org TEXT NOT NULL,store TEXT NOT NULL,receipt TEXT NOT NULL,opening TEXT NOT NULL,amount INTEGER NOT NULL CHECK(amount>0),PRIMARY KEY(org,store,receipt,opening),FOREIGN KEY(org,store,receipt) REFERENCES credit_receipts(org,store,id),FOREIGN KEY(org,store,opening) REFERENCES opening_credits(org,store,id));
+CREATE TABLE IF NOT EXISTS opening_credit_adjustments(org TEXT NOT NULL,store TEXT NOT NULL,id TEXT NOT NULL,opening TEXT NOT NULL,delta INTEGER NOT NULL CHECK(delta<>0),reason TEXT NOT NULL,at TEXT NOT NULL,operator TEXT NOT NULL,terminal TEXT NOT NULL,PRIMARY KEY(org,store,id),FOREIGN KEY(org,store,opening) REFERENCES opening_credits(org,store,id));
+CREATE INDEX IF NOT EXISTS opening_alloc_credit ON opening_credit_allocations(org,store,opening);
+CREATE INDEX IF NOT EXISTS opening_adj_credit ON opening_credit_adjustments(org,store,opening);
+"""
 def terminal_code(v):
     require(isinstance(v,str) and bool(re.fullmatch(r'[A-Z0-9_-]{3,24}',v)),'Código de terminal inválido. Use 3 a 24 letras maiúsculas, números, hífen ou sublinhado.')
     return v
@@ -189,14 +196,14 @@ class Database:
             found=c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()
             if not found:
                 c.execute('PRAGMA journal_mode=WAL')
-                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+"INSERT INTO meta VALUES('format','anna-gc-pilot-v10');COMMIT;")
+                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+"INSERT INTO meta VALUES('format','anna-gc-pilot-v11');COMMIT;")
             else:
                 try: marker=c.execute("SELECT value FROM meta WHERE key='format'").fetchone()
                 except sqlite3.Error: raise RuleError('Banco não pertence ao piloto AnnA; não foi alterado.')
-                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3','anna-gc-pilot-v4','anna-gc-pilot-v5','anna-gc-pilot-v6','anna-gc-pilot-v7','anna-gc-pilot-v8','anna-gc-pilot-v9','anna-gc-pilot-v10'),'Banco incompatível; não foi alterado.')
-                if marker[0]!='anna-gc-pilot-v10':
+                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3','anna-gc-pilot-v4','anna-gc-pilot-v5','anna-gc-pilot-v6','anna-gc-pilot-v7','anna-gc-pilot-v8','anna-gc-pilot-v9','anna-gc-pilot-v10','anna-gc-pilot-v11'),'Banco incompatível; não foi alterado.')
+                if marker[0]!='anna-gc-pilot-v11':
                     # SQLite backup API captures WAL-consistent snapshot. Unique name prevents overwriting prior backups.
-                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-' if marker[0]=='anna-gc-pilot-v2' else '.pre-v025-' if marker[0]=='anna-gc-pilot-v3' else '.pre-v026-' if marker[0]=='anna-gc-pilot-v4' else '.pre-v028-' if marker[0]=='anna-gc-pilot-v5' else '.pre-v029-' if marker[0]=='anna-gc-pilot-v6' else '.pre-v0210-' if marker[0]=='anna-gc-pilot-v7' else '.pre-v0212-' if marker[0]=='anna-gc-pilot-v8' else '.pre-v0213-')+new_id()+'.sqlite')
+                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-' if marker[0]=='anna-gc-pilot-v2' else '.pre-v025-' if marker[0]=='anna-gc-pilot-v3' else '.pre-v026-' if marker[0]=='anna-gc-pilot-v4' else '.pre-v028-' if marker[0]=='anna-gc-pilot-v5' else '.pre-v029-' if marker[0]=='anna-gc-pilot-v6' else '.pre-v0210-' if marker[0]=='anna-gc-pilot-v7' else '.pre-v0212-' if marker[0]=='anna-gc-pilot-v8' else '.pre-v0213-' if marker[0]=='anna-gc-pilot-v9' else '.pre-v0224-')+new_id()+'.sqlite')
                     tmp=backup.with_suffix('.tmp')
                     try:
                         target=sqlite3.connect(tmp)
@@ -205,7 +212,7 @@ class Database:
                             require(target.execute('PRAGMA integrity_check').fetchone()[0]=='ok','Cópia anterior à atualização inválida.')
                         finally:target.close()
                         os.replace(tmp,backup)
-                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+"UPDATE meta SET value='anna-gc-pilot-v10' WHERE key='format';COMMIT;")
+                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+"UPDATE meta SET value='anna-gc-pilot-v11' WHERE key='format';COMMIT;")
                     except Exception:
                         if c.in_transaction:c.rollback()
                         if tmp.exists():tmp.unlink()
@@ -232,18 +239,20 @@ class Database:
                 signature8=self._schema_signature(expected)
                 expected.executescript(SCHEMA_V9);signature9=self._schema_signature(expected)
                 expected.executescript(SCHEMA_V10);signature10=self._schema_signature(expected)
+                expected.executescript(SCHEMA_V11);signature11=self._schema_signature(expected)
             c=sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro&immutable=1',uri=True)
             try:
                 c.execute('PRAGMA trusted_schema=OFF');c.execute('PRAGMA query_only=ON')
                 marker=c.execute("SELECT value FROM meta WHERE key='format'").fetchone()
-                require(marker in (('anna-gc-pilot-v8',),('anna-gc-pilot-v9',),('anna-gc-pilot-v10',)),'Versão da cópia incompatível.')
-                require(self._schema_signature(c)==(signature8 if marker[0]=='anna-gc-pilot-v8' else signature9 if marker[0]=='anna-gc-pilot-v9' else signature10),'Cópia com estrutura incompatível. Nenhum banco ativo foi alterado.')
+                require(marker in (('anna-gc-pilot-v8',),('anna-gc-pilot-v9',),('anna-gc-pilot-v10',),('anna-gc-pilot-v11',)),'Versão da cópia incompatível.')
+                require(self._schema_signature(c)==(signature8 if marker[0]=='anna-gc-pilot-v8' else signature9 if marker[0]=='anna-gc-pilot-v9' else signature10 if marker[0]=='anna-gc-pilot-v10' else signature11),'Cópia com estrutura incompatível. Nenhum banco ativo foi alterado.')
                 instance=c.execute("SELECT value FROM meta WHERE key='instance'").fetchone()
                 require(instance and isinstance(instance[0],str) and 1<=len(instance[0])<=128,'Identificação da cópia inválida.')
                 require(c.execute('SELECT 1 FROM stores WHERE org=? AND id=?',self.scope).fetchone(),'A cópia não contém esta loja.')
                 require(c.execute('PRAGMA integrity_check(1)').fetchone()==('ok',),'Cópia SQLite inconsistente.')
                 require(c.execute('PRAGMA foreign_key_check').fetchone() is None,'Cópia com registros relacionados inconsistentes.')
                 counts={name:c.execute('SELECT count(*) FROM '+name).fetchone()[0] for name in ('stores','products','sales','purchases','returns','quotes','customers','credits','credit_receipts','stock_counts')}
+                if marker[0]=='anna-gc-pilot-v11':counts['opening_credits']=c.execute('SELECT count(*) FROM opening_credits').fetchone()[0]
                 return {'counts':counts,'format':marker[0],'sameInstance':instance[0]==self.state()['instance'],'integrity':'ok'}
             finally:c.close()
         except sqlite3.Error:raise RuleError('Arquivo SQLite incompatível ou danificado. Nenhum banco ativo foi alterado.')
@@ -495,11 +504,47 @@ class Database:
             return {'id':cid,'name':name,'phone':phone}
         return self.command('customer',rid,d,op)
     def credit_rows(self,c,cid):
-        return [dict(x) for x in c.execute("""SELECT cr.sale,cr.principal,cr.at,cr.due_on,
+        sales=[dict(x) for x in c.execute("""SELECT cr.sale,cr.principal,cr.at,cr.due_on,
             COALESCE((SELECT sum(a.amount) FROM credit_allocations a WHERE a.org=cr.org AND a.store=cr.store AND a.sale=cr.sale),0) paid,
             COALESCE((SELECT sum(p.amount) FROM returns r JOIN return_payments p ON p.org=r.org AND p.store=r.store AND p.return_id=r.id WHERE r.org=cr.org AND r.store=cr.store AND r.sale=cr.sale AND p.method='fiado'),0) credited,
             COALESCE((SELECT sum(a.amount) FROM credit_refund_allocations a WHERE a.org=cr.org AND a.store=cr.store AND a.sale=cr.sale),0) refunded_paid
             FROM credits cr WHERE cr.org=? AND cr.store=? AND cr.customer=? ORDER BY cr.at,cr.sale""",(*self.scope,cid))]
+        for x in sales:x.update(origin='sale',id=x['sale'])
+        opening=[dict(x) for x in c.execute("""SELECT oc.id,oc.principal initial_principal,oc.cutoff,oc.due_on,oc.reference,oc.at,
+            COALESCE((SELECT sum(a.amount) FROM opening_credit_allocations a WHERE a.org=oc.org AND a.store=oc.store AND a.opening=oc.id),0) paid,
+            COALESCE((SELECT sum(a.delta) FROM opening_credit_adjustments a WHERE a.org=oc.org AND a.store=oc.store AND a.opening=oc.id),0) adjustment
+            FROM opening_credits oc WHERE oc.org=? AND oc.store=? AND oc.customer=?""",(*self.scope,cid))]
+        for x in opening:x.update(origin='opening',sale=None,principal=x['initial_principal']+x['adjustment'],credited=0,refunded_paid=0)
+        return sorted(sales+opening,key=lambda x:(x.get('cutoff') or x['at'][:10],x['at'],x['id']))
+    def save_opening_credit(self,rid,d):
+        def op(c,rid,d):
+            cid=ident(d.get('customer'));require(c.execute('SELECT 1 FROM customers WHERE org=? AND store=? AND id=?',(*self.scope,cid)).fetchone(),'Cliente não encontrado nesta loja.')
+            require(d.get('confirmed') is True,'Confirme a conferência do saldo anterior.')
+            require(not c.execute('SELECT 1 FROM opening_credits WHERE org=? AND store=? AND customer=?',(*self.scope,cid)).fetchone(),'Saldo anterior já cadastrado. Use a correção auditada.')
+            amount=integer(d.get('amount'),1)
+            try:cutoff=date.fromisoformat(d.get('cutoff'));require(cutoff.isoformat()==d['cutoff'] and cutoff<=local_today(),'Data de corte inválida.')
+            except (ValueError,TypeError):raise RuleError('Informe a data de corte válida.')
+            due=d.get('dueOn') or None
+            if due:
+                try:require(date.fromisoformat(due).isoformat()==due,'Vencimento inválido.')
+                except (ValueError,TypeError):raise RuleError('Vencimento inválido.')
+            reference=d.get('reference','');require(isinstance(reference,str) and len(reference.strip())<=120,'Referência inválida.')
+            c.execute('INSERT INTO opening_credits VALUES(?,?,?,?,?,?,?,?,?,?,?)',(*self.scope,rid,cid,amount,cutoff.isoformat(),due,reference.strip(),now(),self.operator,self.terminal))
+            return {'id':rid,'customer':cid,'amount':amount,'origin':'opening','cutoff':cutoff.isoformat()}
+        return self.command('opening-credit',rid,d,op)
+    def adjust_opening_credit(self,rid,d):
+        def op(c,rid,d):
+            cid=ident(d.get('customer'));oid=ident(d.get('opening'))
+            x=next((x for x in self.credit_rows(c,cid) if x['origin']=='opening' and x['id']==oid),None)
+            require(x,'Saldo anterior não encontrado nesta loja.')
+            require(d.get('confirmed') is True,'Confirme a correção.')
+            require(integer(d.get('expectedPrincipal'),0)==x['principal'],'Saldo de origem mudou. Atualize a consulta.')
+            require(integer(d.get('expectedPaid'),0)==x['paid'],'Recebimentos mudaram. Atualize a consulta.')
+            value=integer(d.get('principal'),x['paid']);delta=value-x['principal'];require(delta!=0,'Informe valor corrigido diferente do atual.')
+            reason=txt(d.get('reason'),'Motivo da correção')
+            c.execute('INSERT INTO opening_credit_adjustments VALUES(?,?,?,?,?,?,?,?,?)',(*self.scope,rid,oid,delta,reason,now(),self.operator,self.terminal))
+            return {'id':rid,'opening':oid,'customer':cid,'principal':value,'delta':delta,'origin':'opening'}
+        return self.command('opening-credit-adjust',rid,d,op)
     def credit_outstanding(self,c,sale):
         row=c.execute('SELECT customer FROM credits WHERE org=? AND store=? AND sale=?',(*self.scope,sale)).fetchone()
         require(row,'Conta a receber não encontrada.')
@@ -530,7 +575,9 @@ class Database:
                 x['balance']=x['principal']-x['paid']-x['credited'];x['paid_net']=x['paid']-x['refunded_paid']
             receipts=[dict(x) for x in c.execute('SELECT r.id,r.at,r.amount,r.method,r.terminal,r.operator,COALESCE((SELECT sum(a.amount) FROM credit_refund_allocations a WHERE a.org=r.org AND a.store=r.store AND a.receipt=r.id),0) refunded FROM credit_receipts r WHERE r.org=? AND r.store=? AND r.customer=? ORDER BY r.at DESC,r.id DESC LIMIT 101',(*self.scope,cid))]
             refunds=[dict(x) for x in c.execute('SELECT r.id,r.sale,r.at,r.reason,r.terminal,r.operator,sum(a.amount) amount FROM credit_refund_allocations a JOIN returns r ON r.org=a.org AND r.store=a.store AND r.id=a.return_id JOIN credits cr ON cr.org=a.org AND cr.store=a.store AND cr.sale=a.sale WHERE cr.org=? AND cr.store=? AND cr.customer=? GROUP BY r.id,r.sale,r.at,r.reason,r.terminal,r.operator ORDER BY r.at DESC,r.id DESC LIMIT 100',(*self.scope,cid))]
-            return {'customer':dict(customer),'balance':sum(x['balance'] for x in rows),'outstanding':[x for x in rows if x['balance']>0][:200],'settled':[x for x in reversed(rows) if x['balance']==0][:100],'receipts':receipts[:100],'refunds':refunds,'refundedPaid':sum(x['refunded_paid'] for x in rows),'truncatedOpen':sum(x['balance']>0 for x in rows)>200}
+            opening=next((x for x in rows if x['origin']=='opening'),None)
+            adjustments=[dict(x) for x in c.execute('SELECT id,delta,reason,at,operator,terminal FROM opening_credit_adjustments WHERE org=? AND store=? AND opening=? ORDER BY at DESC,id DESC LIMIT 100',(*self.scope,opening['id']))] if opening else []
+            return {'opening':opening,'openingAdjustments':adjustments,'customer':dict(customer),'balance':sum(x['balance'] for x in rows),'outstanding':[x for x in rows if x['balance']>0][:200],'settled':[x for x in reversed(rows) if x['balance']==0][:100],'receipts':receipts[:100],'refunds':refunds,'refundedPaid':sum(x['refunded_paid'] for x in rows),'truncatedOpen':sum(x['balance']>0 for x in rows)>200}
     def settle_credit(self,rid,d):
         def op(c,rid,d):
             sh=self.shift_for(c,d);cid=ident(d.get('customer'))
@@ -543,7 +590,12 @@ class Database:
             left=value;alloc=[]
             for x in rows:
                 pay=min(left,x['principal']-x['paid']-x['credited'])
-                if pay>0:c.execute('INSERT INTO credit_allocations VALUES(?,?,?,?,?)',(*self.scope,rid,x['sale'],pay));alloc.append({'sale':x['sale'],'amount':pay});left-=pay
+                if pay>0:
+                    if x['origin']=='opening':
+                        c.execute('INSERT INTO opening_credit_allocations VALUES(?,?,?,?,?)',(*self.scope,rid,x['id'],pay));alloc.append({'opening':x['id'],'amount':pay})
+                    else:
+                        c.execute('INSERT INTO credit_allocations VALUES(?,?,?,?,?)',(*self.scope,rid,x['sale'],pay));alloc.append({'sale':x['sale'],'amount':pay})
+                    left-=pay
                 if left==0:break
             require(left==0,'Não foi possível conciliar o recebimento.')
             return {'id':rid,'customer':cid,'amount':value,'method':method,'balance':balance-value,'allocations':alloc,'at':stamp,'paymentStatus':'manual_record_only'}

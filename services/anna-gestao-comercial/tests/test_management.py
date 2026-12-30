@@ -39,6 +39,19 @@ class Management(unittest.TestCase):
         with self.assertRaises(RuleError):self.db.purchase(rid(),{**data,'document':' nf 001 '})
         self.assertEqual(self.db.catalog('7890003')[0]['stock'],2000)
         with self.db.connect() as c:self.assertEqual(c.execute("SELECT count(*) FROM outbox WHERE kind='anna.gc.purchase.v1'").fetchone()[0],1)
+    def test_nfe_full_key_unique_even_when_supplier_name_changes(self):
+        key='1'*44
+        d=self.purchase(document=key,update=False)
+        self.db.purchase(rid(),d)
+        with self.assertRaises(RuleError):self.db.purchase(rid(),{**d,'supplier':'Nome diferente'})
+        self.assertEqual(self.db.stock_snapshot(self.p['id'])['stock'],2000)
+        # A pre-v0.2.7 manually stored key also blocks duplicate entry across supplier names.
+        legacy='2'*44;old=self.db.purchase(rid(),self.purchase(document=legacy,update=False))
+        with self.db.connect() as c:c.execute("UPDATE purchases SET doc_key=? WHERE id=?",('fornecedor fictício|'+legacy,old['id']))
+        with self.assertRaises(RuleError):self.db.purchase(rid(),{**d,'document':legacy,'supplier':'Outro fornecedor'})
+        self.assertEqual(self.db.stock_snapshot(self.p['id'])['stock'],4000)
+        other=Database(self.path,org='other',store='other');other.initialize(seed=True)
+        other.purchase(rid(),self.purchase(document=key,update=False,p=other.catalog('7890003')[0]))
     def test_purchase_multiple_items_and_atomic_rollback(self):
         p2=self.db.catalog('7890001')[0];data=self.purchase(update=False);data['items'].append({'id':p2['id'],'qty':1000,'unitCost':500,'revision':p2['revision'],'updateCost':False})
         with self.db.connect() as c:c.execute("CREATE TRIGGER purchase_fault BEFORE INSERT ON movements WHEN NEW.source='purchase' AND NEW.line=2 BEGIN SELECT RAISE(ABORT,'test'); END")

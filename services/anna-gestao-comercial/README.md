@@ -1,4 +1,4 @@
-# AnnA Commerce — v0.2.6 (GC-03, piloto técnico)
+# AnnA Commerce — v0.2.7 (GC-03, piloto técnico)
 Base do Plano Diretor AO-GC-PD-001 v1.0, 29/12/2026. Módulo comercial operacional, não substitui AnnA Business. 
 **Este pacote é um piloto exclusivamente fictício, sem liberação de lojas, emissão fiscal, pagamento real ou cobrança.** Não use informações de clientes.
  
@@ -10,7 +10,7 @@ O ZIP portátil contém Python oficial embutido, SQLite e aplicação. Extraia t
 ## Identidade visual da loja (v0.2.3)
 Nome oficial aprovado: AnnA Commerce; frente de caixa AnnA Commerce PDV. Área Loja permite editar nome comercial (até 80 caracteres) e logomarca PNG/JPG/WebP; a imagem é redimensionada para PNG 96 × 96 no próprio dispositivo, sem upload externo. Nome e imagem são armazenados localmente e isolados por organização/loja, com fallback de inicial e sem alteração dos registros comerciais. A prévia usa somente sessionStorage. A configuração é uma função administrativa do piloto de operador único; a separação de permissões reais depende do provisionamento GC-01. Nenhuma migração de esquema foi necessária.
 
-## Prévia online contínua (v0.2.6)
+## Prévia online contínua (v0.2.7)
 Link: https://annaone.com.br/app/gestao-comercial/ . A página aponta para o mesmo HTML, CSS e JS utilizados pelo AnnA Commerce PDV local; não há cópia manual de telas. O caminho online seleciona exclusivamente `web/preview-api.mjs`, um simulador em memória/sessionStorage da aba com dados fictícios, sem chamadas ao backend, Neon, Portal, serviços financeiros ou WhatsApp. A identificação visual e o botão Reiniciar demonstração distinguem esse ambiente; a primeira abertura oferece um caixa fictício aberto e dois itens de exemplo. O simulador não substitui os testes de SQLite, consistência, recuperação, periféricos ou homologação presencial do programa instalado. Não inserir dados reais. Não integrar o link ao Hub de produção nem liberar clientes. Manter a prévia atualizada com a mesma interface a cada entrega; disponibilizar instalador para Elison apenas no marco final, conforme solicitado. O usuário não precisa baixar um ZIP a cada alteração.
 
 ## Frente de caixa v0.2.1
@@ -29,11 +29,16 @@ Python 3.11+ (biblioteca padrão), navegador existente e SQLite. Não requer Ele
 
 A aplicação é local, vinculada a 127.0.0.1, sem CORS e autenticada por token temporário gerado a cada execução (fragmento de URL, não logado pelo HTTP); usa somente um operador, loja e organização fictícios. O acesso por URL/token é exclusivamente para validar o MVP. Login central Portal, provisionamento offline assinado, perfis operacionais reais, credenciais individuais e revogação são requisitos anteriores ao piloto com terceiros. Não publicar o servidor na LAN/Internet nesta versão.
  
+## Importação de XML de compras (v0.2.7)
+- Abra Compras → Importar XML. Leia localmente XML de NF-e/NFeProc até 2 MB e 99 itens. Declarações DTD/entidades e XML malformado são rejeitados; chave de 44 dígitos e protocolo, quando presente, devem ser coerentes. Nenhum XML é enviado a API, salvo em arquivo de auditoria ou consultado na SEFAZ. Não comprova autorização do documento.
+- Fornecedor, chave e itens são exibidos; para cada linha, busque código de barras/código do XML e confirme vínculo com produto cadastrado. UN/KG/G têm sugestões de quantidade e custo; outras unidades ou divergências exigem conversão explícita. Diferenças de arredondamento/preço são exibidas. Não vincula códigos automaticamente e não cria produtos silenciosamente. Se um produto aparecer mais de uma vez, agrupe manualmente antes de lançar.
+- Incluir XML apenas monta o rascunho, sem gravar estoque e sem alterar custo de cadastro automaticamente. A confirmação normal da entrada é indispensável. Chave de 44 dígitos tem unicidade por loja independentemente do nome do fornecedor, inclusive registros antigos consultados por referência exata. NF sem XML continua opcional. Sem migração de banco.
+
 ## Devoluções e estornos gerenciais (v0.2.6)
 - Localize pelo período e código do comprovante, selecione a venda e devolva tudo ou parte das quantidades ainda disponíveis, inclusive em kg. Motivo obrigatório; opção por item de recompor o estoque ou registrar produto não revendável, sem apagar a venda. Preço e custo históricos; cálculo por diferenças cumulativas de arredondamento para não devolver centavo em duplicidade. Validação de versão, quantidade e meios originais evita corrida/duplicidade.
 - Estorno é registro manual, não executa transferência, Pix, cartão ou operação fiscal. O caixa atual deve estar aberto; dinheiro devolvido reduz seu saldo esperado, com bloqueio se insuficiente. Turno original permanece intacto. Relatórios separam vendas brutas, devoluções na data efetiva, valores líquidos, custo/gerencial revertido apenas se voltar ao estoque e operadores/PDVs. Histórico de estoque tem filtro Devolução; CSV e registros auditáveis.
 - Banco v4→v5: cópia prévia consistente `.pre-v026-*.sqlite`, tabelas aditivas de devoluções/itens/pagamentos, comando e outbox local idempotentes. Não há exclusão, reabertura de venda ou emissão fiscal. Autorização granular de operadores ainda depende de GC-01 antes de uso real. Prévia continua fictícia.
-- Próximas entregas ainda incluem XML de compra, orçamentos, Caderninho Digital, LAN, backup/recovery e demais integrações do Plano Diretor.
+- Próximas entregas ainda incluem orçamentos, Caderninho Digital, LAN, backup/recovery e demais integrações do Plano Diretor.
 
 ## Produtos vendidos por peso e balanças (v0.2.5)
 - No cadastro, selecione unidade ou peso (kg). Preço de venda e custo são por unidade de medida indicada. Os produtos antigos preservam unidade original (un); unidade de produto com qualquer movimentação ou conferência torna-se imutável para não reinterpretar o estoque/vendas anteriores. Para mudar nesses casos, cadastre código novo.
@@ -51,7 +56,7 @@ A aplicação é local, vinculada a 127.0.0.1, sem CORS e autenticada por token 
 - Compras: fornecedor, nota fiscal de compra opcional como referência (não emissão nem validação fiscal), itens, quantidade decimal, custo unitário; confirmar gera entradas atômicas no estoque e histórico de compras. Documento repetido pelo mesmo fornecedor é bloqueado. Atualizar custo cadastrado é opcional, nunca altera o preço de venda. NF sem vínculo no cadastro de produtos continua permitida.
 - Produtos: preço direto em R$, acréscimo (markup) ou margem sobre venda. O servidor calcula e valida o preço; custo e preço históricos das vendas anteriores não mudam.
 - Relatórios: até 31 dias (horário de Brasília), filtro por PDV e operador, vendas, meios registrados manualmente, custo histórico, margem bruta, ranking até 100 produtos, saldo negativo atual, CSV gerencial com proteção de células de texto. A lista de compras tem até 200 entradas por consulta; busca por período. Os totais de venda não são liquidação financeira real.
-- Ainda não há importação XML, inventário em lotes ou fiado; não confundir referência da NF com emissão fiscal. Não há sincronização ou autenticação produtiva.
+- Ainda não há inventário em lotes ou fiado; não confundir referência da NF com emissão fiscal. Não há sincronização ou autenticação produtiva.
 
 ## Limites técnicos e auditoria (GC-00)
 - Portal/Master mantém identidade, concessões e escopo de organização; não criamos login paralelo produtivo. Loja local mantém sua atividade. Nenhuma migration ou concessão em Neon/Portal foi aplicada.
@@ -60,7 +65,7 @@ A aplicação é local, vinculada a 127.0.0.1, sem CORS e autenticada por token 
 - Beauty Pro: `services/anna-barber/src/readiness.mjs` exporta `anna.commercial.attendance-draft.v1`, com escopo, chave idempotente, serviços, totais, estado draft_only e sem pagamento/fiscal. O piloto implementa apenas validador puro de prévia de comanda (sem gravação, importação real ou baixa); mapeamento autenticado UUID organização/unidade para loja será necessário.
 - SQLite: transação BEGIN IMMEDIATE, WAL e synchronous FULL, foreign keys e escopo composto loja/organização. Venda, itens congelados, pagamento, estoque, comando idempotente, outbox e auditoria são uma única transação. Quantidades em milésimos; dinheiro em centavos inteiros, arredondado por linha. Não zerar saldo negativo. Repetição do mesmo código devolve a mesma resposta; colisão com outro conteúdo é rejeitada. A interface mantém o comando incerto para recuperação manual (não gera nova venda); o identificador do banco impede reenvio a outro banco. Perda total do armazenamento do navegador exige conferência antes de reiniciar operação.
 - Cadastro e movimento de estoque sem NF são previstos para o piloto. Múltiplos pagamentos e troco estão implementados no domínio, mas na tela inicial há uma forma por venda. Não há TEF, Pix real, fiado, impressão fiscal ou sincronização ativa. O comprovante é gerencial, impressão pelo navegador, não homologação física.
-- Não há exclusão de venda/estoque nem alteração retroativa de preços de venda. Importação XML e inventário em lotes são próximas etapas, não procedimentos improvisados.
+- Não há exclusão de venda/estoque nem alteração retroativa de preços de venda. Inventário em lotes é próxima etapa, não procedimentos improvisados.
 
 ## Testes
 `python -m unittest discover -s tests -v`. Testes browser: `npm ci` (dependência de desenvolvimento apenas), `npx playwright-core install chromium`, `npm run test:browser`. CI automatiza. Benchmark opcional: `python tests/benchmark.py` (20 mil produtos, mil vendas e fechamento; medida sintética, não certifica PC fraco). Os testes usam apenas banco temporário e localhost. Nenhuma chave/conta externa.

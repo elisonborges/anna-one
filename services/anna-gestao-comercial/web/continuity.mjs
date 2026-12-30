@@ -58,3 +58,11 @@ export function loadOfflineContext(session){
  try{const x=JSON.parse(session.getItem(CONTEXT_KEY));if(x?.version!==1||!x.instance||!x.operator||!x.terminal||!x.shift||!Number.isFinite(Date.parse(x.at))||Date.now()-Date.parse(x.at)>MAX_AGE||Date.parse(x.at)>Date.now()+60000)return null;return {...x,role:'cashier',offlineContext:true,current:{shift:x.shift},entitlement:{mode:'offline_drafts',readOnly:true},lanMode:false}}catch{return null}
 }
 export function clearOfflineContext(session){session.removeItem(CONTEXT_KEY)}
+
+// Evidence contains only the original operation identity. It is not proof of payment.
+export function pendingEvidence(state,pending){
+ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,ident=/^[A-Za-z0-9_-]{1,64}$/;
+ rule(state&&pending&&state.operator===pending.actor&&state.terminal===pending.terminal,'Comprovante pertence a outro acesso.');
+ rule([pending.id,pending.instance,pending.name,pending.actor,pending.terminal].every(x=>typeof x==="string")&&uuid.test(pending.id)&&uuid.test(pending.instance)&&ident.test(pending.name)&&ident.test(pending.actor)&&ident.test(pending.terminal),'Identificação da operação inválida.');
+ return {version:1,instance:pending.instance,id:pending.id,kind:pending.name,operator:pending.actor,terminal:pending.terminal};
+}

@@ -3,7 +3,7 @@ sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 from Crypto.Cipher import AES
 from contextlib import closing
 from core import Database,RuleError,new_id
-from recovery_tool import recover_backup,decrypt_container,review_recovery,reconcile_demo_shifts,prepare_demo_resume,MAGIC,FORMAT
+from recovery_tool import recover_backup,decrypt_container,review_recovery,check_recovery_operation,reconcile_demo_shifts,prepare_demo_resume,MAGIC,FORMAT
 
 def b64(raw):return base64.urlsafe_b64encode(raw).decode().rstrip('=')
 def encryption(raw,kind='sqlite'):
@@ -78,5 +78,17 @@ class RecoveryTests(unittest.TestCase):
         resumed=self.folder/'resume2.sqlite';prepare_demo_resume(dst,resumed,original_isolated=True,operations_reconciled=True)
         self.assertFalse(Database(resumed).pending_recovery());self.assertTrue(Database(dst).pending_recovery());self.assertTrue(Database(sealed).pending_recovery())
         self.assertEqual(self.db.state()['current']['shift'],a['shift'])
+
+
+    def test_operation_evidence_is_read_only_and_never_allows_replay(self):
+        rid=new_id();self.db.open(rid,{'opening':1000});container,keys=encryption(self.db.backup_snapshot())
+        src=self.folder/'evidence.annabackup';src.write_bytes(container);sealed=self.folder/'evidence.sqlite';recover_backup(src,sealed,keys[0])
+        before=sealed.read_bytes();info=review_recovery(sealed);e={'version':1,'instance':info['originalInstance'],'id':rid,'kind':'open','operator':self.db.operator,'terminal':self.db.terminal}
+        r=check_recovery_operation(sealed,e);self.assertEqual(r['status'],'registrada-na-copia');self.assertFalse(r['replayAllowed']);self.assertNotIn('opening',r)
+        self.assertEqual(check_recovery_operation(sealed,{**e,'id':new_id()})['status'],'nao-localizada-na-copia')
+        self.assertEqual(check_recovery_operation(sealed,{**e,'terminal':'PDV-02'})['status'],'conflito-de-identificacao')
+        with self.assertRaises(RuleError):check_recovery_operation(sealed,{**e,'instance':new_id()})
+        with self.assertRaises(RuleError):check_recovery_operation(sealed,{**e,'data':{'customer':'sensitive'}})
+        self.assertEqual(sealed.read_bytes(),before)
 
 if __name__=='__main__':unittest.main()

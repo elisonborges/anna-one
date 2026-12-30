@@ -4,7 +4,7 @@ on:
     paths: ['app/barber/**','app/login-neon.html','shared/commercial-core/**','services/anna-barber/**','.github/workflows/barber-admin.yml']
   push:
     branches: [main]
-    paths: ['services/anna-barber/releases/bar-01.md','services/anna-barber/releases/bar-01-branding.md']
+    paths: ['services/anna-barber/releases/bar-01.md','services/anna-barber/releases/bar-01-branding.md','services/anna-barber/releases/bar-01-team.md']
 permissions:
   contents: read
 concurrency:

@@ -45,3 +45,16 @@ export function saveCatalog(storage,state,source){const item=validateCatalog(sta
 export function loadCatalogCopy(storage,state){try{return validateCatalog(state,JSON.parse(storage.getItem(CACHE_KEY)))}catch{return null}}
 export function clearCatalogCopy(storage){storage.removeItem(CACHE_KEY)}
 export function searchCatalog(cache,term){if(!cache)throw Error('Nenhuma cópia do catálogo disponível. Atualize antes da próxima falha de rede.');rule(Date.now()-Date.parse(cache.at)<=MAX_AGE,'Cópia do catálogo offline venceu. Atualize a conexão.');const q=String(term||'').trim().toLowerCase().slice(0,100);return cache.products.filter(p=>p.sku.toLowerCase().includes(q)||p.name.toLowerCase().includes(q)).sort((a,b)=>Number(b.sku===term)-Number(a.sku===term)||a.name.localeCompare(b.name)).slice(0,60).map(p=>({...p,cached:true,lotTracked:false}));}
+
+// The last verified scope is session-only; it grants no access to the server.
+// It is intentionally minimized, and only enables draft-only tools in the same tab after reload.
+const CONTEXT_KEY='anna.gc.local.offline-context.v1';
+export function saveOfflineContext(session,state){
+ if(!state?.instance||!state?.operator||!state?.terminal)return;
+ const context={version:1,at:new Date().toISOString(),instance:state.instance,operator:state.operator,terminal:state.terminal,operatorName:state.operatorName||'',store:state.store||'',shift:state.current?.shift||null};
+ session.setItem(CONTEXT_KEY,JSON.stringify(context));
+}
+export function loadOfflineContext(session){
+ try{const x=JSON.parse(session.getItem(CONTEXT_KEY));if(x?.version!==1||!x.instance||!x.operator||!x.terminal||!x.shift||!Number.isFinite(Date.parse(x.at))||Date.now()-Date.parse(x.at)>MAX_AGE||Date.parse(x.at)>Date.now()+60000)return null;return {...x,role:'cashier',offlineContext:true,current:{shift:x.shift},entitlement:{mode:'offline_drafts',readOnly:true},lanMode:false}}catch{return null}
+}
+export function clearOfflineContext(session){session.removeItem(CONTEXT_KEY)}

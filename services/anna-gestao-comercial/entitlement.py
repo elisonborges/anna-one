@@ -91,7 +91,7 @@ class GrantGuard:
     Expired or rolled back clock preserves reading, backup and closing, blocks new writes.
     Offline revocation cannot be immediate. Device/OS administrator is in trust boundary.
     """
-    def __init__(self,db,claims,clock=time.time):
+    def __init__(self,db,claims,clock=time.time,token=None,require_active=False):
         self.db,self.claims,self.clock=db,claims,clock
         self.started_wall=int(clock());self.started_mono=time.monotonic()
         with db.connect() as c:
@@ -102,10 +102,16 @@ class GrantGuard:
                 if old:
                     require(claims['sub']==old['sub'],'Concessão de outro responsável. Transferência não habilitada.')
                     require(claims['iat']>old['iat'] or (claims['iat']==old['iat'] and claims['jti']==old['jti']),'Concessão anterior ou concorrente; use a última válida.')
-                require(claims['nbf']<=self.started_wall+SKEW,'Concessão ainda não vigente.')
-                if claims['exp']<=self.started_wall:require(old and old['jti']==claims['jti'],'Concessão expirada e nunca ativada.')
-                record=json.dumps({'iat':claims['iat'],'jti':claims['jti'],'sub':claims['sub']},separators=(',',':'))
+                same=bool(old and old['jti']==claims['jti'])
+                saved_clock=c.execute("SELECT value FROM meta WHERE key='managed_clock'").fetchone()
+                floor=int(saved_clock[0]) if saved_clock else 0
+                if require_active or not same:
+                    require(claims['nbf']<=self.started_wall and self.started_wall+SKEW>=floor and max(self.started_wall,floor)<claims['exp'],'Concessão fora da vigência ou relógio incompatível.')
+                    require(not (same and old.get('suspended')),'Concessão suspensa; obtenha uma nova autorização.')
+                record=json.dumps({'iat':claims['iat'],'jti':claims['jti'],'sub':claims['sub'],'suspended':bool(same and old.get('suspended'))},separators=(',',':'))
                 c.execute("INSERT INTO meta VALUES('managed_grant',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(record,))
+                if token is not None:c.execute("INSERT INTO meta VALUES('managed_signed_grant',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(token,))
+                if not same:c.execute("INSERT INTO meta VALUES(?,?)",('managed_event:'+str(uuid.uuid4()),json.dumps({'event':'renew' if old else 'activate','jti':claims['jti'],'subject':claims['sub'],'at':self.started_wall},separators=(',',':'))))
                 c.commit()
             except:c.rollback();raise
     def status(self,write=False):
@@ -117,8 +123,31 @@ class GrantGuard:
             now=max(wall,monotonic_floor,previous)
             record=c.execute("SELECT value FROM meta WHERE key='managed_grant'").fetchone()
             latest=strict_json(record[0].encode()) if record else {}
-            active=latest.get('jti')==self.claims['jti'] and wall+SKEW>=max(monotonic_floor,previous) and self.claims['nbf']<=now<self.claims['exp']
+            suspended=latest.get('jti')==self.claims['jti'] and bool(latest.get('suspended'))
+            active=latest.get('jti')==self.claims['jti'] and not suspended and wall+SKEW>=max(monotonic_floor,previous) and self.claims['nbf']<=now<self.claims['exp']
             if write:
                 if active:c.execute("INSERT INTO meta VALUES('managed_clock',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(str(now),))
                 c.commit()
-        return {'mode':'managed-pilot','active':active,'expiresAt':self.claims['exp'],'readOnly':not active}
+        return {'mode':'managed-pilot','active':active,'expiresAt':self.claims['exp'],'readOnly':not active,'suspended':suspended}
+
+    def suspend(self):
+        with self.db.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            try:
+                row=c.execute("SELECT value FROM meta WHERE key='managed_grant'").fetchone()
+                record=strict_json(row[0].encode()) if row else {}
+                require(record.get('jti')==self.claims['jti'],'Autorização já substituída; atualize o servidor.')
+                already=bool(record.get('suspended'));record['suspended']=True
+                c.execute("UPDATE meta SET value=? WHERE key='managed_grant'",(json.dumps(record,separators=(',',':')),))
+                if not already:c.execute("INSERT INTO meta VALUES(?,?)",('managed_event:'+str(uuid.uuid4()),json.dumps({'event':'suspend','jti':self.claims['jti'],'subject':self.claims['sub'],'at':int(self.clock())},separators=(',',':'))))
+                c.commit()
+            except:c.rollback();raise
+        return self.status()
+def activate_grant(db,token,trusted,clock=time.time,require_active=False):
+    claims=verify_grant(token,trusted,*db.scope,database_instance(db))
+    return GrantGuard(db,claims,clock=clock,token=token,require_active=require_active)
+def stored_grant(db):
+    with db.connect() as c:
+        row=c.execute("SELECT value FROM meta WHERE key='managed_signed_grant'").fetchone()
+        require(row and isinstance(row[0],str),'Nenhuma autorização salva. Forneça o arquivo inicial.')
+        return row[0]

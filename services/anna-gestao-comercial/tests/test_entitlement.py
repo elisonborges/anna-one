@@ -3,7 +3,7 @@ sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 from Crypto.PublicKey import ECC
 from Crypto.Signature import eddsa
 from core import Database, RuleError
-from entitlement import GrantGuard, database_instance, prepare_managed, prohibit_managed_demo, require_managed, verify_grant, read_public
+from entitlement import GrantGuard, activate_grant, stored_grant, database_instance, prepare_managed, prohibit_managed_demo, require_managed, verify_grant, read_public
 from server import make_server
 ORG='11111111-1111-4111-8111-111111111111'
 STORE='22222222-2222-4222-8222-222222222222'
@@ -68,6 +68,52 @@ class Entitlement(unittest.TestCase):
         self.assertTrue(GrantGuard(self.db,renewed,clock=lambda:self.wall).status(write=True)['active']);self.assertFalse(g.status(write=True)['active'])
         with self.assertRaises(RuleError):GrantGuard(self.db,claims,clock=lambda:self.wall)
         with self.assertRaises(RuleError):GrantGuard(self.db,self.verified(self.claims(sub=STORE,iat=self.wall+1,nbf=self.wall+1,exp=self.wall+86401)),clock=lambda:self.wall)
+    def test_persisted_renewal_and_suspension_atomic(self):
+        first=self.sign(self.claims());g=activate_grant(self.db,first,self.trust,clock=lambda:self.wall)
+        self.assertEqual(stored_grant(self.db),first);self.assertTrue(g.status()['active'])
+        self.assertTrue(g.suspend()['suspended'])
+        self.assertFalse(activate_grant(self.db,stored_grant(self.db),self.trust,clock=lambda:self.wall).status()['active'])
+        with self.assertRaises(RuleError):activate_grant(self.db,first,self.trust,clock=lambda:self.wall,require_active=True)
+        self.wall+=60
+        bad=self.sign(self.claims(store=SUB,iat=self.wall,nbf=self.wall,exp=self.wall+86400))
+        with self.assertRaises(RuleError):activate_grant(self.db,bad,self.trust,clock=lambda:self.wall,require_active=True)
+        self.assertEqual(stored_grant(self.db),first)
+        latest=self.sign(self.claims(iat=self.wall,nbf=self.wall,exp=self.wall+86400))
+        self.assertTrue(activate_grant(self.db,latest,self.trust,clock=lambda:self.wall,require_active=True).status(write=True)['active'])
+        self.assertEqual(stored_grant(self.db),latest);self.assertFalse(g.status()['active'])
+        self.assertTrue(activate_grant(self.db,stored_grant(self.db),self.trust,clock=lambda:self.wall).status()['active'])
+        with self.db.connect() as c:
+            events=[json.loads(x[0])['event'] for x in c.execute("SELECT value FROM meta WHERE key LIKE 'managed_event:%'")]
+            self.assertCountEqual(events,['activate','suspend','renew'])
+    def test_renewal_http_requires_admin_and_signed_scope(self):
+        initial=self.sign(self.claims());g=activate_grant(self.db,initial,self.trust,clock=lambda:self.wall)
+        server=make_server(self.db,'fixture-secret',grant_guard=g,trust_anchor=self.trust)
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        base=f'http://127.0.0.1:{server.server_port}'
+        def post(path,body,token='fixture-secret',origin=None):
+            headers={'Content-Type':'application/json','Origin':origin or base}
+            if token:headers['Authorization']='Bearer '+token
+            try:
+                with urllib.request.urlopen(urllib.request.Request(base+path,data=json.dumps(body).encode(),headers=headers),timeout=5) as r:return r.status,json.loads(r.read())
+            except urllib.error.HTTPError as e:
+                try:return e.code,json.loads(e.read())
+                finally:e.close()
+        try:
+            self.assertEqual(post('/api/operator-create',{'code':'ops','name':'Fixture','pin':'123456'})[0],200)
+            _,op=post('/api/login',{'code':'ops','pin':'123456'},token=None)
+            self.assertEqual(post('/api/entitlement-suspend',{'confirm':True},op['token'])[0],403)
+            self.assertEqual(post('/api/entitlement-suspend',{'confirm':True},origin='https://evil.invalid')[0],403)
+            self.assertEqual(post('/api/entitlement-suspend',{'confirm':False})[0],400)
+            status,result=post('/api/entitlement-suspend',{'confirm':True});self.assertEqual(status,200);self.assertTrue(result['suspended'])
+            self.assertEqual(post('/api/entitlement-renew',{'grant':initial})[0],400)
+            self.wall+=120
+            latest=self.sign(self.claims(iat=self.wall,nbf=self.wall,exp=self.wall+86400))
+            self.assertEqual(post('/api/entitlement-renew',{'grant':latest},token=None)[0],401)
+            self.assertEqual(post('/api/entitlement-renew',{'grant':latest},token=op['token'])[0],403)
+            status,result=post('/api/entitlement-renew',{'grant':latest});self.assertEqual(status,200);self.assertTrue(result['active'])
+            self.assertEqual(stored_grant(self.db),latest)
+            self.assertEqual(post('/api/open',{'id':str(uuid.uuid4()),'data':{'opening':0}})[0],200)
+        finally:server.shutdown();server.server_close();thread.join()
     def test_server_blocks_new_operations_but_preserves_close_and_backup(self):
         g=GrantGuard(self.db,self.verified(self.claims()),clock=lambda:self.wall);server=make_server(self.db,'fixture-secret',grant_guard=g)
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()

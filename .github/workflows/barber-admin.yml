@@ -4,7 +4,7 @@ on:
     paths: ['app/barber/**','app/login-neon.html','shared/commercial-core/**','services/anna-barber/**','.github/workflows/barber-admin.yml']
   push:
     branches: [main]
-    paths: ['services/anna-barber/releases/bar-01.md','services/anna-barber/releases/bar-01-branding.md','services/anna-barber/releases/bar-01-team.md','services/anna-barber/releases/bar-01-calendar.md','services/anna-barber/releases/bar-01-journey.md','services/anna-barber/releases/bar-02-booking.md','services/anna-barber/releases/bar-02-approval.md','services/anna-barber/releases/bar-03-queue.md','services/anna-barber/releases/bar-03-attendance.md','services/anna-barber/releases/bar-04-reminders.md']
+    paths: ['services/anna-barber/releases/bar-01.md','services/anna-barber/releases/bar-01-branding.md','services/anna-barber/releases/bar-01-team.md','services/anna-barber/releases/bar-01-calendar.md','services/anna-barber/releases/bar-01-journey.md','services/anna-barber/releases/bar-02-booking.md','services/anna-barber/releases/bar-02-approval.md','services/anna-barber/releases/bar-03-queue.md','services/anna-barber/releases/bar-03-attendance.md','services/anna-barber/releases/bar-04-reminders.md','services/anna-barber/releases/bar-06-indicators.md']
 permissions:
   contents: read
 concurrency:

@@ -2,7 +2,10 @@
 Base do Plano Diretor AO-GC-PD-001 v1.0, 29/12/2026. Módulo comercial operacional, não substitui AnnA Business. 
 **Este pacote é um piloto exclusivamente fictício, sem liberação de lojas, emissão fiscal, pagamento real ou cobrança.** Não use informações de clientes.
  
-## PDV Lite localhost
+## Pacote portátil para Windows (revisão P1)
+O ZIP portátil contém Python oficial embutido, SQLite e aplicação. Extraia todo o pacote e abra `INICIAR-PDV.cmd`, sem instalar Python ou baixar dependências durante a execução. Escolha x64 ou x86 de acordo com seu Windows (sistemas antigos fora de suporte não homologados). O caminho do banco não muda. O empacotamento reproduzível fica em `packaging/build_windows.py`, com SHA-256 oficial verificado de Python 3.14.11. O workflow Windows verifica integridade, inicializador e testes no interpretador embutido. Não é ainda o instalador definitivo nem liberação comercial.
+
+## PDV Lite localhost (código-fonte)
 Python 3.11+ (biblioteca padrão), navegador existente e SQLite. Não requer Electron, Node, servidor cloud, Neon, login online nem Internet durante o uso. 
 1. Extraia o ZIP em pasta local. Windows: execute `INICIAR-PILOTO.cmd` com Python 3.11+ confiável instalado. Linux/macOS: `python3 server.py`. A página abre no navegador do computador.
 2. Se o navegador não abrir, use o link privado mostrado no terminal. Não envie esse link a terceiros.

@@ -1,0 +1,42 @@
+name: AnnA Gestão Comercial — pacote portátil Windows
+on:
+  pull_request:
+    paths: ['services/anna-gestao-comercial/**','.github/workflows/gestao-comercial-portable.yml']
+  push:
+    branches: [main]
+    paths: ['services/anna-gestao-comercial/**','.github/workflows/gestao-comercial-portable.yml']
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture: [x64,x86]
+    defaults:
+      run:
+        working-directory: services/anna-gestao-comercial
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and check official runtime
+        run: python packaging/build_windows.py --arch ${{ matrix.architecture }} --output dist --extract expanded
+      - name: Test embedded runtime and launcher on Windows
+        run: |
+          $root = "expanded/AnnA_PDV_Lite_${{ matrix.architecture }}"
+          & "$root/runtime/python.exe" -B -c "import sys, sqlite3, core; print(sys.version,sqlite3.sqlite_version,core.VERSION)"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$root/INICIAR-PDV.cmd" --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$root/runtime/python.exe" -B -m unittest discover -s "$root/app/tests" -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anna-pdv-portable-${{ matrix.architecture }}
+          path: services/anna-gestao-comercial/dist/*.zip
+          retention-days: 14

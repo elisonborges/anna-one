@@ -1,5 +1,6 @@
 import concurrent.futures, json, sqlite3, tempfile, unittest, uuid, pathlib, sys
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
+from contextlib import closing
 from core import Database,RuleError,price_by_percent,amount,ORG,STORE
 rid=lambda:str(uuid.uuid4())
 class GC(unittest.TestCase):
@@ -81,9 +82,10 @@ class GC(unittest.TestCase):
         self.assertEqual(self.db.state()['current']['sales'],1);self.assertEqual(d2.state()['current']['sales'],1)
     def test_wrong_database_rejected(self):
         f=pathlib.Path(self.tmp.name)/'other.db'
-        with sqlite3.connect(f) as c:c.execute('CREATE TABLE other_table(a int)')
+        with closing(sqlite3.connect(f)) as c:
+            with c:c.execute('CREATE TABLE other_table(a int)')
         with self.assertRaises(RuleError):Database(f).initialize()
-        with sqlite3.connect(f) as c:self.assertEqual(c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall(),[('other_table',)])
+        with closing(sqlite3.connect(f)) as c:self.assertEqual(c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall(),[('other_table',)])
     def test_beauty_draft_preview_and_financial_noop(self):
         d={'schema':'anna.commercial.attendance-draft.v1','source':'anna-barber','organizationId':ORG,'unitId':STORE,'idempotencyKey':'anna-barber:fiction:1','items':[{'title':'Corte','quantity':1,'unitPriceCents':3000}],'totalCents':3000,'currency':'BRL','status':'draft_only','paymentStatus':'not_registered','fiscalStatus':'not_issued'}
         self.assertEqual(self.db.import_draft_preview(d)['status'],'preview_only')

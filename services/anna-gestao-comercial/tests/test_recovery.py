@@ -1,8 +1,9 @@
 import unittest,tempfile,pathlib,sys,sqlite3,json,base64,struct,os,subprocess
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 from Crypto.Cipher import AES
+from contextlib import closing
 from core import Database,RuleError,new_id
-from recovery_tool import recover_backup,decrypt_container,review_recovery,prepare_demo_resume,MAGIC,FORMAT
+from recovery_tool import recover_backup,decrypt_container,review_recovery,reconcile_demo_shifts,prepare_demo_resume,MAGIC,FORMAT
 
 def b64(raw):return base64.urlsafe_b64encode(raw).decode().rstrip('=')
 def encryption(raw,kind='sqlite'):
@@ -51,5 +52,31 @@ class RecoveryTests(unittest.TestCase):
         sealed=self.folder/'sealed-open.sqlite';recover_backup(src,sealed,keys[0]);info=review_recovery(sealed);self.assertEqual(info['openShifts'],1);self.assertFalse(info['canPrepareDemo'])
         with self.assertRaises(RuleError):prepare_demo_resume(sealed,self.folder/'resume-open.sqlite',original_isolated=True,operations_reconciled=True)
         self.assertTrue(Database(sealed).pending_recovery())
+
+
+    def test_reconcile_open_shifts_in_separate_sealed_copy(self):
+        a=self.db.open(new_id(),{'opening':1000});self.db.cash(new_id(),{'shift':a['shift'],'delta':500,'reason':'Troco'})
+        other=Database(self.db.path,terminal='PDV-02',operator='operador-2');b=other.open(new_id(),{'opening':2000})
+        container,keys=encryption(self.db.backup_snapshot());src=self.folder/'open2.annabackup';src.write_bytes(container)
+        sealed=self.folder/'sealed2.sqlite';recover_backup(src,sealed,keys[0]);before=sealed.read_bytes()
+        info=review_recovery(sealed);self.assertEqual(info['openShifts'],2)
+        self.assertEqual({r['terminal']:r['expected'] for r in info['shiftDetails']},{'PDV-01':1500,'PDV-02':2000})
+        readings=[{'shift':a['shift'],'counted':1450,'reason':'Diferença contada'},{'shift':b['shift'],'counted':2000,'reason':'Conferido'}]
+        dst=self.folder/'reconciled.sqlite'
+        for invalid in (readings[:1],readings[:1]*2,[{**readings[0],'counted':-1},readings[1]],[{**readings[0],'reason':''},readings[1]]):
+            with self.assertRaises(RuleError):reconcile_demo_shifts(sealed,dst,invalid,original_isolated=True,operations_reconciled=True)
+            self.assertFalse(dst.exists())
+        with self.assertRaises(RuleError):reconcile_demo_shifts(sealed,dst,readings)
+        result=reconcile_demo_shifts(sealed,dst,readings,original_isolated=True,operations_reconciled=True)
+        self.assertTrue(result['stillSealed']);self.assertEqual(sealed.read_bytes(),before);self.assertEqual(review_recovery(dst)['openShifts'],0)
+        self.assertEqual({r['terminal']:r['difference'] for r in result['reconciled']},{'PDV-01':-50,'PDV-02':0})
+        self.assertEqual(review_recovery(dst)['counts'],info['counts'])
+        with closing(sqlite3.connect(dst)) as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM audit WHERE kind='close'").fetchone()[0],2)
+            self.assertEqual(c.execute("SELECT count(*) FROM meta WHERE key LIKE 'recovery_reconciliation:%'").fetchone()[0],1)
+        with self.assertRaises(RuleError):reconcile_demo_shifts(sealed,dst,readings,original_isolated=True,operations_reconciled=True)
+        resumed=self.folder/'resume2.sqlite';prepare_demo_resume(dst,resumed,original_isolated=True,operations_reconciled=True)
+        self.assertFalse(Database(resumed).pending_recovery());self.assertTrue(Database(dst).pending_recovery());self.assertTrue(Database(sealed).pending_recovery())
+        self.assertEqual(self.db.state()['current']['shift'],a['shift'])
 
 if __name__=='__main__':unittest.main()

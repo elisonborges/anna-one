@@ -1,0 +1,2 @@
+# AnnA Beauty Pro v0.0.3 — Identidade do estabelecimento
+Extensão BAR-01: cor principal e secundária, perfil Instagram HTTPS e WhatsApp brasileiro com DDD, upload opcional da logo convertido em PNG reduzido e prévia móvel com contraste automático. Os campos são privados até a ativação pública futura. A migração 003 é aditiva; clientes antigos não sobrescrevem os campos novos e nenhum acesso, reserva, envio ou pagamento é liberado. Aplicar 003 no ramo de validação e depois no piloto antes do deploy; Worker mantém identificador e segredos existentes.

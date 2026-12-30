@@ -8,7 +8,15 @@ keep_vars = true
 PILOT_ORGANIZATION_ID = "2a17b944-5d32-426a-b73d-8ae2a870db86"
 PILOT_ADMIN_ENABLED = "false"
 PILOT_PROFESSIONAL_ENABLED = "false"
+PILOT_BOOKING_ENABLED = "true"
 
 [[services]]
 binding = "MASTER_AUTH"
 service = "anna-one-auditoria"
+
+[[ratelimits]]
+name = "BOOKING_LIMIT"
+namespace_id = "2912260701"
+[ratelimits.simple]
+limit = 60
+period = 60

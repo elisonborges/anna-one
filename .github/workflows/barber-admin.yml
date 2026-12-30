@@ -4,7 +4,7 @@ on:
     paths: ['app/barber/**','app/login-neon.html','shared/commercial-core/**','services/anna-barber/**','.github/workflows/barber-admin.yml']
   push:
     branches: [main]
-    paths: ['services/anna-barber/releases/bar-01.md','services/anna-barber/releases/bar-01-branding.md','services/anna-barber/releases/bar-01-team.md','services/anna-barber/releases/bar-01-calendar.md','services/anna-barber/releases/bar-01-journey.md']
+    paths: ['services/anna-barber/releases/bar-01.md','services/anna-barber/releases/bar-01-branding.md','services/anna-barber/releases/bar-01-team.md','services/anna-barber/releases/bar-01-calendar.md','services/anna-barber/releases/bar-01-journey.md','services/anna-barber/releases/bar-02-booking.md']
 permissions:
   contents: read
 concurrency:
@@ -21,7 +21,7 @@ jobs:
       - run: npm ci --prefix services/anna-barber
       - run: npm test --prefix services/anna-barber
       - run: npx --prefix services/anna-barber playwright-core install --with-deps chromium
-      - run: node services/anna-barber/test/browser.mjs && node services/anna-barber/test/admin-browser.mjs
+      - run: node services/anna-barber/test/browser.mjs && node services/anna-barber/test/admin-browser.mjs && node services/anna-barber/test/booking-browser.mjs
       - working-directory: services/anna-barber
         run: npx wrangler deploy --dry-run --outdir /tmp/anna-barber-build
   deploy:

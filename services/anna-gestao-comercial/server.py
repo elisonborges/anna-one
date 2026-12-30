@@ -29,7 +29,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
     # Only the bootstrap administrator and short-lived, local pilot cashier sessions.
     # Protect permission checks and commands against concurrent revocation on this local server.
     gate=threading.RLock();sessions={};attempts=deque();by_code={}
-    cashier_get={'/api/shift-history','/api/shift-detail','/api/receipt','/api/state','/api/catalog','/api/draft-status','/api/lot-projection','/api/weight-label','/api/customers','/api/credit-account','/api/quotes','/api/quote-detail'}
+    cashier_get={'/api/shift-history','/api/shift-detail','/api/receipt','/api/state','/api/catalog','/api/contingency-catalog','/api/draft-status','/api/lot-projection','/api/weight-label','/api/customers','/api/credit-account','/api/quotes','/api/quote-detail'}
     cashier_post={'/api/open','/api/close','/api/cash','/api/sale','/api/customer','/api/quote','/api/credit-receipt','/api/logout'}
     class Handler(BaseHTTPRequestHandler):
         server_version='AnnA-PDV-Pilot'
@@ -131,6 +131,9 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
                 if result['last'] and result['last']['operator']!=who['actor']:result['last']=None
                 return self.send(200,result)
             if u.path=='/api/weight-label':return self.send(200,active_db.weight_label_profile())
+            if u.path=='/api/contingency-catalog':
+                try:return self.send(200,active_db.contingency_catalog())
+                except RuleError as e:return self.send(400,{'error':str(e)})
             if u.path=='/api/draft-status':
                 try:return self.send(200,active_db.contingency_draft_status(parse_qs(u.query).get('id',[''])[0]))
                 except RuleError as e:return self.send(400,{'error':str(e)})

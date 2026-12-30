@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager, closing
 
-VERSION='0.2.30'
+VERSION='0.2.31'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -963,6 +963,16 @@ class Database:
             if quote:c.execute('INSERT INTO quote_closures VALUES(?,?,?,?,?,?,?,?,?,?)',(*self.scope,quote,rid,'converted',rid,'Venda vinculada',now(),self.operator,self.terminal))
             return {'id':rid,'shift':s['id'],'created_at':created_at,'terminal':self.terminal,'operator':self.operator,'total':total,'payments':amounts,'change':received-amounts.get('dinheiro',0),'quote':quote or None,'credit':credit,'dueOn':due,'warnings':warnings,'items':receipt,'fiscalStatus':'not_issued','paymentStatus':'manual_record_only'}
         return self.command('sale',rid,d,op)
+    def contingency_catalog(self):
+        # One consistent, read-only snapshot with only sale catalogue data, never costs, clients or credentials.
+        with self.connect() as c:
+            c.execute('BEGIN')
+            count=c.execute('SELECT count(*) FROM products WHERE org=? AND store=? AND active=1',self.scope).fetchone()[0]
+            require(count<=20000,'Catálogo acima de 20 mil produtos; não foi criada cópia incompleta.')
+            rows=[dict(x) for x in c.execute("""SELECT p.id,p.sku,p.name,p.price,p.revision,COALESCE(u.value,'un') unit
+                FROM products p LEFT JOIN meta u ON u.key='product-unit:'||p.org||':'||p.store||':'||p.id
+                WHERE p.org=? AND p.store=? AND p.active=1 ORDER BY p.sku,p.id""",self.scope)]
+            return {'version':1,'instance':c.execute("SELECT value FROM meta WHERE key='instance'").fetchone()[0],'operator':self.operator,'terminal':self.terminal,'at':now(),'products':rows,'weightLabel':self.weight_label_profile(c)}
     def contingency_draft_status(self,rid):
         rid=request_id(rid)
         with self.connect() as c:

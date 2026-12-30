@@ -46,7 +46,7 @@ jobs:
       - name: Confirm registry pilot health, issuance disabled
         run: |
           for i in $(seq 1 10); do
-            if curl -fsS https://anna-commerce-provisioning.elisonborg.workers.dev/health | python -c 'import json,sys; d=json.load(sys.stdin); assert d["service"]=="anna-commerce-provisioning" and d["enabled"] is False and d["version"]=="0.2.21" and d["registryEnabled"] is True'; then exit 0; fi
+            if curl -fsS https://anna-commerce-provisioning.elisonborg.workers.dev/health | python -c 'import json,sys; d=json.load(sys.stdin); assert d["service"]=="anna-commerce-provisioning" and d["enabled"] is False and d["version"]=="0.2.22" and d["registryEnabled"] is True'; then exit 0; fi
             sleep 6
           done
           exit 1

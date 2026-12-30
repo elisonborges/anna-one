@@ -10,7 +10,19 @@ function decode(s){if(typeof s!=='string'||!/^[A-Za-z0-9_-]+$/.test(s)||s.length
 function json64(x){return encode(enc.encode(JSON.stringify(x)))}
 function scopeConfigured(env){return UUID.test(env.PILOT_ORGANIZATION_ID)&&UUID.test(env.PILOT_STORE_ID)}
 function registryEnabled(env){return env.REGISTRY_ENABLED==='true'&&typeof env.REGISTRY_DATABASE_URL==='string'&&env.REGISTRY_DATABASE_URL.length>0}
-function enabled(env){return registryEnabled(env)&&env.ENABLE_ISSUER==='true'&&scopeConfigured(env)&&/^[-_A-Za-z0-9]{1,32}$/.test(env.SIGNING_KEY_ID||'')&&typeof env.ISSUER_PRIVATE_KEY==='string'&&env.ISSUER_PRIVATE_KEY.length>0}
+function keyAvailable(env){return /^[-_A-Za-z0-9]{1,32}$/.test(env.SIGNING_KEY_ID||'')&&typeof env.ISSUER_PRIVATE_KEY==='string'&&env.ISSUER_PRIVATE_KEY.length>0&&/^[A-Za-z0-9_-]{43}$/.test(env.ISSUER_PUBLIC_KEY||'')}
+function enabled(env){return registryEnabled(env)&&env.ENABLE_ISSUER==='true'&&scopeConfigured(env)&&keyAvailable(env)}
+async function keyPair(env){
+ if(!keyAvailable(env))abort(503,'Chave do emissor ainda não configurada.');
+ try{
+  const secret=await crypto.subtle.importKey('pkcs8',decode(env.ISSUER_PRIVATE_KEY),{name:'Ed25519'},false,['sign']);
+  const raw=decode(env.ISSUER_PUBLIC_KEY);if(raw.length!==32||encode(raw)!==env.ISSUER_PUBLIC_KEY)throw Error();
+  const pub=await crypto.subtle.importKey('raw',raw,{name:'Ed25519'},false,['verify']);
+  const check=enc.encode('anna-commerce-key-check:'+env.SIGNING_KEY_ID),signature=await crypto.subtle.sign('Ed25519',secret,check);
+  if(!await crypto.subtle.verify('Ed25519',pub,signature,check))throw Error();
+  return {secret,pub};
+ }catch{abort(503,'Chaves do emissor não correspondem. Nenhuma concessão emitida.')}
+}
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':ORIGIN,'Vary':'Origin','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
 const response=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
 export async function authorizeMaster(req,env){
@@ -28,18 +40,19 @@ async function body(req){if(req.headers.get('Content-Type')?.split(';')[0]!=='ap
 export function makeIssuer({authorize=authorizeMaster,clock=()=>Math.floor(Date.now()/1000),createRegistry=registryFromEnv}={}){return {async fetch(req,env){
  try{
   const url=new URL(req.url);
-  if(url.pathname==='/health'&&req.method==='GET')return response({service:'anna-commerce-provisioning',version:'0.2.21',mode:'pilot',enabled:enabled(env),registryEnabled:registryEnabled(env)});
-  if(!['/v1/provisioning/grants','/v1/provisioning/context','/v1/provisioning/installations','/v1/provisioning/installations/register','/v1/provisioning/installations/status'].includes(url.pathname))abort(404,'Rota inexistente.');
+  if(url.pathname==='/health'&&req.method==='GET')return response({service:'anna-commerce-provisioning',version:'0.2.22',mode:'pilot',enabled:enabled(env),registryEnabled:registryEnabled(env),keyAvailable:keyAvailable(env)});
+  if(!['/v1/provisioning/grants','/v1/provisioning/context','/v1/provisioning/installations','/v1/provisioning/installations/register','/v1/provisioning/installations/status','/v1/provisioning/issuer-key'].includes(url.pathname))abort(404,'Rota inexistente.');
   if(req.headers.get('Origin')!==ORIGIN)abort(403,'Origem não autorizada.');
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type'}});
   if(!scopeConfigured(env))abort(503,'Piloto não configurado.');
-  const read=['/v1/provisioning/context','/v1/provisioning/installations'].includes(url.pathname);if(req.method!==(read?'GET':'POST'))abort(405,'Método não permitido.');
+  const read=['/v1/provisioning/context','/v1/provisioning/installations','/v1/provisioning/issuer-key'].includes(url.pathname);if(req.method!==(read?'GET':'POST'))abort(405,'Método não permitido.');
   // Context is restricted by Portal/Master too. Never disclose issuer credentials.
   const actor=await authorize(req,env);if(!UUID.test(actor?.subject)||actor.organization!==env.PILOT_ORGANIZATION_ID)abort(403,'Escopo não confirmado.');
   if(url.pathname.endsWith('/context')){
     if(registryEnabled(env)){try{await createRegistry(env).get({organization:env.PILOT_ORGANIZATION_ID,store:env.PILOT_STORE_ID,subject:actor.subject},'ffffffff-ffff-4fff-8fff-ffffffffffff')}catch{abort(503,'Cadastro central indisponível. Nenhuma alteração foi feita.')}}
-    return response({organization:env.PILOT_ORGANIZATION_ID,store:env.PILOT_STORE_ID,mode:'exclusive-pilot',role:'master',enabled:enabled(env),registryEnabled:registryEnabled(env),maxDays:MAX_DAYS});
+    return response({organization:env.PILOT_ORGANIZATION_ID,store:env.PILOT_STORE_ID,mode:'exclusive-pilot',role:'master',enabled:enabled(env),registryEnabled:registryEnabled(env),keyAvailable:keyAvailable(env),maxDays:MAX_DAYS});
   }
+  if(url.pathname.endsWith('/issuer-key')){await keyPair(env);return response({kid:env.SIGNING_KEY_ID,publicKey:env.ISSUER_PUBLIC_KEY});}
   const scope={organization:env.PILOT_ORGANIZATION_ID,store:env.PILOT_STORE_ID,subject:actor.subject};
   if(url.pathname.endsWith('/grants')&&!enabled(env))abort(503,'Emissor piloto não habilitado.');
   if(!registryEnabled(env))abort(503,'Cadastro central ainda não habilitado.');
@@ -62,10 +75,10 @@ export function makeIssuer({authorize=authorizeMaster,clock=()=>Math.floor(Date.
   if(!d||Array.isArray(d)||Object.keys(d).sort().join(',')!=='days,instance,organization,store'||d.organization!==env.PILOT_ORGANIZATION_ID||d.store!==env.PILOT_STORE_ID||!INSTALL.test(d.instance)||!Number.isInteger(d.days)||d.days<1||d.days>MAX_DAYS)abort(400,'Instalação, escopo ou duração inválidos.');
   const registered=await db(()=>registry.get(scope,d.instance));if(!registered||registered.status!=='active'||!Number.isSafeInteger(registered.revision)||registered.revision<1)abort(403,'Instalação precisa estar cadastrada e ativa no Portal.');
   const iat=clock();if(!Number.isSafeInteger(iat))abort(503,'Relógio indisponível.');
-  let key;try{key=await crypto.subtle.importKey('pkcs8',decode(env.ISSUER_PRIVATE_KEY),{name:'Ed25519'},false,['sign'])}catch{abort(503,'Emissor não configurado.')}
+  const {secret:key,pub}=await keyPair(env);
   const h={alg:'EdDSA',typ:'ANNA-COMMERCE-GRANT',kid:env.SIGNING_KEY_ID};
   const p={iss:'anna-one-commerce',aud:'anna-commerce-pdv',sub:actor.subject,org:d.organization,store:d.store,instance:d.instance,iat,nbf:iat,exp:iat+d.days*86400,jti:crypto.randomUUID(),mode:'exclusive-pilot',role:'master'};
-  const msg=json64(h)+'.'+json64(p),sig=await crypto.subtle.sign('Ed25519',key,enc.encode(msg));
+  const msg=json64(h)+'.'+json64(p),sig=await crypto.subtle.sign('Ed25519',key,enc.encode(msg));if(!await crypto.subtle.verify('Ed25519',pub,sig,enc.encode(msg)))abort(503,'Assinatura não validada.');
   const grant=msg+'.'+encode(sig),digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(grant))),x=>x.toString(16).padStart(2,'0')).join('');
   const record=await db(()=>registry.grant(scope,p,registered.revision,h.kid,digest));if(record?.jti!==p.jti)abort(503,'Registro da autorização não confirmado.');
   return response({grant,expiresAt:new Date(p.exp*1000).toISOString(),mode:p.mode});

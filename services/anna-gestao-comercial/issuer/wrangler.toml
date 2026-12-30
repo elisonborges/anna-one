@@ -1,0 +1,17 @@
+# Isolated internal pilot. Issuance remains disabled; do not set a signing private key in source.
+name = "anna-commerce-provisioning"
+main = "worker.mjs"
+compatibility_date = "2026-12-30"
+workers_dev = true
+keep_vars = true
+
+[vars]
+ENABLE_ISSUER = "false"
+PILOT_ORGANIZATION_ID = "2a17b944-5d32-426a-b73d-8ae2a870db86"
+# Synthetic AnnA One Commerce validation store (not a third-party or existing real store).
+PILOT_STORE_ID = "79276644-afc2-4d64-aeb5-6de493cbc56c"
+SIGNING_KEY_ID = ""
+
+[[services]]
+binding = "MASTER_AUTH"
+service = "anna-one-auditoria"

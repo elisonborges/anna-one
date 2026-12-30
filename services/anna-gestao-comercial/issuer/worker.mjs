@@ -7,6 +7,8 @@ function abort(status,message){throw Object.assign(new Error(message),{status})}
 function encode(raw){return btoa(String.fromCharCode(...new Uint8Array(raw))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')}
 function decode(s){if(typeof s!=='string'||!/^[A-Za-z0-9_-]+$/.test(s)||s.length>2048)abort(503,'Emissor não configurado.');return Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/').padEnd(Math.ceil(s.length/4)*4,'=')),x=>x.charCodeAt(0))}
 function json64(x){return encode(enc.encode(JSON.stringify(x)))}
+function scopeConfigured(env){return UUID.test(env.PILOT_ORGANIZATION_ID)&&UUID.test(env.PILOT_STORE_ID)}
+function enabled(env){return env.ENABLE_ISSUER==='true'&&scopeConfigured(env)&&/^[-_A-Za-z0-9]{1,32}$/.test(env.SIGNING_KEY_ID||'')&&typeof env.ISSUER_PRIVATE_KEY==='string'&&env.ISSUER_PRIVATE_KEY.length>0}
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':ORIGIN,'Vary':'Origin','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
 const response=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
 export async function authorizeMaster(req,env){
@@ -24,13 +26,16 @@ async function body(req){if(req.headers.get('Content-Type')?.split(';')[0]!=='ap
 export function makeIssuer({authorize=authorizeMaster,clock=()=>Math.floor(Date.now()/1000)}={}){return {async fetch(req,env){
  try{
   const url=new URL(req.url);
-  if(url.pathname==='/health'&&req.method==='GET')return response({service:'anna-commerce-provisioning',version:'0.2.17',mode:'pilot',enabled:env.ENABLE_ISSUER==='true'});
-  if(url.pathname!=='/v1/provisioning/grants')abort(404,'Rota inexistente.');
+  if(url.pathname==='/health'&&req.method==='GET')return response({service:'anna-commerce-provisioning',version:'0.2.18',mode:'pilot',enabled:enabled(env)});
+  if(!['/v1/provisioning/grants','/v1/provisioning/context'].includes(url.pathname))abort(404,'Rota inexistente.');
   if(req.headers.get('Origin')!==ORIGIN)abort(403,'Origem não autorizada.');
-  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type'}});
-  if(req.method!=='POST')abort(405,'Método não permitido.');
-  if(env.ENABLE_ISSUER!=='true'||!UUID.test(env.PILOT_ORGANIZATION_ID)||!UUID.test(env.PILOT_STORE_ID)||!/^[-_A-Za-z0-9]{1,32}$/.test(env.SIGNING_KEY_ID||''))abort(503,'Emissor piloto não habilitado.');
+  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type'}});
+  if(!scopeConfigured(env))abort(503,'Piloto não configurado.');
+  if(url.pathname.endsWith('/context')&&req.method!=='GET'||url.pathname.endsWith('/grants')&&req.method!=='POST')abort(405,'Método não permitido.');
+  // Context is restricted by Portal/Master too. Never disclose issuer credentials.
   const actor=await authorize(req,env);if(!UUID.test(actor?.subject)||actor.organization!==env.PILOT_ORGANIZATION_ID)abort(403,'Escopo não confirmado.');
+  if(url.pathname.endsWith('/context'))return response({organization:env.PILOT_ORGANIZATION_ID,store:env.PILOT_STORE_ID,mode:'exclusive-pilot',role:'master',enabled:enabled(env),maxDays:MAX_DAYS});
+  if(!enabled(env))abort(503,'Emissor piloto não habilitado.');
   const d=await body(req);
   if(!d||Array.isArray(d)||Object.keys(d).sort().join(',')!=='days,instance,organization,store'||d.organization!==env.PILOT_ORGANIZATION_ID||d.store!==env.PILOT_STORE_ID||!INSTALL.test(d.instance)||!Number.isInteger(d.days)||d.days<1||d.days>MAX_DAYS)abort(400,'Instalação, escopo ou duração inválidos.');
   const iat=clock();if(!Number.isSafeInteger(iat))abort(503,'Relógio indisponível.');

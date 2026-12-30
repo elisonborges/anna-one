@@ -125,6 +125,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
                 except (sqlite3.Error,OSError):return self.send(503,{'error':'Não foi possível preparar a cópia local.'})
             if u.path=='/api/state':
                 result=active_db.state();result['role']=who['role'];result['operatorName']=who['name'];result['lanMode']=lan_mode;result['entitlement']=grant_guard.status() if grant_guard else {'mode':'demonstration','active':True,'readOnly':False}
+                if grant_guard and who['role']=='admin':result['installation']={'organization':active_db.scope[0],'store':active_db.scope[1],'instance':result['instance'],'mode':'exclusive-pilot'}
                 result['occupied']=bool(result['current'] and result['current']['operator']!=who['actor'])
                 if result['occupied']:result['current']=None
                 if result['last'] and result['last']['operator']!=who['actor']:result['last']=None
@@ -233,7 +234,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
             return sock,addr
     return LocalServer((bind,port),Handler)
 def main():
-    p=argparse.ArgumentParser(description='AnnA Commerce PDV piloto — somente dados fictícios');p.add_argument('--data',type=Path,default=Path.home()/'.anna-gc-piloto'/'pilot.sqlite');p.add_argument('--port',type=int,default=8787);p.add_argument('--no-browser',action='store_true');p.add_argument('--lan-address');p.add_argument('--lan-network');p.add_argument('--tls-cert',type=Path);p.add_argument('--tls-key',type=Path);p.add_argument('--prepare-installation',action='store_true');p.add_argument('--managed-pilot',action='store_true');p.add_argument('--organization');p.add_argument('--store');p.add_argument('--grant',type=Path);p.add_argument('--issuer-key',type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser(description='AnnA Commerce PDV piloto — somente dados fictícios');p.add_argument('--data',type=Path,default=Path.home()/'.anna-gc-piloto'/'pilot.sqlite');p.add_argument('--port',type=int,default=8787);p.add_argument('--no-browser',action='store_true');p.add_argument('--lan-address');p.add_argument('--lan-network');p.add_argument('--tls-cert',type=Path);p.add_argument('--tls-key',type=Path);p.add_argument('--prepare-installation',action='store_true');p.add_argument('--installation-info',action='store_true');p.add_argument('--request-file',type=Path);p.add_argument('--managed-pilot',action='store_true');p.add_argument('--organization');p.add_argument('--store');p.add_argument('--grant',type=Path);p.add_argument('--issuer-key',type=Path);a=p.parse_args()
     bind='127.0.0.1';network=None;tls=None
     if any((a.lan_address,a.lan_network,a.tls_cert,a.tls_key)):
         if not all((a.lan_address,a.lan_network,a.tls_cert,a.tls_key)):p.error('Modo LAN exige endereço, sub-rede e certificado/chave TLS confiáveis.')
@@ -243,10 +244,20 @@ def main():
         except (ValueError,OSError,ssl.SSLError) as e:p.error('Configuração LAN/TLS inválida: '+str(e))
     a.data.parent.mkdir(parents=True,exist_ok=True);guard=None
     try:
-        if a.prepare_installation:
-            if a.data.resolve()==(Path.home()/'.anna-gc-piloto'/'pilot.sqlite').resolve() or not a.organization or not a.store or a.managed_pilot or a.grant or a.issuer_key or network:p.error('Preparação exige somente --data novo, --organization e --store, sem LAN ou concessão.')
-            db=Database(a.data,org=a.organization,store=a.store);instance=prepare_managed(db)
-            print(json.dumps({'organization':a.organization,'store':a.store,'instance':instance,'mode':'exclusive-pilot'},ensure_ascii=False),flush=True);return
+        if a.prepare_installation or a.installation_info:
+            if a.prepare_installation==a.installation_info or not a.organization or not a.store or a.managed_pilot or a.grant or a.issuer_key or network:p.error('Informe somente um modo de identificação, --data, organização, loja e arquivo de solicitação opcional.')
+            if a.data.resolve()==(Path.home()/'.anna-gc-piloto'/'pilot.sqlite').resolve():p.error('Use um banco gerenciado separado do banco de demonstração.')
+            if a.request_file and (a.request_file.resolve()==a.data.resolve() or a.request_file.exists()):p.error('Escolha um novo arquivo de solicitação, diferente do banco. Nada foi sobrescrito.')
+            db=Database(a.data,org=a.organization,store=a.store)
+            if a.prepare_installation:instance=prepare_managed(db)
+            else:
+                if not a.data.is_file():p.error('Banco gerenciado não encontrado.')
+                require_managed(db);instance=database_instance(db)
+            info=json.dumps({'organization':a.organization,'store':a.store,'instance':instance,'mode':'exclusive-pilot'},ensure_ascii=False)
+            if a.request_file:
+                with a.request_file.open('x',encoding='utf-8') as f:f.write(info+'\n')
+            print(info,flush=True);return
+        if a.request_file:p.error('Arquivo de solicitação somente no modo de identificação.')
         if a.managed_pilot:
             if not all((a.organization,a.store,a.grant,a.issuer_key)) or not a.data.is_file():p.error('Modo piloto gerenciado exige banco preparado, organização, loja, concessão e âncora confiável.')
             db=Database(a.data,org=a.organization,store=a.store);require_managed(db)

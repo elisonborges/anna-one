@@ -1,10 +1,10 @@
 name: AnnA Gestão Comercial — PDV local
 on:
   pull_request:
-    paths: ['services/anna-gestao-comercial/**','.github/workflows/gestao-comercial-local.yml']
+    paths: ['services/anna-gestao-comercial/**','app/gestao-comercial/implantacao/**','.github/workflows/gestao-comercial-local.yml']
   push:
     branches: [main]
-    paths: ['services/anna-gestao-comercial/**','.github/workflows/gestao-comercial-local.yml']
+    paths: ['services/anna-gestao-comercial/**','app/gestao-comercial/implantacao/**','.github/workflows/gestao-comercial-local.yml']
 permissions:
   contents: read
 jobs:
@@ -29,3 +29,4 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx playwright-core install --with-deps chromium
       - run: npm run test:browser
+      - run: node tests/implantacao-browser.mjs

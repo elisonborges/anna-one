@@ -33,3 +33,10 @@ test('Master authorization checks Portal identity, role and root active institut
  assert.equal((await makeIssuer().fetch(request(),env)).status,403);
  assert.equal((await makeIssuer().fetch(request(data,'https://annaone.com.br','Bearer invalid'),env)).status,401);
 });
+
+test('context restricted to Master; disabled issuer does not reveal private material',async()=>{
+ const ctx=new Request('https://issuer.test/v1/provisioning/context',{headers:{Origin:'https://annaone.com.br',Authorization:'Bearer a.b.c'}});
+ const r=await issuer.fetch(ctx,{...config,ENABLE_ISSUER:'false'});assert.equal(r.status,200);const d=await r.json();assert.deepEqual(d,{organization:ORG,store:STORE,mode:'exclusive-pilot',role:'master',enabled:false,maxDays:30});assert(!JSON.stringify(d).includes(config.ISSUER_PRIVATE_KEY));
+ assert.equal((await makeIssuer({authorize:async()=>({subject:SUB,organization:SUB})}).fetch(ctx,config)).status,403);
+ assert.equal((await makeIssuer().fetch(new Request(ctx.url,{headers:{Origin:'https://annaone.com.br'}}),config)).status,401);
+});

@@ -52,6 +52,8 @@ class Entitlement(unittest.TestCase):
         def run(args):return subprocess.run([sys.executable,str(root/'server.py'),*args],capture_output=True,text=True,timeout=10)
         prep=run(['--prepare-installation',*opts]);self.assertEqual(prep.returncode,0,prep.stderr)
         info=json.loads(prep.stdout);self.assertEqual(info['organization'],ORG);self.assertEqual(info['store'],STORE)
+        req=pathlib.Path(self.tmp.name)/'installation.json';out=run(['--installation-info',*opts,'--request-file',str(req)]);self.assertEqual(out.returncode,0,out.stderr);self.assertEqual(json.loads(req.read_text()),info)
+        self.assertNotEqual(run(['--installation-info',*opts,'--request-file',str(req)]).returncode,0)
         self.assertNotEqual(run(['--prepare-installation',*opts]).returncode,0)
         self.assertNotEqual(run(['--data',str(path),'--no-browser']).returncode,0)
         g=pathlib.Path(self.tmp.name)/'grant.txt';g.write_text('invalid');a=pathlib.Path(self.tmp.name)/'public.json';a.write_text(json.dumps({'kid':'fixture','publicKey':b64(self.key.public_key().export_key(format='raw'))}))

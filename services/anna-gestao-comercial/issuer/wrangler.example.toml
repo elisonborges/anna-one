@@ -1,0 +1,17 @@
+# Example only; do not deploy or enable without validated Portal/Master and configured pilot.
+name = "anna-commerce-provisioning"
+main = "worker.mjs"
+compatibility_date = "2026-12-30"
+
+[vars]
+ENABLE_ISSUER = "false"
+PILOT_ORGANIZATION_ID = ""
+PILOT_STORE_ID = ""
+SIGNING_KEY_ID = ""
+
+# Exclusive service binding; no direct unauthenticated fallback.
+[[services]]
+binding = "MASTER_AUTH"
+service = "anna-one-auditoria"
+
+# ISSUER_PRIVATE_KEY: PKCS#8 Ed25519 base64url stored as a Worker secret, never a variable or repository file.

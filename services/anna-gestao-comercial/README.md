@@ -206,3 +206,9 @@ Por padrão a aplicação é local em 127.0.0.1, sem CORS, com token de configur
 - GC-08: referências e importação XML de compra não constituem emissão. Preparação fiscal e homologação profissional/SEFAZ pendentes.
 - GC-09: extensões por segmento e compartilhamento com Beauty/Auto/Food preservando núcleo; falta concluir mapeamentos e pilotos.
 - GC-10: jornada de aceitação completa, manual/fluxograma, instalador final, homologação física/institucional. Não considerar o módulo comercialmente liberado apenas por testes automatizados.
+
+
+### v0.2.34 — Conferência da recuperação e retomada de demonstração
+
+Use `RECUPERAR-DADOS.cmd --review "copia-selada.sqlite"` para consultar integridade, data do backup, última venda, contagem de registros e caixas abertos. Não liga o servidor nem divulga clientes. Para uma instalação gerenciada, informe também organização e loja.
+Somente para demonstração, com todos os caixas fechados e após verificar fisicamente que o servidor original está isolado e que as operações/pagamentos pendentes foram conciliados, use `RECUPERAR-DADOS.cmd --prepare-demo "copia-selada.sqlite"`. A ferramenta solicita duas confirmações explícitas, cria outro arquivo, troca a identidade da instalação e registra a origem. Não sobrescreve nem inicia servidor. Cópia selada e original permanecem intactos. Instalações gerenciadas e caixas abertos ficam bloqueados para revisão especializada. O procedimento não desliga nem bloqueia remotamente o servidor original, e a data da última venda não prova ausência de transações posteriores.

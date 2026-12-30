@@ -18,3 +18,9 @@ Baseline anna-one `4aab3390c8d0d2f5ffd0fc3423e74be35f5aad20`. `app/identity-flow
 ## Próxima etapa BAR-01
 
 Configurar backend e Neon em ambiente/branch dedicado após conferir cotas; resolver o endpoint central oficial a partir da versão implantada, registrar módulo desabilitado e aprovar piloto exclusivamente AnnA One; permitir cadastro real de unidade/profissionais/serviços/horários com Master/admin validado. Não habilitar reservas públicas até BAR-02 com transações concorrentes, nomes/telefones mínimos e links individuais seguros. Sem habilitação automática de serviços externos ou mudança de cobrança.
+
+## BAR-01 / v0.0.2
+
+Administração em `/app/barber/admin/`, responsiva desde 320 px, com sessão Portal revalidada em cada operação. Catálogo persistente num projeto Neon exclusivo, 5 tabelas com RLS forçada; runtime com SELECT/INSERT/UPDATE somente no schema, sem DELETE. A migração 002 acrescenta revisão otimista, identidade visual e jornada com intervalo. A reserva pública permanece desativada, nenhuma cobrança. Master precisa autorização real e instituição piloto ativa e raiz; admin institucional só após concessão explícita e homologação, flag `PILOT_ADMIN_ENABLED=false` por segurança. Para admins com múltiplos vínculos, manter negação até implementar rota central de escopo Barber específica. Não inferir permissão de lista global. Login central retorna à administração por `next=barber`.
+
+Testes BAR-01: 34 Node/PGlite (incluindo cadastro persistente, revisões, inativação, isolamento e autenticação), cinco larguras administração (320/360/390/768/1440), cinco larguras prévia pública, negação de perfil e dry-run Worker. Branch Neon de validação executou 15 comandos da fundação/migração antes do piloto vazio. Produção externa, reserva real, cobrança e notificações continuam desativadas.

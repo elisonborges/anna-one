@@ -1,3 +1,7 @@
+# AnnA Beauty Pro — continuidade do AnnA Barber
+
+Marca oficial aprovada em 29/12/2026. Atende barbearias, salões, manicure e pedicure. Identificadores técnicos `anna-barber`, schema, rotas e contratos BAR permanecem intactos. Revisão visual 0.0.2-r1: páginas públicas e administrativas renomeadas, exemplos de serviços de salão; nenhuma nova liberação de reserva.
+
 # AnnA Barber 0.0.1 — BAR-00 / GC-00
 
 Fundação revisada em 29/12/2026. Escopo: piloto exclusivamente AnnA One, sem liberação de organização externa, sem cobrança e sem dados reais. A página `/app/barber/` é prévia funcional com dados fictícios, não aceita cadastro, reserva real ou pagamento. Não é o MVP administrativo.

@@ -42,7 +42,7 @@ assert(homeCards.find(c=>title(c)==='AnnA Analytics').includes('app/analytics-ap
 assert(preview.includes('["analytics","anna-analytics"].includes(requestedKey)'));
 const source=fs.readFileSync('assets/home-v2.js','utf8');
 const cards=homeCards.map(html=>({dataset:{area:html.match(/data-area="([^"]+)"/)?.[1]},textContent:html.replace(/<[^>]+>/g,' '),hidden:false}));
-const search={value:'',addEventListener:(e,fn)=>search.handle=fn};const count={textContent:''};const filters=['Todos','T.I.','Educação','Gestão','Utilidades'].map(f=>({dataset:{filter:f},addEventListener:(e,fn)=>{filters.find(x=>x.dataset.filter===f).handle=fn},setAttribute(){},matches(){return false}}));
+const search={value:'',addEventListener:(e,fn)=>search.handle=fn};const count={textContent:''};const filters=['Todos','T.I.','Educação','Gestão','Utilidades','Negócios'].map(f=>({dataset:{filter:f},addEventListener:(e,fn)=>{filters.find(x=>x.dataset.filter===f).handle=fn},setAttribute(){},matches(){return false}}));
 const document={querySelectorAll(sel){if(sel==='#modulos .v2-card,#servicos .v2-card')return cards;if(sel==='.v2-filters button'||sel==='[data-filter]')return filters;throw Error(sel)},getElementById(id){return id==='v2-search'?search:count}};
 vm.runInNewContext(source,{document});
 assert.equal(cards.filter(c=>!c.hidden).length,cards.length);
@@ -50,6 +50,16 @@ search.value='anna guia';search.handle();assert.equal(cards.filter(c=>!c.hidden)
 search.value='inventory';search.handle();assert.equal(cards.filter(c=>!c.hidden).length,1);
 search.value='';filters.find(f=>f.dataset.filter==='T.I.').handle();assert(cards.filter(c=>!c.hidden).length>0);assert(cards.filter(c=>!c.hidden).every(c=>c.dataset.area==='T.I.'));
 assert(cards.filter(c=>!c.hidden).some(c=>c.textContent.includes('AnnA Connect')));
+filters.find(f=>f.dataset.filter==='Negócios').handle();
+assert.equal(cards.filter(c=>!c.hidden).length,4);
+for(const [name,slug,status] of [['AnnA Beauty Pro','beauty-pro','Piloto técnico'],['AnnA Commerce','commerce','Piloto técnico'],['AnnA Food','food','Planejamento'],['AnnA Auto','auto','Planejamento']]){
+ const found=homeCards.filter(c=>title(c)===name);
+ assert.equal(found.length,1,name+' única na Home');assert(found[0].includes(status)&&found[0].includes('app/'+slug+'-apresentacao.html'));
+ const page=fs.readFileSync('app/'+slug+'-apresentacao.html','utf8');
+ assert(page.includes('<title>'+name+' | AnnA One')&&page.includes('anna-institutional-header')&&page.includes('anna-institutional-footer'));
+ assert.equal(hubCards.filter(c=>title(c)===name).length,0,'public presentation must not grant Hub access');
+}
+assert.equal(homeCards.length,30);
 console.log('Portal catalog: '+homeCards.length+' Home cards, '+hubCards.length+' Hub cards, '+codes.length+' canonical codes; all regression assertions passed.');
 
 const meet=hubCards.find(c=>title(c)==='AnnA Meet');

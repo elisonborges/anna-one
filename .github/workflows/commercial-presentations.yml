@@ -1,0 +1,49 @@
+name: AnnA One — Catálogo comercial e apresentações
+on:
+  pull_request:
+    paths:
+      - index.html
+      - assets/home-v2.css
+      - assets/home-v2.js
+      - assets/commercial-presentation.css
+      - app/beauty-pro-apresentacao.html
+      - app/commerce-apresentacao.html
+      - app/food-apresentacao.html
+      - app/auto-apresentacao.html
+      - app/modulo-preview.html
+      - tests/portal-catalog-audit.mjs
+      - tests/commercial-presentations-browser.mjs
+      - .github/workflows/commercial-presentations.yml
+  push:
+    branches: [main]
+    paths:
+      - index.html
+      - assets/home-v2.css
+      - assets/home-v2.js
+      - assets/commercial-presentation.css
+      - app/beauty-pro-apresentacao.html
+      - app/commerce-apresentacao.html
+      - app/food-apresentacao.html
+      - app/auto-apresentacao.html
+      - app/modulo-preview.html
+      - tests/portal-catalog-audit.mjs
+      - tests/commercial-presentations-browser.mjs
+      - .github/workflows/commercial-presentations.yml
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+      - run: |
+          node tests/portal-catalog-audit.mjs
+          python3 -m http.server 8080 --bind 127.0.0.1 >/tmp/anna-commerce-catalog-http.log 2>&1 &
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8080/ >/dev/null && break; sleep 1; done
+          node tests/commercial-presentations-browser.mjs

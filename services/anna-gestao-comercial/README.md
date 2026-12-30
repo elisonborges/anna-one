@@ -212,3 +212,9 @@ Por padrão a aplicação é local em 127.0.0.1, sem CORS, com token de configur
 
 Use `RECUPERAR-DADOS.cmd --review "copia-selada.sqlite"` para consultar integridade, data do backup, última venda, contagem de registros e caixas abertos. Não liga o servidor nem divulga clientes. Para uma instalação gerenciada, informe também organização e loja.
 Somente para demonstração, com todos os caixas fechados e após verificar fisicamente que o servidor original está isolado e que as operações/pagamentos pendentes foram conciliados, use `RECUPERAR-DADOS.cmd --prepare-demo "copia-selada.sqlite"`. A ferramenta solicita duas confirmações explícitas, cria outro arquivo, troca a identidade da instalação e registra a origem. Não sobrescreve nem inicia servidor. Cópia selada e original permanecem intactos. Instalações gerenciadas e caixas abertos ficam bloqueados para revisão especializada. O procedimento não desliga nem bloqueia remotamente o servidor original, e a data da última venda não prova ausência de transações posteriores.
+
+
+### v0.2.35 — Conferência de caixas abertos em recuperação
+
+`RECUPERAR-DADOS.cmd --review "copia-selada.sqlite"` também exibe cada caixa aberto, valor de abertura, recebimentos por forma, sangrias, suprimentos, devoluções e saldo esperado. Dados locais; não envia nada à nuvem.
+Somente em demonstração, `RECUPERAR-DADOS.cmd --reconcile-demo "copia-selada.sqlite"` solicita o isolamento do servidor anterior, confirmação de conferência dos comprovantes e operações posteriores ao backup, dinheiro realmente contado e observação por caixa. Cria outra cópia **ainda selada**, com diferenças de caixa e fechamento auditado, preservando o original, vendas e estoque. Nenhuma diferença é corrigida artificialmente. A retomada da demonstração continua sendo uma etapa separada; instalações gerenciadas permanecem bloqueadas.

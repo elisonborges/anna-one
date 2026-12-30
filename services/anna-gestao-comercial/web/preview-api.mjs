@@ -77,7 +77,7 @@ function mutate(s,route,rid,d){
 export async function request(path,body){
  const url=new URL(path,'https://preview.invalid/'),route=url.pathname.slice(1),q=url.searchParams,s=read();
  if(!body){
-   if(route==='state')return {version:'0.2.10',instance:s.instance,store:s.brand?.name||'Loja demonstração',storeLogo:s.brand?.logo||null,terminal:'PDV-DEMO',operator:'operador-demo',pilot:true,preview:true,current:reportShift(s,current(s)),last:reportShift(s,[...s.shifts].reverse().find(x=>x.closedAt))};
+   if(route==='state')return {version:'0.2.11',instance:s.instance,store:s.brand?.name||'Loja demonstração',storeLogo:s.brand?.logo||null,terminal:'PDV-DEMO',operator:'operador-demo',pilot:true,preview:true,current:reportShift(s,current(s)),last:reportShift(s,[...s.shifts].reverse().find(x=>x.closedAt))};
    if(route==='catalog'){let term=(q.get('q')||'').trim().toLowerCase();return s.products.filter(p=>p.name.toLowerCase().includes(term)||p.sku.toLowerCase().includes(term)).sort((a,b)=>Number(b.sku===term)-Number(a.sku===term)||a.name.localeCompare(b.name)).slice(0,60)}
    if(route==='customers')return customerSearch(s,q.get('q'),q.get('pending')==='1');
    if(route==='credit-account')return creditAccount(s,q.get('id'));
@@ -95,4 +95,13 @@ export async function request(path,body){
  let prior=s.commands[body.id],key=JSON.stringify([route,body.data]);if(prior){check(prior.key===key,'Código já utilizado.');return copy(prior.result)}
  // Mutate a fresh snapshot, persist only the completed demonstration operation.
  let result=mutate(s,route,body.id,body.data);s.commands[body.id]={key,result};save(s);return copy(result)
+}
+
+export function backupData(){return new TextEncoder().encode(JSON.stringify(read()))}
+export function checkDemoRecovery(raw){
+ let s;try{s=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw))}catch{err('Cópia de demonstração inválida.')}
+ const keys=['products','sales','purchases','returns','quotes','customers','credits','creditReceipts','movements','shifts'];
+ check(s?.version===1&&typeof s.instance==='string'&&keys.every(k=>Array.isArray(s[k]))&&s.commands&&typeof s.commands==='object','Cópia de demonstração incompatível.');
+ const counts={stores:1,products:s.products.length,sales:s.sales.length,purchases:s.purchases.length,returns:s.returns.length,quotes:s.quotes.length,customers:s.customers.length,credits:s.credits.length,credit_receipts:s.creditReceipts.length,stock_counts:s.movements.filter(x=>x.source==='count').length};
+ return {counts,integrity:'ok',activeDatabaseChanged:false,demo:true}
 }

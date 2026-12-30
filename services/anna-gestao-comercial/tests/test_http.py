@@ -72,6 +72,18 @@ class HTTP(unittest.TestCase):
         d={'id':str(uuid.uuid4()),'data':{'customer':cid,'amount':100,'method':'dinheiro','expectedBalance':0,'shift':'fake'}}
         self.assertEqual(self.get('/api/credit-receipt',False,data=d)[0],401)
         self.assertEqual(self.get('/api/credit-receipt',data=d,origin='http://evil.invalid')[0],403)
+    def test_backup_auth_and_separate_recovery(self):
+        self.assertEqual(self.get('/api/backup',False)[0],401)
+        code,raw=self.get('/api/backup');self.assertEqual(code,200);self.assertTrue(raw.startswith(b'SQLite format 3\x00'))
+        def upload(token=True,origin=None):
+            headers={'Content-Type':'application/octet-stream','Origin':origin or self.base}
+            if token:headers['Authorization']='Bearer fixture-secret'
+            try:
+                with urllib.request.urlopen(urllib.request.Request(self.base+'/api/backup-recovery',data=raw,headers=headers)) as r:return r.status,json.loads(r.read())
+            except urllib.error.HTTPError as e:return e.code,json.loads(e.read())
+        self.assertEqual(upload(False)[0],401);self.assertEqual(upload(origin='http://evil.invalid')[0],403)
+        status,r=upload();self.assertEqual(status,200);self.assertFalse(r['activeDatabaseChanged'])
+        self.assertEqual(self.db.state()['store'],'Loja fictícia')
     def test_no_duplicate_post(self):
         d={'id':str(uuid.uuid4()),'data':{'opening':500}}
         a=self.get('/api/open',data=d);b=self.get('/api/open',data=d);self.assertEqual(a[0],b[0]);self.assertEqual(json.loads(a[1]),json.loads(b[1]))

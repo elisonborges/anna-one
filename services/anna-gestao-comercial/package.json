@@ -1,1 +1,1 @@
-{"name":"anna-gc-local-tests","version":"0.2.10","private":true,"type":"module","scripts":{"test:browser":"node tests/browser.mjs && node tests/preview-browser.mjs"},"devDependencies":{"playwright-core":"1.66.1"}}
+{"name":"anna-gc-local-tests","version":"0.2.11","private":true,"type":"module","scripts":{"test:browser":"node --test tests/backup-crypto.mjs && node tests/browser.mjs && node tests/preview-browser.mjs"},"devDependencies":{"playwright-core":"1.66.1"}}

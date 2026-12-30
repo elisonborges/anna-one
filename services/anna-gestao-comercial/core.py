@@ -1,16 +1,17 @@
 """AnnA Commerce — local pilot. SQLite, no cloud, integer centavos/thousandths."""
-import hashlib, json, sqlite3, uuid, re, os, base64, struct, binascii, zlib
+import hashlib, json, sqlite3, uuid, re, os, base64, struct, binascii, zlib, tempfile
 from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
-from contextlib import contextmanager
+from contextlib import contextmanager, closing
 
-VERSION='0.2.10'
+VERSION='0.2.11'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
 OPERATOR='operador-piloto'
 MAX_CENTS=100_000_000
 MAX_QTY=1_000_000
+MAX_BACKUP_BYTES=64*1024*1024
 RECEIPT_METHODS={'dinheiro','pix_manual','debito_manual','credito_manual'}
 METHODS=RECEIPT_METHODS|{'fiado'}
 
@@ -201,6 +202,56 @@ class Database:
                     c.execute('INSERT INTO meta VALUES(?,?)',('seed:'+':'.join(self.scope),'1'))
                 c.commit()
             except: c.rollback();raise
+    def _schema_signature(self,c):
+        return [tuple(x) for x in c.execute("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name")]
+    def _inspect_backup(self,path):
+        # Only inspect inert, read-only SQLite and reject unknown schema before selecting data.
+        try:
+            with closing(sqlite3.connect(':memory:')) as expected:
+                expected.executescript(SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8)
+                signature=self._schema_signature(expected)
+            c=sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro&immutable=1',uri=True)
+            try:
+                c.execute('PRAGMA trusted_schema=OFF');c.execute('PRAGMA query_only=ON')
+                require(self._schema_signature(c)==signature,'Cópia com estrutura incompatível. Nenhum banco ativo foi alterado.')
+                require(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()==('anna-gc-pilot-v8',),'Versão da cópia incompatível.')
+                instance=c.execute("SELECT value FROM meta WHERE key='instance'").fetchone()
+                require(instance and isinstance(instance[0],str) and 1<=len(instance[0])<=128,'Identificação da cópia inválida.')
+                require(c.execute('SELECT 1 FROM stores WHERE org=? AND id=?',self.scope).fetchone(),'A cópia não contém esta loja.')
+                require(c.execute('PRAGMA integrity_check(1)').fetchone()==('ok',),'Cópia SQLite inconsistente.')
+                require(c.execute('PRAGMA foreign_key_check').fetchone() is None,'Cópia com registros relacionados inconsistentes.')
+                counts={name:c.execute('SELECT count(*) FROM '+name).fetchone()[0] for name in ('stores','products','sales','purchases','returns','quotes','customers','credits','credit_receipts','stock_counts')}
+                return {'counts':counts,'format':'anna-gc-pilot-v8','sameInstance':instance[0]==self.state()['instance'],'integrity':'ok'}
+            finally:c.close()
+        except sqlite3.Error:raise RuleError('Arquivo SQLite incompatível ou danificado. Nenhum banco ativo foi alterado.')
+    def backup_snapshot(self):
+        # SQLite backup API includes committed WAL records; no raw live .sqlite copying.
+        with tempfile.TemporaryDirectory(prefix='anna-gc-snapshot-') as folder:
+            path=Path(folder)/'snapshot.sqlite'
+            with self.connect() as source:
+                target=sqlite3.connect(path)
+                try:
+                    source.backup(target)
+                    target.execute('PRAGMA journal_mode=DELETE')
+                finally:target.close()
+            require(0<path.stat().st_size<=MAX_BACKUP_BYTES,'Cópia acima do limite de 64 MB. Use procedimento de backup local assistido.')
+            self._inspect_backup(path)
+            return path.read_bytes()
+    def recovery_copy(self,raw):
+        require(isinstance(raw,bytes) and 100<=len(raw)<=MAX_BACKUP_BYTES and raw.startswith(b'SQLite format 3\x00'),'Arquivo de recuperação inválido.')
+        folder=Path(self.path).resolve().parent/'recovery'
+        folder.mkdir(mode=0o700,parents=True,exist_ok=True)
+        tmp=None
+        try:
+            with tempfile.NamedTemporaryFile(dir=folder,prefix='.anna-recovery-',suffix='.tmp',delete=False) as file:
+                tmp=Path(file.name);file.write(raw);file.flush();os.fsync(file.fileno())
+            data=self._inspect_backup(tmp)
+            dest=folder/('AnnA-recovery-'+new_id()+'.sqlite')
+            require(not dest.exists(),'Identificador de recuperação já existe.')
+            os.replace(tmp,dest)
+            return {**data,'file':dest.name,'directory':'recovery','activeDatabaseChanged':False}
+        finally:
+            if tmp and tmp.exists():tmp.unlink()
     def command(self,kind,rid,data,fn):
         rid=request_id(rid);digest=hashlib.sha256(canonical({'kind':kind,'data':data,'terminal':self.terminal,'operator':self.operator}).encode()).hexdigest()
         with self.connect() as c:

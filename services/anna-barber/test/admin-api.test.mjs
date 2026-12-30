@@ -398,4 +398,12 @@ test('direct professional invitation: contact confirmation, private token, revoc
  r=await run(invitePath,{...issue,revision:info.link.revision},token);assert.equal(r.status,201);const third=await r.json();
  info=await read();assert.equal((await run('/v1/admin/professional-link',{unitId:unit,professionalId:p,email:'',active:false,revision:info.link.revision},token)).status,200);
  assert.equal((await run(redeem,{invite:third.invite,kind:'phone',contact:'86999999999'})).status,401);
+ info=await read();r=await run(invitePath,{...issue,revision:info.link.revision},token);assert.equal(r.status,201);const expired=await r.json();
+ await db.query("UPDATE anna_barber.professional_portal_links SET invite_expires_at=now()-interval '1 second' WHERE professional_id=$1",[p]);
+ assert.equal((await run(redeem,{invite:expired.invite,kind:'phone',contact:'86999999999'})).status,401);
+ info=await read();r=await run(invitePath,{...issue,revision:info.link.revision},token);assert.equal(r.status,201);const fourth=await r.json();
+ r=await run(redeem,{invite:fourth.invite,kind:'phone',contact:'86999999999'});assert.equal(r.status,200);const expiredSession='Bearer '+(await r.json()).token;
+ await db.query("UPDATE anna_barber.professional_portal_links SET session_expires_at=now()-interval '1 second' WHERE professional_id=$1",[p]);
+ assert.equal((await run(self,null,expiredSession)).status,401);
+
 });

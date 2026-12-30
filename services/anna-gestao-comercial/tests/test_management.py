@@ -2,7 +2,7 @@ import tempfile,pathlib,sys,sqlite3,unittest,uuid,base64,struct,zlib
 from datetime import datetime,timezone,timedelta
 from contextlib import closing
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
-from core import Database,RuleError,SCHEMA,SCHEMA_V2,SCHEMA_V3,SCHEMA_V5,VERSION,ORG,STORE
+from core import Database,RuleError,SCHEMA,SCHEMA_V2,SCHEMA_V3,SCHEMA_V5,SCHEMA_V6,VERSION,ORG,STORE
 rid=lambda:str(uuid.uuid4())
 class Management(unittest.TestCase):
     def setUp(self):
@@ -132,7 +132,7 @@ class Management(unittest.TestCase):
             self.assertEqual(c.execute('SELECT count(*) FROM movements').fetchone()[0],2)
             self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
         db.initialize();self.assertEqual(len(list(f.parent.glob('v2.sqlite.pre-v024-*.sqlite'))),1)
-        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v6')
+        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v7')
     def test_weighted_product_sale_purchase_stock_report_and_unit_lock(self):
         p=self.db.save_product(rid(),{'sku':'PESO','name':'Banana a granel','cost':450,'price':1990,'unit':'kg'})
         self.assertEqual(p['unit'],'kg');self.assertEqual(self.db.catalog('PESO')[0]['unit'],'kg')
@@ -278,6 +278,61 @@ class Management(unittest.TestCase):
         copies=list(f.parent.glob('v5.sqlite.pre-v028-*.sqlite'));self.assertEqual(len(copies),1)
         with closing(sqlite3.connect(copies[0])) as c:self.assertEqual(c.execute("SELECT count(*) FROM sales").fetchone()[0],1)
         q=self.save_demo_quote(db,p);self.assertEqual(q['total'],250);self.assertEqual(db.stock_snapshot('legacy')['stock'],-1000);self.assertEqual(db.state()['current']['gross'],sale['total'])
+    def credit_sale(self,customer,qty=1000,db=None):
+        db=db or self.db;p=db.catalog('7890003')[0];sh=db.state()['current'] or db.open(rid(),{'opening':0})
+        return db.sale(rid(),{'shift':sh['shift'],'customer':customer,'dueOn':self.day,'items':[{'id':p['id'],'qty':qty,'revision':p['revision']}],'payments':[{'method':'fiado','amount':250*qty//1000}],'cashReceived':0})
+    def receipt_data(self,cid,value,db=None,method='dinheiro'):
+        db=db or self.db;return {'customer':cid,'amount':value,'expectedBalance':db.credit_account(cid)['balance'],'shift':db.state()['current']['shift'],'method':method}
+    def test_credit_partial_full_fifo_cash_report_and_history(self):
+        c=self.db.save_customer(rid(),{'name':'Cliente fictício','phone':'(86) 99999-0000'})
+        self.assertEqual(self.db.customer_search('(86) 99999')[0]['id'],c['id'])
+        s1=self.credit_sale(c['id']);s2=self.credit_sale(c['id'],2000)
+        with self.db.connect() as db:db.execute("UPDATE credits SET at='2000-01-01T00:00:00+00:00' WHERE sale=?",(s1['id'],))
+        a=self.db.credit_account(c['id']);self.assertEqual(a['balance'],750)
+        shift=self.db.state()['current'];self.assertEqual((shift['gross'],shift['expected'],shift['methods']['fiado']),(750,0,750))
+        data=self.receipt_data(c['id'],350);key=rid();r=self.db.settle_credit(key,data);self.assertEqual(r,self.db.settle_credit(key,data))
+        self.assertEqual(r['balance'],400);self.assertEqual([x['amount'] for x in r['allocations']],[250,100])
+        self.assertEqual(self.db.state()['current']['expected'],350)
+        a=self.db.credit_account(c['id']);self.assertEqual(len(a['settled']),1);self.assertEqual(len(a['outstanding']),1)
+        self.db.settle_credit(rid(),self.receipt_data(c['id'],400,method='pix_manual'))
+        a=self.db.credit_account(c['id']);self.assertEqual((a['balance'],len(a['settled']),len(a['receipts'])),(0,2,2));self.assertEqual(self.db.customer_search('',True),[])
+        report=self.db.sales_report(self.day,self.day)
+        self.assertEqual((report['gross'],report['creditReceived'],report['methods']['fiado']),(750,750,750))
+        self.assertEqual(self.db.state()['current']['expected'],350)
+        restarted=Database(self.path);restarted.initialize();self.assertEqual(restarted.credit_account(c['id'])['balance'],0)
+    def test_credit_requirements_stale_overpayment_scope_and_rollback(self):
+        c=self.db.save_customer(rid(),{'name':'Cliente fictício'});sh=self.db.open(rid(),{'opening':0})
+        data={'shift':sh['shift'],'items':[{'id':self.p['id'],'qty':1000,'revision':self.p['revision']}],'payments':[{'method':'fiado','amount':250}],'cashReceived':0,'dueOn':self.day}
+        with self.assertRaises(RuleError):self.db.sale(rid(),data)
+        with self.assertRaises(RuleError):self.db.sale(rid(),{**data,'customer':c['id'],'dueOn':'2000-01-01'})
+        sale=self.credit_sale(c['id'])
+        stale=self.receipt_data(c['id'],100);self.db.settle_credit(rid(),stale)
+        with self.assertRaises(RuleError):self.db.settle_credit(rid(),stale)
+        with self.assertRaises(RuleError):self.db.settle_credit(rid(),self.receipt_data(c['id'],151))
+        with self.assertRaises(RuleError):self.db.settle_credit(rid(),self.receipt_data(c['id'],100,method='fiado'))
+        with self.db.connect() as db:db.execute("CREATE TRIGGER fail_credit BEFORE INSERT ON credit_allocations BEGIN SELECT RAISE(ABORT,'test'); END")
+        with self.assertRaises(sqlite3.IntegrityError):self.db.settle_credit(rid(),self.receipt_data(c['id'],100))
+        self.assertEqual(self.db.credit_account(c['id'])['balance'],150);self.assertEqual(self.db.state()['current']['expected'],100)
+        other=Database(self.path,org='other',store='other');other.initialize()
+        with self.assertRaises(RuleError):other.credit_account(c['id'])
+    def test_credit_return_reduces_only_unpaid_debt(self):
+        c=self.db.save_customer(rid(),{'name':'Cliente fictício'});s=self.credit_sale(c['id'],2000)
+        self.db.settle_credit(rid(),self.receipt_data(c['id'],200))
+        self.assertEqual(self.db.sale_detail(s['id'])['remainingPayments']['fiado'],300)
+        d=self.return_data(s,qty=1000,method='fiado',total=250);self.db.return_sale(rid(),d)
+        self.assertEqual(self.db.credit_account(c['id'])['balance'],50);self.assertEqual(self.db.state()['current']['expected'],200)
+        with self.assertRaises(RuleError):self.db.return_sale(rid(),self.return_data(s,qty=1000,method='fiado',total=250))
+        self.assertEqual(self.db.stock_snapshot(self.p['id'])['stock'],-1000)
+    def test_v6_to_v7_credit_backup_preserves_data(self):
+        f=pathlib.Path(self.tmp.name)/'v6.sqlite'
+        with closing(sqlite3.connect(f)) as c:
+            c.executescript(SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6)
+            c.execute("INSERT INTO meta VALUES('format','anna-gc-pilot-v6')");c.execute("INSERT INTO meta VALUES('instance','old-v6')")
+            c.execute('INSERT INTO stores VALUES(?,?,?)',(ORG,STORE,'Mercado fictício'));c.execute("INSERT INTO products VALUES(?,?,?,?,?,?,?,?,1)",(ORG,STORE,'legacy','LEG','Legado',100,250,1));c.execute("INSERT INTO customers VALUES(?,?,?,?)",(ORG,STORE,'oldcustomer','Cliente antigo'));c.commit()
+        db=Database(f);self.sale(db,db.catalog('LEG')[0]);db.initialize()
+        self.assertEqual(db.state()['instance'],'old-v6');self.assertEqual(db.credit_account('oldcustomer')['balance'],0)
+        copies=list(f.parent.glob('v6.sqlite.pre-v029-*.sqlite'));self.assertEqual(len(copies),1)
+        with closing(sqlite3.connect(copies[0])) as c:self.assertEqual(c.execute('SELECT count(*) FROM sales').fetchone()[0],1)
     def test_v1_migration_consistent_backup_and_preserves_sale_and_instance(self):
         # Create exact old schema and use legacy DB methods without calling v2 initialize.
         f=pathlib.Path(self.tmp.name)/'legacy.sqlite'

@@ -2,7 +2,7 @@ import tempfile,pathlib,sys,sqlite3,unittest,uuid,base64,struct,zlib
 from datetime import datetime,timezone,timedelta
 from contextlib import closing
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
-from core import Database,RuleError,SCHEMA,SCHEMA_V2,VERSION,ORG,STORE
+from core import Database,RuleError,SCHEMA,SCHEMA_V2,SCHEMA_V3,VERSION,ORG,STORE
 rid=lambda:str(uuid.uuid4())
 class Management(unittest.TestCase):
     def setUp(self):
@@ -119,7 +119,49 @@ class Management(unittest.TestCase):
             self.assertEqual(c.execute('SELECT count(*) FROM movements').fetchone()[0],2)
             self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
         db.initialize();self.assertEqual(len(list(f.parent.glob('v2.sqlite.pre-v024-*.sqlite'))),1)
-        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v3')
+        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v4')
+    def test_weighted_product_sale_purchase_stock_report_and_unit_lock(self):
+        p=self.db.save_product(rid(),{'sku':'PESO','name':'Banana a granel','cost':450,'price':1990,'unit':'kg'})
+        self.assertEqual(p['unit'],'kg');self.assertEqual(self.db.catalog('PESO')[0]['unit'],'kg')
+        self.assertEqual(self.db.catalog('7890001')[0]['unit'],'un') # packaged item
+        sh=self.db.open(rid(),{'opening':0})
+        data={'shift':sh['shift'],'items':[{'id':p['id'],'qty':750,'revision':p['revision']}],'payments':[{'method':'dinheiro','amount':1493}],'cashReceived':2000}
+        key=rid();r=self.db.sale(key,data);self.assertEqual(r,self.db.sale(key,data))
+        self.assertEqual((r['total'],r['change'],r['items'][0]['unit']),(1493,507,'kg'))
+        self.assertEqual(self.db.stock_snapshot(p['id'])['stock'],-750)
+        self.assertEqual(self.db.stock_history(self.day,self.day,p['id'],'sale')['rows'][0]['unit'],'kg')
+        with self.assertRaises(RuleError):self.db.save_product(rid(),{**p,'unit':'un'})
+        b=self.db.purchase(rid(),self.purchase(qty=1500,cost=450,update=False,p=p))
+        self.assertEqual((b['total'],b['items'][0]['stock'],b['items'][0]['unit']),(675,750,'kg'))
+        report=self.db.sales_report(self.day,self.day)
+        self.assertEqual((report['gross'],report['products'][0]['qty'],report['products'][0]['unit']),(1493,750,'kg'))
+        self.assertEqual(report['cost'],338)
+        self.assertEqual(self.db.count_stock(rid(),self.count_data(p=p,counted=625))['delta'],-125)
+        self.assertEqual(self.db.stock_snapshot(p['id'])['unit'],'kg')
+        restarted=Database(self.path);restarted.initialize();self.assertEqual(restarted.catalog('PESO')[0]['unit'],'kg')
+    def test_unit_change_only_before_history_and_invalid_unit(self):
+        p=self.db.save_product(rid(),{'sku':'SEM','name':'Produto fictício','cost':100,'price':200})
+        kg=self.db.save_product(rid(),{**p,'unit':'kg'});self.assertEqual(kg['unit'],'kg')
+        self.db.count_stock(rid(),self.count_data(p=kg,counted=0))
+        with self.assertRaises(RuleError):self.db.save_product(rid(),{**kg,'unit':'un'})
+        with self.assertRaises(RuleError):self.db.save_product(rid(),{'sku':'BAD','name':'Inválido','cost':100,'price':200,'unit':'ton'})
+        self.assertEqual(self.db.catalog('BAD'),[])
+    def test_v3_to_v4_migration_retains_counts_and_existing_units(self):
+        f=pathlib.Path(self.tmp.name)/'old-v3.sqlite'
+        with closing(sqlite3.connect(f)) as c:
+            c.executescript(SCHEMA+SCHEMA_V2+SCHEMA_V3)
+            c.execute("INSERT INTO meta VALUES('format','anna-gc-pilot-v3')");c.execute("INSERT INTO meta VALUES('instance','old-v3')")
+            c.execute('INSERT INTO stores VALUES(?,?,?)',(ORG,STORE,'Mercado fictício'));c.execute("INSERT INTO products VALUES(?,?,?,?,?,?,?,?,1)",(ORG,STORE,'legacy','LEG','Legado',100,200,1));c.commit()
+        db=Database(f);prod=db.catalog('LEG')[0]
+        self.sale(db,prod);db.count_stock(rid(),self.count_data(db,prod,counted=2000))
+        db.initialize();self.assertEqual(db.state()['instance'],'old-v3');self.assertEqual(db.stock_snapshot('legacy')['stock'],2000);self.assertEqual(db.stock_snapshot('legacy')['unit'],'un')
+        self.assertEqual(len(db.stock_history(self.day,self.day,'legacy')['rows']),2)
+        copies=list(f.parent.glob('old-v3.sqlite.pre-v025-*.sqlite'));self.assertEqual(len(copies),1)
+        with closing(sqlite3.connect(copies[0])) as c:
+            self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v3')
+            self.assertEqual(c.execute('SELECT count(*) FROM stock_counts').fetchone()[0],1)
+            self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
+        db.initialize();self.assertEqual(len(list(f.parent.glob('old-v3.sqlite.pre-v025-*.sqlite'))),1)
     def test_v1_migration_consistent_backup_and_preserves_sale_and_instance(self):
         # Create exact old schema and use legacy DB methods without calling v2 initialize.
         f=pathlib.Path(self.tmp.name)/'legacy.sqlite'

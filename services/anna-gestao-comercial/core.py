@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager
 
-VERSION='0.2.4'
+VERSION='0.2.5'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -134,14 +134,14 @@ class Database:
             found=c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()
             if not found:
                 c.execute('PRAGMA journal_mode=WAL')
-                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+"INSERT INTO meta VALUES('format','anna-gc-pilot-v3');COMMIT;")
+                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+"INSERT INTO meta VALUES('format','anna-gc-pilot-v4');COMMIT;")
             else:
                 try: marker=c.execute("SELECT value FROM meta WHERE key='format'").fetchone()
                 except sqlite3.Error: raise RuleError('Banco não pertence ao piloto AnnA; não foi alterado.')
-                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3'),'Banco incompatível; não foi alterado.')
-                if marker[0]!='anna-gc-pilot-v3':
+                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3','anna-gc-pilot-v4'),'Banco incompatível; não foi alterado.')
+                if marker[0]!='anna-gc-pilot-v4':
                     # SQLite backup API captures WAL-consistent snapshot. Unique name prevents overwriting prior backups.
-                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-')+new_id()+'.sqlite')
+                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-' if marker[0]=='anna-gc-pilot-v2' else '.pre-v025-')+new_id()+'.sqlite')
                     tmp=backup.with_suffix('.tmp')
                     try:
                         target=sqlite3.connect(tmp)
@@ -150,7 +150,7 @@ class Database:
                             require(target.execute('PRAGMA integrity_check').fetchone()[0]=='ok','Cópia anterior à atualização inválida.')
                         finally:target.close()
                         os.replace(tmp,backup)
-                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+"UPDATE meta SET value='anna-gc-pilot-v3' WHERE key='format';COMMIT;")
+                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+"UPDATE meta SET value='anna-gc-pilot-v4' WHERE key='format';COMMIT;")
                     except Exception:
                         if c.in_transaction:c.rollback()
                         if tmp.exists():tmp.unlink()
@@ -182,8 +182,13 @@ class Database:
                 c.execute('INSERT INTO outbox VALUES(?,?,?,?,?,?,?)',(*self.scope,rid,'anna.gc.'+kind+'.v1',canonical(result),now(),'local_only'))
                 c.commit();return result
             except: c.rollback();raise
+    def unit_key(self,pid):
+        return 'product-unit:'+':'.join((*self.scope,pid))
+    def product_unit(self,c,pid):
+        r=c.execute('SELECT value FROM meta WHERE key=?',(self.unit_key(pid),)).fetchone()
+        return r[0] if r else 'un'
     def product(self,c,pid):
-        r=c.execute('SELECT * FROM products WHERE org=? AND store=? AND id=?',(*self.scope,ident(pid))).fetchone()
+        r=c.execute("SELECT p.*,COALESCE(u.value,'un') unit FROM products p LEFT JOIN meta u ON u.key='product-unit:'||p.org||':'||p.store||':'||p.id WHERE p.org=? AND p.store=? AND p.id=?",(*self.scope,ident(pid))).fetchone()
         require(r and r['active'],'Produto indisponível nesta loja.')
         return r
     def stock(self,c,pid):
@@ -191,7 +196,7 @@ class Database:
     def catalog(self,q=''):
         q=str(q).strip()[:100]
         with self.connect() as c:
-            rows=c.execute("SELECT p.id,p.sku,p.name,p.cost,p.price,p.revision,COALESCE((SELECT sum(delta) FROM movements m WHERE m.org=p.org AND m.store=p.store AND m.product=p.id),0) stock FROM products p WHERE org=? AND store=? AND active=1 AND (sku LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\') ORDER BY CASE WHEN sku=? THEN 0 ELSE 1 END,name LIMIT 60",(*self.scope,*(['%'+q.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%']*2),q)).fetchall()
+            rows=c.execute("SELECT p.id,p.sku,p.name,p.cost,p.price,p.revision,COALESCE(u.value,'un') unit,COALESCE((SELECT sum(delta) FROM movements m WHERE m.org=p.org AND m.store=p.store AND m.product=p.id),0) stock FROM products p LEFT JOIN meta u ON u.key='product-unit:'||p.org||':'||p.store||':'||p.id WHERE org=? AND store=? AND active=1 AND (sku LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\') ORDER BY CASE WHEN sku=? THEN 0 ELSE 1 END,name LIMIT 60",(*self.scope,*(['%'+q.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%']*2),q)).fetchall()
             return [dict(r) for r in rows]
     def save_product(self,rid,d):
         def op(c,rid,d):
@@ -201,14 +206,22 @@ class Database:
             if mode!='manual':
                 require(price==price_by_percent(cost,integer(d.get('percentBps'),0,100000),mode),'Preço calculado divergente. Revise a margem.')
             pid=d.get('id')
+            unit=d.get('unit','un')
             if pid:
                 p=self.product(c,pid);require(integer(d.get('revision'),1)==p['revision'],'Cadastro alterado; atualize a tela.')
+                unit=d.get('unit',p['unit'])
+                require(unit in ('un','kg'),'Unidade de venda inválida.')
+                if unit!=p['unit']:
+                    moved=c.execute('SELECT 1 FROM movements WHERE org=? AND store=? AND product=? LIMIT 1',(*self.scope,pid)).fetchone()
+                    counted=c.execute('SELECT 1 FROM stock_counts WHERE org=? AND store=? AND product=? LIMIT 1',(*self.scope,pid)).fetchone()
+                    require(not moved and not counted,'Produto com histórico: cadastre outro código para mudar a unidade de venda.')
                 rev=p['revision']+1
                 c.execute('UPDATE products SET sku=?,name=?,cost=?,price=?,revision=? WHERE org=? AND store=? AND id=?',(sku,name,cost,price,rev,*self.scope,pid))
             else:
-                pid=new_id();rev=1;c.execute('INSERT INTO products VALUES(?,?,?,?,?,?,?,?,1)',(*self.scope,pid,sku,name,cost,price,rev))
+                require(unit in ('un','kg'),'Unidade de venda inválida.');pid=new_id();rev=1;c.execute('INSERT INTO products VALUES(?,?,?,?,?,?,?,?,1)',(*self.scope,pid,sku,name,cost,price,rev))
+            c.execute('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(self.unit_key(pid),unit))
             c.execute('INSERT INTO price_history VALUES(?,?,?,?,?,?,?)',(*self.scope,pid,rev,cost,price,now()))
-            return {'id':pid,'revision':rev,'sku':sku,'name':name,'cost':cost,'price':price}
+            return {'id':pid,'revision':rev,'sku':sku,'name':name,'cost':cost,'price':price,'unit':unit}
         try:return self.command('product',rid,d,op)
         except sqlite3.IntegrityError: raise RuleError('Código já cadastrado ou dados incompatíveis.')
     def adjust(self,rid,d):
@@ -222,7 +235,7 @@ class Database:
             c.execute('BEGIN')
             p=self.product(c,pid)
             s=c.execute('SELECT COALESCE(sum(delta),0) stock,count(*) stock_version FROM movements WHERE org=? AND store=? AND product=?',(*self.scope,pid)).fetchone()
-            return {'id':p['id'],'sku':p['sku'],'name':p['name'],'stock':s['stock'],'stockVersion':s['stock_version'],'revision':p['revision']}
+            return {'id':p['id'],'sku':p['sku'],'name':p['name'],'stock':s['stock'],'stockVersion':s['stock_version'],'revision':p['revision'],'unit':p['unit']}
     def count_stock(self,rid,d):
         def op(c,rid,d):
             p=self.product(c,d.get('id'))
@@ -255,7 +268,7 @@ class Database:
                   FROM stock_counts WHERE org=? AND store=? AND at>=? AND at<? AND (?='' OR product=?)
                 ) WHERE (?='' OR source=?) ORDER BY at DESC,id DESC LIMIT 201
             """,(*args,*args,kind,kind)).fetchall()
-            return {'rows':[dict(x) for x in rows[:200]],'truncated':len(rows)>200}
+            return {'rows':[{**dict(x),'unit':self.product_unit(c,x['product'])} for x in rows[:200]],'truncated':len(rows)>200}
     def save_customer(self,rid,d):
         def op(c,rid,d):
             name=txt(d.get('name'),'Nome');cid=new_id();c.execute('INSERT INTO customers VALUES(?,?,?,?)',(*self.scope,cid,name));return {'id':cid,'name':name}
@@ -332,8 +345,8 @@ class Database:
                 c.execute('INSERT INTO sale_items VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(*self.scope,rid,n,p['id'],p['sku'],p['name'],qty,p['cost'],p['price'],sub,p['revision']))
                 c.execute('INSERT INTO movements VALUES(?,?,?,?,?,?,?,?,?,?)',(*self.scope,new_id(),p['id'],-qty,'sale',rid,n,'Venda local',now()))
                 stock=self.stock(c,p['id'])
-                if stock<0:warnings.append({'product':p['name'],'stock':stock})
-                receipt.append({'name':p['name'],'sku':p['sku'],'qty':qty,'price':p['price'],'total':sub})
+                if stock<0:warnings.append({'product':p['name'],'stock':stock,'unit':p['unit']})
+                receipt.append({'name':p['name'],'sku':p['sku'],'qty':qty,'price':p['price'],'total':sub,'unit':p['unit']})
             for method,value in amounts.items():c.execute('INSERT INTO payments VALUES(?,?,?,?,?)',(*self.scope,rid,method,value))
             return {'id':rid,'shift':s['id'],'total':total,'payments':amounts,'change':received-amounts.get('dinheiro',0),'warnings':warnings,'items':receipt,'fiscalStatus':'not_issued','paymentStatus':'manual_record_only'}
         return self.command('sale',rid,d,op)
@@ -364,7 +377,7 @@ class Database:
                     c.execute('INSERT INTO price_history VALUES(?,?,?,?,?,?,?)',(*self.scope,p['id'],rev,cost,p['price'],stamp))
                 c.execute('INSERT INTO purchase_items VALUES(?,?,?,?,?,?,?,?,?,?,?)',(*self.scope,rid,n,p['id'],p['sku'],p['name'],q,cost,sub,rev))
                 c.execute('INSERT INTO movements VALUES(?,?,?,?,?,?,?,?,?,?)',(*self.scope,new_id(),p['id'],q,'purchase',rid,n,'Entrada comercial',stamp))
-                receipt.append({'id':p['id'],'name':p['name'],'qty':q,'unitCost':cost,'total':sub,'stock':self.stock(c,p['id']),'revision':rev})
+                receipt.append({'id':p['id'],'name':p['name'],'qty':q,'unitCost':cost,'total':sub,'stock':self.stock(c,p['id']),'revision':rev,'unit':p['unit']})
             return {'id':rid,'supplier':supplier,'document':document,'total':total,'items':receipt,'fiscalStatus':'reference_only','at':stamp}
         return self.command('purchase',rid,d,op)
     def purchase_history(self,start,end):
@@ -382,13 +395,13 @@ class Database:
             allsales=c.execute('SELECT count(*) count,COALESCE(sum(total),0) gross FROM sales s WHERE '+base,args).fetchone()
             pay=c.execute('SELECT p.method,sum(p.amount) total FROM sales s JOIN payments p ON p.org=s.org AND p.store=s.store AND p.sale=s.id WHERE '+base+' GROUP BY p.method',args).fetchall()
             groups=c.execute('SELECT s.terminal,s.operator,count(*) sales,sum(s.total) gross FROM sales s WHERE '+base+' GROUP BY s.terminal,s.operator ORDER BY gross DESC',args).fetchall()
-            product=c.execute('SELECT i.product, i.sku, max(i.name) name,sum(i.qty) qty,sum(i.total) gross,sum((i.unit_cost*i.qty+500)/1000) cost FROM sales s JOIN sale_items i ON i.org=s.org AND i.store=s.store AND i.sale=s.id WHERE '+base+' GROUP BY i.product,i.sku ORDER BY qty DESC,i.sku LIMIT 100',args).fetchall()
+            product=c.execute('SELECT i.product, i.sku, max(i.name) name,sum(i.qty) qty,sum(i.total) gross,sum((i.unit_cost*i.qty+500)/1000) cost FROM sales s JOIN sale_items i ON i.org=s.org AND i.store=s.store AND i.sale=s.id WHERE '+base+' GROUP BY i.product,i.sku ORDER BY gross DESC,i.sku LIMIT 100',args).fetchall()
             costs=c.execute('SELECT COALESCE(sum((i.unit_cost*i.qty+500)/1000),0) cost FROM sales s JOIN sale_items i ON i.org=s.org AND i.store=s.store AND i.sale=s.id WHERE '+base,args).fetchone()
             methods={m:0 for m in sorted(METHODS)};methods.update({x['method']:x['total'] for x in pay})
             # options are scoped, and independent of selected filter.
             options=c.execute('SELECT DISTINCT terminal,operator FROM sales WHERE org=? AND store=? AND created_at>=? AND created_at<?',(*self.scope,a,b)).fetchall()
-            negatives=c.execute('SELECT p.sku,p.name,sum(m.delta) stock FROM products p JOIN movements m ON m.org=p.org AND m.store=p.store AND m.product=p.id WHERE p.org=? AND p.store=? AND p.active=1 GROUP BY p.id,p.sku,p.name HAVING sum(m.delta)<0 ORDER BY stock,p.sku LIMIT 100',self.scope).fetchall()
-            return {'start':start,'end':end,'sales':allsales['count'],'gross':allsales['gross'],'cost':costs['cost'],'grossMargin':allsales['gross']-costs['cost'],'methods':methods,'groups':[dict(x) for x in groups],'products':[dict(x) for x in product],'terminals':sorted({x['terminal'] for x in options}),'operators':sorted({x['operator'] for x in options}),'negativeStock':[dict(x) for x in negatives]}
+            negatives=c.execute('SELECT p.id,p.sku,p.name,sum(m.delta) stock FROM products p JOIN movements m ON m.org=p.org AND m.store=p.store AND m.product=p.id WHERE p.org=? AND p.store=? AND p.active=1 GROUP BY p.id,p.sku,p.name HAVING sum(m.delta)<0 ORDER BY stock,p.sku LIMIT 100',self.scope).fetchall()
+            return {'start':start,'end':end,'sales':allsales['count'],'gross':allsales['gross'],'cost':costs['cost'],'grossMargin':allsales['gross']-costs['cost'],'methods':methods,'groups':[dict(x) for x in groups],'products':[{**dict(x),'unit':self.product_unit(c,x['product'])} for x in product],'terminals':sorted({x['terminal'] for x in options}),'operators':sorted({x['operator'] for x in options}),'negativeStock':[{**dict(x),'unit':self.product_unit(c,x['id'])} for x in negatives]}
     def import_draft_preview(self,d):
         """Validate a Beauty Pro draft; only preview, never post or create a sale."""
         require(isinstance(d,dict) and d.get('schema')=='anna.commercial.attendance-draft.v1' and d.get('source')=='anna-barber' and d.get('status')=='draft_only' and d.get('currency')=='BRL' and d.get('paymentStatus')=='not_registered' and d.get('fiscalStatus')=='not_issued','Comanda incompatível.')

@@ -17,6 +17,13 @@ class HTTP(unittest.TestCase):
         except urllib.error.HTTPError as e:
             try:return e.code,e.read()
             finally:e.close()
+    def test_contingency_catalog_is_scoped_minimized_readonly(self):
+        self.assertEqual(self.get('/api/contingency-catalog',False)[0],401)
+        before=self.db.state();status,raw=self.get('/api/contingency-catalog');self.assertEqual(status,200);d=json.loads(raw)
+        self.assertEqual(d['instance'],before['instance']);self.assertEqual(d['terminal'],before['terminal']);self.assertEqual(len(d['products']),3)
+        self.assertTrue(all(set(p)=={'id','sku','name','price','revision','unit'} for p in d['products']));self.assertNotIn('customers',d);self.assertEqual(self.db.state(),before)
+        self.assertEqual(self.get('/api/operator-create',data={'code':'caixa','name':'Caixa fictício','pin':'123456'})[0],200)
+        status,raw=self.get('/api/login',False,data={'code':'caixa','pin':'123456'});self.assertEqual(status,200);r=json.loads(self.get('/api/contingency-catalog',json.loads(raw)['token'])[1]);self.assertEqual(r['operator'],'pdv-user-caixa');self.assertEqual(r['products'],d['products'])
     def test_contingency_draft_status_and_sale_idempotency(self):
         key=str(uuid.uuid4());self.assertEqual(self.get('/api/draft-status?id='+key,False)[0],401)
         self.assertEqual(json.loads(self.get('/api/draft-status?id='+key)[1])['state'],'unrecorded')

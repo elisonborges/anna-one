@@ -28,3 +28,20 @@ export function saveDraft(storage,state,items,previous=null){
 }
 export function removeDraft(storage,state,id){const d=listDrafts(storage,state).find(x=>x.id===id);if(d)storage.removeItem(DRAFT_PREFIX+id);return !!d}
 export function clearPreviewDrafts(storage){const keys=[];for(let i=0;i<storage.length;i++){const k=storage.key(i);if(k?.startsWith(DRAFT_PREFIX))keys.push(k)}for(const k of keys)storage.removeItem(k)}
+
+const CACHE_KEY='anna.gc.contingency.catalog.v1',MAX_CATALOG_BYTES=3500000,MAX_AGE=24*60*60*1000;
+export function validateCatalog(state,source,now=Date.now()){
+ rule(source?.version===1&&sameScope(state,source)&&Array.isArray(source.products)&&source.products.length<=20000,'Catálogo de outro acesso ou estrutura inválida.');
+ const at=Date.parse(source.at);rule(Number.isFinite(at)&&at<=now+60000&&now-at<=MAX_AGE,'Catálogo offline vencido ou relógio incompatível; atualize a cópia.');
+ const ids=new Set(),skus=new Set();const products=source.products.map(p=>{
+  rule(typeof p.id==='string'&&p.id.length<=64&&!ids.has(p.id)&&typeof p.sku==='string'&&p.sku.length>0&&p.sku.length<=64&&!skus.has(p.sku)&&typeof p.name==='string'&&p.name.length<=200,'Produto inválido na cópia.');ids.add(p.id);skus.add(p.sku);
+  rule(Number.isSafeInteger(p.price)&&p.price>=0&&p.price<=100000000&&Number.isSafeInteger(p.revision)&&p.revision>0&&['kg','un'].includes(p.unit),'Preço, unidade ou revisão inválida.');
+  return {id:p.id,sku:p.sku,name:p.name,price:p.price,revision:p.revision,unit:p.unit};
+ });
+ const w=source.weightLabel;rule(w&&typeof w.enabled==='boolean'&&typeof w.prefix==='string'&&/^2[0-9]$/.test(w.prefix)&&[4,5,6].includes(w.pluLength)&&[1,10,100].includes(w.gramsPerUnit),'Perfil de peso inválido.');
+ return {version:1,instance:state.instance,operator:state.operator,terminal:state.terminal,at:source.at,products,weightLabel:{enabled:w.enabled,prefix:w.prefix,pluLength:w.pluLength,gramsPerUnit:w.gramsPerUnit}};
+}
+export function saveCatalog(storage,state,source){const item=validateCatalog(state,source),raw=JSON.stringify(item);rule(new TextEncoder().encode(raw).length<=MAX_CATALOG_BYTES,'Catálogo excede o limite local; nenhuma cópia parcial criada.');storage.setItem(CACHE_KEY,raw);return item}
+export function loadCatalogCopy(storage,state){try{return validateCatalog(state,JSON.parse(storage.getItem(CACHE_KEY)))}catch{return null}}
+export function clearCatalogCopy(storage){storage.removeItem(CACHE_KEY)}
+export function searchCatalog(cache,term){if(!cache)throw Error('Nenhuma cópia do catálogo disponível. Atualize antes da próxima falha de rede.');rule(Date.now()-Date.parse(cache.at)<=MAX_AGE,'Cópia do catálogo offline venceu. Atualize a conexão.');const q=String(term||'').trim().toLowerCase().slice(0,100);return cache.products.filter(p=>p.sku.toLowerCase().includes(q)||p.name.toLowerCase().includes(q)).sort((a,b)=>Number(b.sku===term)-Number(a.sku===term)||a.name.localeCompare(b.name)).slice(0,60).map(p=>({...p,cached:true,lotTracked:false}));}

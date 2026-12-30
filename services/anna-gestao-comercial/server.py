@@ -3,7 +3,7 @@ import argparse, hashlib, hmac, json, secrets, webbrowser
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from core import Database, RuleError, VERSION
+from core import Database, RuleError, VERSION, MAX_BACKUP_BYTES
 import sqlite3
 
 ROOT=Path(__file__).resolve().parent
@@ -23,10 +23,14 @@ def make_server(db,token,port=0):
         def do_GET(self):
             if not self.trusted_host():return self.send(403,{'error':'Origem não autorizada.'})
             u=urlparse(self.path)
-            assets={'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8'),'/logo.svg':('logo.svg','image/svg+xml')}
+            assets={'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8'),'/logo.svg':('logo.svg','image/svg+xml'),'/backup.mjs':('backup.mjs','text/javascript; charset=utf-8')}
             if u.path in assets:
                 name,mime=assets[u.path];return self.send(200,(ROOT/'web'/name).read_bytes(),mime)
             if not self.authorized():return self.send(401,{'error':'Abra pelo link privado do piloto.'})
+            if u.path=='/api/backup':
+                try:return self.send(200,db.backup_snapshot(),'application/octet-stream')
+                except RuleError as e:return self.send(400,{'error':str(e)})
+                except (sqlite3.Error,OSError):return self.send(503,{'error':'Não foi possível preparar a cópia local.'})
             if u.path=='/api/state':return self.send(200,db.state())
             if u.path=='/api/catalog':return self.send(200,db.catalog(parse_qs(u.query).get('q',[''])[0]))
             q=parse_qs(u.query)
@@ -48,6 +52,16 @@ def make_server(db,token,port=0):
             return self.send(404,{'error':'Rota inexistente.'})
         def do_POST(self):
             if not self.authorized():return self.send(401,{'error':'Acesso não autorizado.'})
+            if self.path=='/api/backup-recovery':
+                if self.headers.get('Origin')!=f'http://127.0.0.1:{self.server.server_port}' or self.headers.get('Content-Type','').split(';')[0]!='application/octet-stream':return self.send(403,{'error':'Origem ou formato inválido.'})
+                try:
+                    size=int(self.headers.get('Content-Length','0'))
+                    if not 100<=size<=MAX_BACKUP_BYTES:return self.send(413,{'error':'Cópia fora do limite permitido.'})
+                    raw=self.rfile.read(size)
+                    if len(raw)!=size:return self.send(400,{'error':'Cópia incompleta.'})
+                    return self.send(200,db.recovery_copy(raw))
+                except (RuleError,ValueError) as e:return self.send(400,{'error':str(e)[:180]})
+                except (sqlite3.Error,OSError):return self.send(503,{'error':'Não foi possível preparar uma recuperação separada.'})
             if self.headers.get('Origin')!=f'http://127.0.0.1:{self.server.server_port}' or self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.send(403,{'error':'Origem ou formato inválido.'})
             commands={'/api/open':db.open,'/api/close':db.close,'/api/cash':db.cash,'/api/sale':db.sale,'/api/product':db.save_product,'/api/adjust':db.adjust,'/api/customer':db.save_customer,'/api/purchase':db.purchase,'/api/brand':db.save_brand,'/api/stock-count':db.count_stock,'/api/return':db.return_sale,'/api/quote':db.save_quote,'/api/quote-cancel':db.cancel_quote,'/api/credit-receipt':db.settle_credit}
             if self.path not in commands:return self.send(404,{'error':'Rota indisponível.'})

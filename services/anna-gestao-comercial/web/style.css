@@ -60,3 +60,5 @@ header .brand{flex:0 1 auto;min-width:0}.brand>div{min-width:0}.brand strong{whi
 
 #credit-list,#credit-open-items,#credit-settled-items,#credit-receipts{max-height:285px;overflow:auto}#credit-detail h3{margin-top:12px}#credit-payment .hint-inline{font-size:12px}#credit-print{padding:18px;background:white}#credit-print[hidden]{display:none}
 @media print{body.printing-credit>header,body.printing-credit>main,body.printing-credit>footer{display:none!important}body.printing-credit>#credit-print{display:block!important;position:static!important;visibility:visible!important;color:#000;background:#fff}}
+
+#backup-panel{margin-top:12px}#backup-panel .cols{gap:16px;margin:8px 0}#backup-panel h3{margin-bottom:8px}#backup-panel input{min-width:0}#backup-keys{padding:9px;margin-top:10px;background:#eef5fc;border:1px solid #dbe8f3;border-radius:8px}#backup-keys[hidden]{display:none}#backup-result{max-height:300px;overflow:auto;margin-top:8px}

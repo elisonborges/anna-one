@@ -384,6 +384,28 @@ class Management(unittest.TestCase):
         self.assertEqual(old.credit_account('oldcustomer')['balance'],250)
         self.assertEqual(len(list(f.parent.glob('v7.sqlite.pre-v0210-*.sqlite'))),1)
         self.assertEqual(old.state()['instance'],'old-v7')
+    def test_snapshot_includes_wal_and_recovery_isolated(self):
+        self.sale();snapshot=self.db.backup_snapshot()
+        self.assertTrue(snapshot.startswith(b'SQLite format 3\x00'))
+        self.sale()
+        result=self.db.recovery_copy(snapshot);self.assertFalse(result['activeDatabaseChanged']);self.assertTrue(result['sameInstance']);self.assertEqual(result['counts']['sales'],1)
+        restored=Database(self.path.parent/'recovery'/result['file']);restored.initialize()
+        self.assertEqual(restored.state()['current']['gross'],250);self.assertEqual(restored.stock_snapshot(self.p['id'])['stock'],-1000)
+        self.assertEqual(self.db.state()['current']['gross'],500);self.assertEqual(self.db.stock_snapshot(self.p['id'])['stock'],-2000)
+        second=self.db.recovery_copy(snapshot);self.assertNotEqual(second['file'],result['file'])
+        self.assertEqual(len(list((self.path.parent/'recovery').glob('*.sqlite'))),2)
+    def test_recovery_wrong_store_unknown_schema_corruption_and_no_overwrite(self):
+        raw=self.db.backup_snapshot();other=Database(pathlib.Path(self.tmp.name)/'other.sqlite',org='other-org',store='other-store');other.initialize(seed=True)
+        with self.assertRaises(RuleError):other.recovery_copy(raw)
+        with self.assertRaises(RuleError):self.db.recovery_copy(b'SQLite format 3\x00'+b'0'*200)
+        with self.assertRaises(RuleError):self.db.recovery_copy(raw[:300])
+        # Reject extra executable schema objects; never run recovered code.
+        unsafe=pathlib.Path(self.tmp.name)/'extra.sqlite';unsafe.write_bytes(raw)
+        with closing(sqlite3.connect(unsafe)) as c:c.execute('CREATE TABLE unknown_schema(id TEXT)');c.commit()
+        with self.assertRaises(RuleError):self.db.recovery_copy(unsafe.read_bytes())
+        self.assertEqual(self.db.stock_snapshot(self.p['id'])['stock'],0)
+        self.assertEqual(list((self.path.parent/'recovery').glob('*.sqlite')),[])
+        self.assertEqual(list((self.path.parent/'recovery').glob('*.tmp')),[])
     def test_v1_migration_consistent_backup_and_preserves_sale_and_instance(self):
         # Create exact old schema and use legacy DB methods without calling v2 initialize.
         f=pathlib.Path(self.tmp.name)/'legacy.sqlite'

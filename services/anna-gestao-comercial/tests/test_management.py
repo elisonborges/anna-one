@@ -2,7 +2,7 @@ import tempfile,pathlib,sys,sqlite3,unittest,uuid,base64,struct,zlib
 from datetime import datetime,timezone,timedelta
 from contextlib import closing
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
-from core import Database,RuleError,SCHEMA,SCHEMA_V2,SCHEMA_V3,SCHEMA_V5,SCHEMA_V6,SCHEMA_V7,SCHEMA_V8,SCHEMA_V9,SCHEMA_V10,VERSION,ORG,STORE
+from core import Database,RuleError,SCHEMA,SCHEMA_V2,SCHEMA_V3,SCHEMA_V5,SCHEMA_V6,SCHEMA_V7,SCHEMA_V8,SCHEMA_V9,SCHEMA_V10,SCHEMA_V11,VERSION,ORG,STORE
 rid=lambda:str(uuid.uuid4())
 class Management(unittest.TestCase):
     def setUp(self):
@@ -141,7 +141,7 @@ class Management(unittest.TestCase):
             self.assertEqual(c.execute('SELECT count(*) FROM movements').fetchone()[0],2)
             self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
         db.initialize();self.assertEqual(len(list(f.parent.glob('v2.sqlite.pre-v024-*.sqlite'))),1)
-        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v11')
+        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v12')
     def test_weighted_product_sale_purchase_stock_report_and_unit_lock(self):
         p=self.db.save_product(rid(),{'sku':'PESO','name':'Banana a granel','cost':450,'price':1990,'unit':'kg'})
         self.assertEqual(p['unit'],'kg');self.assertEqual(self.db.catalog('PESO')[0]['unit'],'kg')
@@ -292,6 +292,50 @@ class Management(unittest.TestCase):
         return db.sale(rid(),{'shift':sh['shift'],'customer':customer,'dueOn':self.day,'items':[{'id':p['id'],'qty':qty,'revision':p['revision']}],'payments':[{'method':'fiado','amount':250*qty//1000}],'cashReceived':0})
     def receipt_data(self,cid,value,db=None,method='dinheiro'):
         db=db or self.db;return {'customer':cid,'amount':value,'expectedBalance':db.credit_account(cid)['balance'],'shift':db.state()['current']['shift'],'method':method}
+    def test_opening_receipt_reversal_conciles_cash_without_sale(self):
+        cid=self.db.save_customer(rid(),{'name':'Cliente fictício estorno'})['id'];op=self.db.save_opening_credit(rid(),{'customer':cid,'amount':7000,'cutoff':self.day,'confirmed':True})
+        self.db.open(rid(),{'opening':0});r=self.db.settle_credit(rid(),self.receipt_data(cid,2000))
+        d={'customer':cid,'receipt':r['id'],'opening':op['id'],'amount':1000,'expectedAvailable':2000,'kind':'correction','reason':'Valor registrado a mais','confirmed':True};key=rid()
+        res=self.db.reverse_opening_receipt(key,d);self.assertEqual(res,self.db.reverse_opening_receipt(key,d))
+        self.assertEqual(self.db.credit_account(cid)['balance'],6000);self.assertEqual(self.db.state()['current']['expected'],1000)
+        with self.assertRaises(RuleError):self.db.reverse_opening_receipt(rid(),d)
+        with self.assertRaises(RuleError):self.db.reverse_opening_receipt(rid(),{**d,'expectedAvailable':1000,'amount':1001})
+        self.db.settle_credit(rid(),self.receipt_data(cid,6000));self.assertEqual(self.db.credit_account(cid)['balance'],0)
+        sh=self.db.state()['current'];self.assertEqual((sh['sales'],sh['gross'],sh['creditReceived'],sh['openingCreditReversed'],sh['expected']),(0,0,8000,1000,7000))
+        self.db.close(rid(),{'shift':sh['shift'],'counted':7000})
+        with self.assertRaises(RuleError):self.db.reverse_opening_receipt(rid(),{**d,'expectedAvailable':1000,'amount':500})
+        zero=self.db.open(rid(),{'opening':0})
+        with self.assertRaises(RuleError):self.db.reverse_opening_receipt(rid(),{**d,'expectedAvailable':1000,'amount':500,'kind':'refund','shift':zero['shift']})
+        self.assertEqual(self.db.state()['current']['expected'],0)
+        self.db.close(rid(),{'shift':zero['shift'],'counted':0})
+        sh2=self.db.open(rid(),{'opening':1000})
+        self.db.reverse_opening_receipt(rid(),{**d,'expectedAvailable':1000,'amount':500,'kind':'refund','shift':sh2['shift'],'reason':'Devolução manual fictícia'})
+        a=self.db.credit_account(cid);self.assertEqual((a['balance'],a['openingReversed'],len(a['openingReversals'])),(500,1500,2));self.assertEqual(self.db.state()['current']['expected'],500)
+        self.assertEqual(self.db.shift_detail(sh['shift'],admin=True)['expected'],7000)
+        report=self.db.sales_report(self.day,self.day);self.assertEqual((report['gross'],report['creditReceived'],report['openingCreditReversed']),(0,8000,1500))
+        backup=self.db.recovery_copy(self.db.backup_snapshot());self.assertEqual(backup['counts']['opening_credit_reversals'],2)
+    def test_admin_can_correct_other_open_pdv_without_mutating_own_cash(self):
+        cid=self.db.save_customer(rid(),{'name':'Cliente fictício'})['id'];op=self.db.save_opening_credit(rid(),{'customer':cid,'amount':1000,'cutoff':self.day,'confirmed':True})
+        cashier=Database(self.path,terminal='PDV-02',operator='pdv-user-02');cashier.open(rid(),{'opening':0});r=cashier.settle_credit(rid(),self.receipt_data(cid,1000,db=cashier))
+        self.db.reverse_opening_receipt(rid(),{'customer':cid,'receipt':r['id'],'opening':op['id'],'amount':1000,'expectedAvailable':1000,'kind':'correction','reason':'Registro incorreto','confirmed':True})
+        self.assertIsNone(self.db.state()['current']);self.assertEqual(cashier.state()['current']['expected'],0);self.assertEqual(self.db.credit_account(cid)['balance'],1000)
+        report=self.db.sales_report(self.day,self.day,terminal='PDV-02');self.assertEqual(report['openingCreditReversed'],1000)
+    def test_opening_reversal_scope_mixed_receipt_and_backup_v11(self):
+        cid=self.db.save_customer(rid(),{'name':'Cliente fictício'})['id'];op=self.db.save_opening_credit(rid(),{'customer':cid,'amount':1000,'cutoff':'2020-01-01','confirmed':True})
+        sale=self.credit_sale(cid);r=self.db.settle_credit(rid(),self.receipt_data(cid,1250))
+        d={'customer':cid,'receipt':r['id'],'opening':op['id'],'amount':1001,'expectedAvailable':1000,'kind':'correction','reason':'Fictício','confirmed':True}
+        with self.assertRaises(RuleError):self.db.reverse_opening_receipt(rid(),d)
+        other=Database(self.path,org='other',store='other');other.initialize()
+        with self.assertRaises(RuleError):other.reverse_opening_receipt(rid(),{**d,'amount':1000})
+        with self.assertRaises(RuleError):self.db.reverse_opening_receipt(rid(),{**d,'amount':1000,'confirmed':False})
+        self.db.reverse_opening_receipt(rid(),{**d,'amount':1000});a=self.db.credit_account(cid)
+        self.assertEqual(a['balance'],1000);self.assertEqual(next(x for x in a['settled'] if x['sale']==sale['id'])['paid'],250)
+        f=pathlib.Path(self.tmp.name)/'v11.sqlite'
+        with closing(sqlite3.connect(f)) as c:
+            c.executescript(SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11)
+            c.execute("INSERT INTO meta VALUES('format','anna-gc-pilot-v11')");c.execute("INSERT INTO meta VALUES('instance','old-v11')");c.execute('INSERT INTO stores VALUES(?,?,?)',(ORG,STORE,'Mercado fictício'));c.commit()
+        self.assertEqual(self.db.recovery_copy(f.read_bytes())['format'],'anna-gc-pilot-v11');old=Database(f);old.initialize();self.assertEqual(old.state()['instance'],'old-v11')
+        self.assertEqual(len(list(f.parent.glob('v11.sqlite.pre-v0225-*.sqlite'))),1)
     def test_opening_credit_no_sale_stock_cash_and_partial_full_settlement(self):
         cid=self.db.save_customer(rid(),{'name':'Cliente caderninho fictício'})['id'];self.db.open(rid(),{'opening':0})
         before=self.db.state()['current'];stock=self.db.catalog('7890003')[0]['stock']

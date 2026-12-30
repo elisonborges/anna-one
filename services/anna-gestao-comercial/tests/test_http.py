@@ -143,7 +143,7 @@ class HTTP(unittest.TestCase):
             self.assertEqual(self.get(path,token)[0],403,path)
         self.assertEqual(self.get('/api/weight-label',False)[0],401)
         self.assertEqual(self.get('/api/weight-label',token)[0],200)
-        for path in ['/api/product','/api/adjust','/api/stock-count','/api/return','/api/brand','/api/weight-label','/api/opening-credit','/api/opening-credit-adjust','/api/purchase','/api/operator-create','/api/operator-update','/api/quote-cancel']:
+        for path in ['/api/product','/api/adjust','/api/stock-count','/api/return','/api/brand','/api/weight-label','/api/opening-credit','/api/opening-credit-adjust','/api/opening-credit-reverse','/api/purchase','/api/operator-create','/api/operator-update','/api/quote-cancel']:
             self.assertEqual(self.get(path,token,data={})[0],403,path)
         self.assertEqual(self.get('/api/state','not-a-session')[0],401)
         sh=self.db.open(str(uuid.uuid4()),{'opening':0})

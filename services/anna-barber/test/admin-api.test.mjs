@@ -338,3 +338,30 @@ test('backup projection is unit-scoped bounded and excludes access hashes',async
  const path='/v1/admin/backup',p={unitId:qu,from:day,to:day,confirmed:true};let r=await adminBookingCall(path,p);assert.equal(r.status,200,await r.clone().text());const a=await r.json();assert.equal(a.records.units[0].id,qu);assert(a.records.bookings.length>0);assert(a.records.queue_entries.some(q=>q.state==='completed'));assert.equal(a.records.loyalty_visits.length,1);for(const forbidden of ['token_hash','request_hash','subject_id','request_id','logo_data','photo_data'])assert(!JSON.stringify(a).includes('"'+forbidden+'"'));
  assert.equal((await adminBookingCall(path,{...p,unitId:other})).status,404);assert.equal((await adminBookingCall(path,{...p,confirmed:false})).status,400);assert.equal((await adminBookingCall(path,{...p,from:'2025-01-01'})).status,400);assert.equal((await call(path,p,null)).status,401);
 });
+
+test('complete pilot journey: configuration, public booking, approval, arrival, attendance, draft, loyalty and backup',async()=>{
+ const qu='ed000000-0000-4000-8000-000000000001',qp='ed000000-0000-4000-8000-000000000002',qs='ed000000-0000-4000-8000-000000000003',slug='piloto-completo-ficticio';
+ const admin=async(path,p,status=200)=>{const r=await adminBookingCall('/v1/admin/'+path,p);assert.equal(r.status,status,await r.clone().text());return r.json()};
+ const guest=async(path,p,status=200)=>{const r=await worker.fetch(new Request('https://fixture.invalid/v1/public/units/'+slug+path,{method:p?'POST':'GET',headers:{'CF-Connecting-IP':'192.0.2.1',Origin:'https://annaone.com.br',...(p?{'Content-Type':'application/json'}:{})},body:p?JSON.stringify(p):undefined}),bookingEnv);assert.equal(r.status,status,await r.clone().text());return r.json()};
+ await admin('units',{id:qu,slug,name:'Salão piloto fictício',description:'Jornada integral',color:'#198DFF',active:true,revision:0});
+ const zone=new Date().getUTCHours()<20?'UTC':'Pacific/Honolulu';await db.query('UPDATE anna_barber.units SET timezone=$1 WHERE id=$2',[zone,qu]);const unit=()=>admin('readiness?unitId='+qu);
+ let readiness=await unit();assert.equal(readiness.eligible,0);assert.equal(readiness.published,false);
+ await admin('professionals',{id:qp,unitId:qu,name:'Profissional piloto',active:true,revision:0});await admin('services',{id:qs,unitId:qu,title:'Pedicure',price:2500,duration:20,active:true,revision:0});
+ await admin('assignments',{unitId:qu,professionalId:qp,serviceId:qs,price:3000,duration:25,active:true,revision:0});
+ for(let weekday=0;weekday<7;weekday++)await admin('hours',{unitId:qu,professionalId:qp,weekday,start:'00:00',end:'24:00',breakStart:null,breakEnd:null,active:true,revision:0});
+ await admin('booking-settings',{unitId:qu,mode:'manual',approvalMinutes:30,revision:1});await admin('queue-settings',{unitId:qu,enabled:true,revision:2});await admin('publication',{unitId:qu,enabled:true,revision:3});
+ readiness=await unit();assert.equal(readiness.eligible,1);assert.equal(readiness.published,true);assert.equal(readiness.professionalEnabled,false);
+ const availability=await guest('/availability?professionalId='+qp+'&services='+qs);assert.equal(availability.days.length,7);const day=availability.days[0].day,start=availability.days[0].starts[0];assert(Number.isInteger(start));
+ const bt='c'.repeat(64),qt='d'.repeat(64),lt='e'.repeat(64),booking=await guest('/bookings',{professionalId:qp,services:[qs],day,start,expectedTotal:3000,expectedDuration:25,name:'Cliente piloto fictício',phone:'(99) 00000-0009',reminder:false,requestId:requestId(801),token:bt},201);assert.equal(booking.status,'pending');
+ const pending=(await admin('bookings?unitId='+qu)).items.find(x=>x.code===booking.code);await admin('booking-decision',{unitId:qu,id:pending.id,revision:pending.revision,approve:true,reason:''});assert.equal((await guest('/manage',{code:booking.code,token:bt,cancel:false})).status,'confirmed');
+ const queue=await guest('/queue-join',{bookingCode:booking.code,bookingToken:bt,requestId:requestId(802),token:qt},201);
+ const get=async()=>(await admin('queue?unitId='+qu)).items.find(x=>x.code===queue.code);
+ const action=async(action,professionalId=null)=>{const q=await get();return admin('queue-action',{unitId:qu,id:q.id,revision:q.revision,action,professionalId})};
+ await action('call',qp);await action('start');const en=await get();await admin('attendance',{unitId:qu,id:en.id,action:'open',revision:0});
+ assert.equal((await adminBookingCall('/v1/admin/commercial-draft?unitId='+qu+'&id='+en.id)).status,404);
+ await action('complete');const closed=await admin('attendance',{unitId:qu,id:en.id,action:'close',revision:1});assert.equal(closed.state,'closed');assert.equal(closed.total,3000);
+ const path='commercial-draft?unitId='+qu+'&id='+en.id,draft=await admin(path);assert.equal(draft.totalCents,3000);assert.equal(draft.paymentStatus,'not_registered');assert.equal(draft.fiscalStatus,'not_issued');assert.equal(draft.items[0].quantity,1);assert.equal((await admin(path)).idempotencyKey,draft.idempotencyKey);assert(!JSON.stringify(draft).includes('Cliente piloto'));assert.equal((await adminBookingCall('/v1/admin/'+path.replace(qu,other))).status,404);
+ const card=await admin('loyalty',{unitId:qu,action:'issue',entryId:en.id,token:lt,goal:5,benefit:'Benefício fictício',consent:true});assert.equal(card.visits,1);assert.equal((await guest('/loyalty',{action:'read',token:lt})).visits,1);
+ const archive=await admin('backup',{unitId:qu,from:day,to:day,confirmed:true});assert.equal(archive.records.bookings.length,1);assert.equal(archive.records.queue_entries.length,1);assert.equal(archive.records.attendance_revisions.length,2);assert.equal(archive.records.loyalty_visits.length,1);
+ assert.equal((await call('/v1/admin/readiness?unitId='+qu,null,null)).status,401);assert.equal((await call('/v1/admin/'+path,null,null)).status,401);
+});

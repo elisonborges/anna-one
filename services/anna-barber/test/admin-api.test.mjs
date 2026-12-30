@@ -332,3 +332,9 @@ test('voluntary loyalty: one closed visit, private token, consent, revoke, cross
  assert.equal((await guest({action:'read',token:secret})).status,404);
  assert.equal((await db.query('SELECT count(*)::int n FROM anna_barber.loyalty_visits')).rows[0].n,1);
 });
+
+test('backup projection is unit-scoped bounded and excludes access hashes',async()=>{
+ const qu='15151515-1515-4151-8151-151515151515',day=(await db.query("SELECT (clock_timestamp() AT TIME ZONE timezone)::date::text AS day FROM anna_barber.units WHERE id=$1",[qu])).rows[0].day;
+ const path='/v1/admin/backup',p={unitId:qu,from:day,to:day,confirmed:true};let r=await adminBookingCall(path,p);assert.equal(r.status,200,await r.clone().text());const a=await r.json();assert.equal(a.records.units[0].id,qu);assert(a.records.bookings.length>0);assert(a.records.queue_entries.some(q=>q.state==='completed'));assert.equal(a.records.loyalty_visits.length,1);for(const forbidden of ['token_hash','request_hash','subject_id','request_id','logo_data','photo_data'])assert(!JSON.stringify(a).includes('"'+forbidden+'"'));
+ assert.equal((await adminBookingCall(path,{...p,unitId:other})).status,404);assert.equal((await adminBookingCall(path,{...p,confirmed:false})).status,400);assert.equal((await adminBookingCall(path,{...p,from:'2025-01-01'})).status,400);assert.equal((await call(path,p,null)).status,401);
+});

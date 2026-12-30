@@ -10,7 +10,7 @@ O ZIP portátil contém Python oficial embutido, SQLite e aplicação. Extraia t
 ## Identidade visual da loja (v0.2.3)
 Nome oficial aprovado: AnnA Commerce; frente de caixa AnnA Commerce PDV. Área Loja permite editar nome comercial (até 80 caracteres) e logomarca PNG/JPG/WebP; a imagem é redimensionada para PNG 96 × 96 no próprio dispositivo, sem upload externo. Nome e imagem são armazenados localmente e isolados por organização/loja, com fallback de inicial e sem alteração dos registros comerciais. A prévia usa somente sessionStorage. A configuração é uma função administrativa do piloto de operador único; a separação de permissões reais depende do provisionamento GC-01. Nenhuma migração de esquema foi necessária.
 
-## Prévia online contínua (v0.2.25)
+## Prévia online contínua (v0.2.26)
 Link: https://annaone.com.br/app/gestao-comercial/ . A página aponta para o mesmo HTML, CSS e JS utilizados pelo AnnA Commerce PDV local; não há cópia manual de telas. O caminho online seleciona exclusivamente `web/preview-api.mjs`, um simulador em memória/sessionStorage da aba com dados fictícios, sem chamadas ao backend, Neon, Portal, serviços financeiros ou WhatsApp. A identificação visual e o botão Reiniciar demonstração distinguem esse ambiente; a primeira abertura oferece um caixa fictício aberto e dois itens de exemplo. O simulador não substitui os testes de SQLite, consistência, recuperação, periféricos ou homologação presencial do programa instalado. Não inserir dados reais. Não integrar o link ao Hub de produção nem liberar clientes. Manter a prévia atualizada com a mesma interface a cada entrega; disponibilizar instalador para Elison apenas no marco final, conforme solicitado. O usuário não precisa baixar um ZIP a cada alteração.
 
 ## Frente de caixa v0.2.1
@@ -29,6 +29,11 @@ Python 3.11+ (biblioteca padrão), navegador existente e SQLite. Não requer Ele
 
 Por padrão a aplicação é local em 127.0.0.1, sem CORS, com token de configuração temporário no servidor e operadores individuais autenticados por PIN local. A operação LAN por certificado e pareamento é opcional e exige configuração explícita (ver seção de terminais). Uso apenas com dados fictícios enquanto a identidade Portal/Master e concessão assinar/revogar não estiverem concluídas e homologadas. Não exponha à Internet nem libere clientes externos.
  
+## Rastreabilidade de lotes e validade (v0.2.26)
+- Cada linha de entrada pode identificar até 12 lotes com código, quantidade e validade opcional; a soma não pode exceder o recebido, e duplicatas da mesma linha são impedidas. Registros preservam vínculo com compra, fornecedor, documento opcional e produto. Não movimentam estoque duas vezes.
+- Estoque > Lotes e validade (entradas): filtros por produto/código/lote, validade vencida, até 30 dias, mais de 30 dias, ou não informada. A tela apresenta **quantidade recebida**, não saldo de lote. Conferir existência física antes de qualquer descarte. Controle de saída por lote/FEFO e devolução com rastreabilidade ainda são próximos passos.
+- Migração SQLite v12 → v13 aditiva, cópia consistente e escopo por loja; prévia fictícia e teste de duas etiquetas/lotes, vencidos e sem validade. Venda comum continua sem bloqueio por estoque negativo ou validade da entrada histórica.
+
 ## Estornos de saldo anterior (v0.2.25)
 - Somente administrador pode registrar estorno parcial ou integral da parte de um recebimento alocada ao saldo anterior; outras alocações de uma compra fiada permanecem intactas. Confirma motivo, valor disponível e revisão, preservando recibo, auditoria e histórico.
 - Correção de lançamento incorreto restrita ao turno original ainda aberto (não reescreve turno fechado). Alternativamente registra devolução já feita manualmente pela forma original no caixa atual; exige confirmação e saldo suficiente em dinheiro. Não efetua transações eletrônicas nem devolve dinheiro pelo sistema.

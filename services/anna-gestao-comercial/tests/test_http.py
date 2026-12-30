@@ -139,7 +139,7 @@ class HTTP(unittest.TestCase):
         code,raw=self.get('/api/login',False,data={'code':'caixa01','pin':'123456'});self.assertEqual(code,200);token=json.loads(raw)['token']
         state=json.loads(self.get('/api/state',token)[1]);self.assertEqual(state['role'],'cashier');self.assertEqual(state['operator'],'pdv-user-caixa01')
         code,raw=self.get('/api/catalog',token);self.assertEqual(code,200);self.assertNotIn('cost',json.loads(raw)[0])
-        for path in ['/api/backup','/api/operators','/api/report','/api/stock-history','/api/sales-history','/api/purchases']:
+        for path in ['/api/backup','/api/operators','/api/report','/api/stock-history','/api/purchase-lots','/api/sales-history','/api/purchases']:
             self.assertEqual(self.get(path,token)[0],403,path)
         self.assertEqual(self.get('/api/weight-label',False)[0],401)
         self.assertEqual(self.get('/api/weight-label',token)[0],200)

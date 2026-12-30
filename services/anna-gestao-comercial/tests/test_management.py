@@ -2,7 +2,7 @@ import tempfile,pathlib,sys,sqlite3,unittest,uuid,base64,struct,zlib
 from datetime import datetime,timezone,timedelta
 from contextlib import closing
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
-from core import Database,RuleError,SCHEMA,SCHEMA_V2,SCHEMA_V3,SCHEMA_V5,SCHEMA_V6,SCHEMA_V7,SCHEMA_V8,SCHEMA_V9,SCHEMA_V10,SCHEMA_V11,VERSION,ORG,STORE
+from core import Database,RuleError,SCHEMA,SCHEMA_V2,SCHEMA_V3,SCHEMA_V5,SCHEMA_V6,SCHEMA_V7,SCHEMA_V8,SCHEMA_V9,SCHEMA_V10,SCHEMA_V11,SCHEMA_V12,VERSION,ORG,STORE
 rid=lambda:str(uuid.uuid4())
 class Management(unittest.TestCase):
     def setUp(self):
@@ -141,7 +141,7 @@ class Management(unittest.TestCase):
             self.assertEqual(c.execute('SELECT count(*) FROM movements').fetchone()[0],2)
             self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
         db.initialize();self.assertEqual(len(list(f.parent.glob('v2.sqlite.pre-v024-*.sqlite'))),1)
-        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v12')
+        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v13')
     def test_weighted_product_sale_purchase_stock_report_and_unit_lock(self):
         p=self.db.save_product(rid(),{'sku':'PESO','name':'Banana a granel','cost':450,'price':1990,'unit':'kg'})
         self.assertEqual(p['unit'],'kg');self.assertEqual(self.db.catalog('PESO')[0]['unit'],'kg')
@@ -292,6 +292,32 @@ class Management(unittest.TestCase):
         return db.sale(rid(),{'shift':sh['shift'],'customer':customer,'dueOn':self.day,'items':[{'id':p['id'],'qty':qty,'revision':p['revision']}],'payments':[{'method':'fiado','amount':250*qty//1000}],'cashReceived':0})
     def receipt_data(self,cid,value,db=None,method='dinheiro'):
         db=db or self.db;return {'customer':cid,'amount':value,'expectedBalance':db.credit_account(cid)['balance'],'shift':db.state()['current']['shift'],'method':method}
+    def test_purchase_lots_traceability_multiple_expiry_scope_and_stock(self):
+        d=self.purchase(qty=3000,document='FICT-LOTES',update=False)
+        d['items'][0]['lots']=[{'code':'L-ANTIGO','expiry':'2020-01-01','qty':1000},{'code':'L-ATUAL','expiry':self.day,'qty':1000},{'code':'L-SEM','expiry':'','qty':1000}]
+        key=rid();r=self.db.purchase(key,d);self.assertEqual(r,self.db.purchase(key,d))
+        self.assertEqual(self.db.catalog('7890003')[0]['stock'],3000);self.assertEqual(len(r['items'][0]['lots']),3)
+        self.assertEqual([x['code'] for x in self.db.purchase_lot_history('','expired')['rows']],['L-ANTIGO'])
+        self.assertEqual([x['code'] for x in self.db.purchase_lot_history('','soon')['rows']],['L-ATUAL'])
+        self.assertEqual([x['code'] for x in self.db.purchase_lot_history('','undated')['rows']],['L-SEM'])
+        self.assertEqual(len(self.db.purchase_lot_history('L-','all')['rows']),3)
+        other=Database(self.path,org='other',store='other');other.initialize();self.assertEqual(other.purchase_lot_history('','all')['rows'],[])
+        self.sale();self.assertEqual(self.db.catalog('7890003')[0]['stock'],2000)
+        # Historical received quantities aren't misstated as on-hand balances.
+        self.assertEqual(sum(x['qty'] for x in self.db.purchase_lot_history('','all')['rows']),3000)
+        snapshot=self.db.recovery_copy(self.db.backup_snapshot());self.assertEqual(snapshot['counts']['purchase_lots'],3)
+    def test_purchase_lots_invalid_atomic_and_v12_migration(self):
+        d=self.purchase(qty=2000,update=False)
+        for lots in [[{'code':'A','expiry':'2026-02-30','qty':1000}],[{'code':'A','expiry':'','qty':2001}],[{'code':'A','qty':1000},{'code':'a','qty':1000}]]:
+            d['items'][0]['lots']=lots
+            with self.assertRaises(RuleError):self.db.purchase(rid(),d)
+        self.assertEqual(self.db.catalog('7890003')[0]['stock'],0);self.assertEqual(self.db.purchase_lot_history()['rows'],[])
+        f=pathlib.Path(self.tmp.name)/'v12.sqlite'
+        with closing(sqlite3.connect(f)) as c:
+            c.executescript(SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+SCHEMA_V12)
+            c.execute("INSERT INTO meta VALUES('format','anna-gc-pilot-v12')");c.execute("INSERT INTO meta VALUES('instance','old-v12')");c.execute('INSERT INTO stores VALUES(?,?,?)',(ORG,STORE,'Mercado fictício'));c.commit()
+        self.assertEqual(self.db.recovery_copy(f.read_bytes())['format'],'anna-gc-pilot-v12');old=Database(f);old.initialize();self.assertEqual(old.state()['instance'],'old-v12');self.assertEqual(old.purchase_lot_history()['rows'],[])
+        self.assertEqual(len(list(f.parent.glob('v12.sqlite.pre-v0226-*.sqlite'))),1)
     def test_opening_receipt_reversal_conciles_cash_without_sale(self):
         cid=self.db.save_customer(rid(),{'name':'Cliente fictício estorno'})['id'];op=self.db.save_opening_credit(rid(),{'customer':cid,'amount':7000,'cutoff':self.day,'confirmed':True})
         self.db.open(rid(),{'opening':0});r=self.db.settle_credit(rid(),self.receipt_data(cid,2000))

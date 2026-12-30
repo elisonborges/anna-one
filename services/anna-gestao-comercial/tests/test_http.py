@@ -17,6 +17,17 @@ class HTTP(unittest.TestCase):
         except urllib.error.HTTPError as e:
             try:return e.code,e.read()
             finally:e.close()
+    def test_contingency_draft_status_and_sale_idempotency(self):
+        key=str(uuid.uuid4());self.assertEqual(self.get('/api/draft-status?id='+key,False)[0],401)
+        self.assertEqual(json.loads(self.get('/api/draft-status?id='+key)[1])['state'],'unrecorded')
+        p=self.db.catalog('7890003')[0];sh=self.db.open(str(uuid.uuid4()),{'opening':0})
+        body={'id':key,'data':{'shift':sh['shift'],'items':[{'id':p['id'],'qty':1000,'revision':p['revision']}],'payments':[{'method':'dinheiro','amount':250}],'cashReceived':250}}
+        self.assertEqual(self.get('/api/sale',data=body)[0],200);self.assertEqual(self.get('/api/sale',data=body)[0],200)
+        self.assertEqual(json.loads(self.get('/api/draft-status?id='+key)[1]),{'state':'confirmed','id':key,'total':250})
+        self.assertEqual(self.db.state()['current']['sales'],1)
+        self.assertEqual(self.get('/api/operator-create',data={'code':'caixa','name':'Caixa fictício','pin':'123456'})[0],200)
+        status,raw=self.get('/api/login',False,data={'code':'caixa','pin':'123456'});self.assertEqual(status,200)
+        self.assertEqual(json.loads(self.get('/api/draft-status?id='+key,json.loads(raw)['token'])[1]),{'state':'conflict'})
     def test_receipt_reprint_minimized_and_scoped(self):
         def cmd(route,body,token=True):
             status,raw=self.get('/api/'+route,token,data={'id':str(uuid.uuid4()),'data':body})

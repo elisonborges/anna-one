@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 const root=fileURLToPath(new URL('../',import.meta.url)),prefix='/services/anna-gestao-comercial/web/';
-const files={'':'index.html','app.js':'app.js','style.css':'style.css','logo.svg':'logo.svg','preview-api.mjs':'preview-api.mjs','backup.mjs':'backup.mjs','weighted-label.mjs':'weighted-label.mjs'};
+const files={'':'index.html','app.js':'app.js','style.css':'style.css','logo.svg':'logo.svg','preview-api.mjs':'preview-api.mjs','backup.mjs':'backup.mjs','weighted-label.mjs':'weighted-label.mjs','continuity.mjs':'continuity.mjs'};
 const mime={html:'text/html',js:'text/javascript',mjs:'text/javascript',css:'text/css',svg:'image/svg+xml'};
 const previewServer=createServer(async(req,res)=>{const path=new URL(req.url,'http://localhost').pathname,n=path.startsWith(prefix)&&files[path.slice(prefix.length)];if(!n){res.writeHead(404);res.end();return}res.writeHead(200,{'Content-Type':mime[n.split('.').at(-1)]+'; charset=utf-8'});res.end(await readFile(join(root,'web',n)))});
 await new Promise(r=>previewServer.listen(0,'127.0.0.1',r));

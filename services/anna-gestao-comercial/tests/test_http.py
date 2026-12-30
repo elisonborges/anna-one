@@ -43,6 +43,25 @@ class HTTP(unittest.TestCase):
         self.assertEqual(json.loads(raw)['payments'],{'pix_manual':250})
         self.assertEqual(self.get(ownpath)[0],200)
         self.assertEqual(self.get(path,token)[0],400)
+    def test_shift_history_and_reading_access(self):
+        from core import local_today
+        day=local_today().isoformat();query='/api/shift-history?start='+day+'&end='+day
+        def cmd(route,body,token=True):
+            status,raw=self.get('/api/'+route,token,data={'id':str(uuid.uuid4()),'data':body})
+            self.assertEqual(status,200,raw);return json.loads(raw)
+        mine=cmd('open',{'opening':420})['shift'];cmd('close',{'shift':mine,'counted':400})
+        self.assertEqual(self.get(query,False)[0],401)
+        rows=json.loads(self.get(query)[1])['rows'];self.assertEqual(len(rows),1);self.assertEqual(rows[0]['counted'],400)
+        closed=json.loads(self.get('/api/shift-detail?id='+mine)[1]);self.assertEqual(closed['difference'],-20)
+        self.assertEqual(self.get('/api/operator-create',data={'code':'history','name':'Fictício','pin':'123456'})[0],200)
+        _,raw=self.get('/api/login',False,data={'code':'history','pin':'123456'});token=json.loads(raw)['token']
+        self.assertEqual(json.loads(self.get(query,token)[1])['rows'],[])
+        self.assertEqual(self.get('/api/shift-detail?id='+mine,token)[0],400)
+        own=cmd('open',{'opening':0},token)['shift'];rows=json.loads(self.get(query,token)[1])['rows']
+        self.assertEqual([x['id'] for x in rows],[own])
+        self.assertEqual(json.loads(self.get('/api/shift-detail?id='+own,token)[1])['expected'],0)
+        self.assertEqual(len(json.loads(self.get(query)[1])['rows']),2)
+        self.assertEqual(len(json.loads(self.get(query+'&operator=pdv-user-history')[1])['rows']),1)
     def test_auth_and_origin(self):
         self.assertEqual(self.get('/api/state',False)[0],401)
         self.assertEqual(self.get('/api/state',host='other.invalid')[0],403)

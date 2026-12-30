@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager, closing
 
-VERSION='0.2.15'
+VERSION='0.2.16'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -576,6 +576,24 @@ class Database:
             credit_refunded=c.execute('SELECT COALESCE(sum(a.amount),0) FROM credit_refund_allocations a JOIN returns r ON r.org=a.org AND r.store=a.store AND r.id=a.return_id WHERE r.org=? AND r.store=? AND r.shift=?',(*self.scope,sid)).fetchone()[0]
         expected=s['opening']+methods['dinheiro']+cash['supplies']-cash['withdrawals']-refund_methods['dinheiro']+credit_received['dinheiro']
         return {'shift':sid,'operator':s['operator'],'terminal':s['terminal'],'opening':s['opening'],'openedAt':s['opened_at'],'closedAt':s['closed_at'],'methods':methods,'gross':sum(methods.values()),'returns':returns,'refunded':refunded,'creditReceived':sum(credit_received.values()),'creditRefunded':credit_refunded,'creditReceiptMethods':credit_received,'refundMethods':refund_methods,'net':sum(methods.values())-refunded,'sales':count,'supplies':cash['supplies'],'withdrawals':cash['withdrawals'],'expected':expected,'counted':s['counted'],'difference':None if s['counted'] is None else s['counted']-expected}
+    def shift_history(self,start,end,admin=False,terminal='',operator=''):
+        a,b=day_range(start,end)
+        if terminal:terminal=ident(terminal)
+        if operator:operator=ident(operator)
+        conditions=['org=?','store=?','opened_at>=?','opened_at<?'];args=[*self.scope,a,b]
+        if not admin:conditions+=['terminal=?','operator=?'];args += [self.terminal,self.operator]
+        else:
+            if terminal:conditions.append('terminal=?');args.append(terminal)
+            if operator:conditions.append('operator=?');args.append(operator)
+        with self.connect() as c:
+            rows=c.execute('SELECT id,terminal,operator,opened_at,closed_at,opening,counted FROM shifts WHERE '+' AND '.join(conditions)+' ORDER BY opened_at DESC,id DESC LIMIT 201',args).fetchall()
+            return {'rows':[dict(x) for x in rows[:200]],'truncated':len(rows)>200}
+    def shift_detail(self,sid,admin=False):
+        with self.connect() as c:
+            c.execute('BEGIN')
+            row=c.execute('SELECT terminal,operator FROM shifts WHERE org=? AND store=? AND id=?'+('' if admin else ' AND terminal=? AND operator=?'),(*self.scope,ident(sid),*(() if admin else (self.terminal,self.operator)))).fetchone()
+            require(row,'Turno não encontrado neste acesso.')
+            return Database(self.path,*self.scope,terminal=row['terminal'],operator=row['operator']).report(c,sid)
     def save_brand(self,rid,d):
         def op(c,rid,d):
             name=txt(d.get('name'),'Nome da loja',80); logo=brand_logo(d.get('logo'))

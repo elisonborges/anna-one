@@ -10,7 +10,7 @@ O ZIP portátil contém Python oficial embutido, SQLite e aplicação. Extraia t
 ## Identidade visual da loja (v0.2.3)
 Nome oficial aprovado: AnnA Commerce; frente de caixa AnnA Commerce PDV. Área Loja permite editar nome comercial (até 80 caracteres) e logomarca PNG/JPG/WebP; a imagem é redimensionada para PNG 96 × 96 no próprio dispositivo, sem upload externo. Nome e imagem são armazenados localmente e isolados por organização/loja, com fallback de inicial e sem alteração dos registros comerciais. A prévia usa somente sessionStorage. A configuração é uma função administrativa do piloto de operador único; a separação de permissões reais depende do provisionamento GC-01. Nenhuma migração de esquema foi necessária.
 
-## Prévia online contínua (v0.2.15)
+## Prévia online contínua (v0.2.16)
 Link: https://annaone.com.br/app/gestao-comercial/ . A página aponta para o mesmo HTML, CSS e JS utilizados pelo AnnA Commerce PDV local; não há cópia manual de telas. O caminho online seleciona exclusivamente `web/preview-api.mjs`, um simulador em memória/sessionStorage da aba com dados fictícios, sem chamadas ao backend, Neon, Portal, serviços financeiros ou WhatsApp. A identificação visual e o botão Reiniciar demonstração distinguem esse ambiente; a primeira abertura oferece um caixa fictício aberto e dois itens de exemplo. O simulador não substitui os testes de SQLite, consistência, recuperação, periféricos ou homologação presencial do programa instalado. Não inserir dados reais. Não integrar o link ao Hub de produção nem liberar clientes. Manter a prévia atualizada com a mesma interface a cada entrega; disponibilizar instalador para Elison apenas no marco final, conforme solicitado. O usuário não precisa baixar um ZIP a cada alteração.
 
 ## Frente de caixa v0.2.1
@@ -27,8 +27,11 @@ Python 3.11+ (biblioteca padrão), navegador existente e SQLite. Não requer Ele
 7. Produtos → cadastro sem NF obrigatória, custo/preço, edição versionada, ajuste de estoque com motivo.
 8. Feche o terminal com Ctrl+C; reinicie o serviço. O banco está no arquivo `~/.anna-gc-piloto/pilot.sqlite` e não é apagado. Para teste independente: `python server.py --data outro-piloto.sqlite --port 8788`. Não coloque arquivo WAL ativo em pasta de rede nem copie apenas o .sqlite enquanto estiver aberto.
 
-A aplicação é local, vinculada a 127.0.0.1, sem CORS e autenticada por token temporário gerado a cada execução (fragmento de URL, não logado pelo HTTP); usa somente um operador, loja e organização fictícios. O acesso por URL/token é exclusivamente para validar o MVP. Login central Portal, provisionamento offline assinado, perfis operacionais reais, credenciais individuais e revogação são requisitos anteriores ao piloto com terceiros. Não publicar o servidor na LAN/Internet nesta versão.
+Por padrão a aplicação é local em 127.0.0.1, sem CORS, com token de configuração temporário no servidor e operadores individuais autenticados por PIN local. A operação LAN por certificado e pareamento é opcional e exige configuração explícita (ver seção de terminais). Uso apenas com dados fictícios enquanto a identidade Portal/Master e concessão assinar/revogar não estiverem concluídas e homologadas. Não exponha à Internet nem libere clientes externos.
  
+## Leituras de caixa e histórico (v0.2.16)
+- Impressão de abertura com fundo inicial, leitura parcial do turno aberto e fechamento com contagem/diferença. Histórico por data de abertura, operador e PDV (filtros administrativos), sem reabrir ou modificar turnos. Operador consulta apenas seus turnos no PDV atual; administrador consulta a loja. Documento gerencial não fiscal, sem homologação de impressora.
+
 ## Comprovantes e segunda via (v0.2.15)
 - Consulta por código curto de 8 caracteres (se ambíguo, código completo) e 2ª via sem repetir a venda. Operador consulta apenas vendas próprias do PDV; administrador pode consultar sua loja. Não retorna custos nem dados pessoais. Formatos 58/80 mm e A4 no diálogo de impressão do navegador; selecionar papel compatível no driver. Não fiscal, sem emissão, e não comprova liquidação. Impressoras físicas ainda não homologadas.
 
@@ -74,8 +77,8 @@ A aplicação é local, vinculada a 127.0.0.1, sem CORS e autenticada por token 
 ## Devoluções e estornos gerenciais (v0.2.6)
 - Localize pelo período e código do comprovante, selecione a venda e devolva tudo ou parte das quantidades ainda disponíveis, inclusive em kg. Motivo obrigatório; opção por item de recompor o estoque ou registrar produto não revendável, sem apagar a venda. Preço e custo históricos; cálculo por diferenças cumulativas de arredondamento para não devolver centavo em duplicidade. Validação de versão, quantidade e meios originais evita corrida/duplicidade.
 - Estorno é registro manual, não executa transferência, Pix, cartão ou operação fiscal. O caixa atual deve estar aberto; dinheiro devolvido reduz seu saldo esperado, com bloqueio se insuficiente. Turno original permanece intacto. Relatórios separam vendas brutas, devoluções na data efetiva, valores líquidos, custo/gerencial revertido apenas se voltar ao estoque e operadores/PDVs. Histórico de estoque tem filtro Devolução; CSV e registros auditáveis.
-- Banco v4→v5: cópia prévia consistente `.pre-v026-*.sqlite`, tabelas aditivas de devoluções/itens/pagamentos, comando e outbox local idempotentes. Não há exclusão, reabertura de venda ou emissão fiscal. Autorização granular de operadores ainda depende de GC-01 antes de uso real. Prévia continua fictícia.
-- Próximas entregas ainda incluem LAN, backup/recovery e demais integrações do Plano Diretor.
+- Banco v4→v5: cópia prévia consistente `.pre-v026-*.sqlite`, tabelas aditivas de devoluções/itens/pagamentos, comando e outbox local idempotentes. Não há exclusão, reabertura de venda ou emissão fiscal. Perfis locais já disponíveis; autorização produtiva e provisionamento Portal/Master dependem de GC-01 antes de uso real. Prévia continua fictícia.
+- LAN e backup local foram adicionados posteriormente; demais integrações e testes físicos continuam conforme Plano Diretor.
 
 ## Produtos vendidos por peso e balanças (v0.2.5)
 - No cadastro, selecione unidade ou peso (kg). Preço de venda e custo são por unidade de medida indicada. Os produtos antigos preservam unidade original (un); unidade de produto com qualquer movimentação ou conferência torna-se imutável para não reinterpretar o estoque/vendas anteriores. Para mudar nesses casos, cadastre código novo.
@@ -87,7 +90,7 @@ A aplicação é local, vinculada a 127.0.0.1, sem CORS e autenticada por token 
 - Área Estoque: pesquise pelo nome ou código e confira o saldo, registre quantidade física e motivo obrigatório. O servidor verifica a versão do histórico de movimentações e do cadastro; se houver mudança durante a contagem, exige nova consulta e conferência. Qualquer diferença gera movimento compensatório, nunca apaga o movimento original. Contagem exata conserva a evidência sem adicionar movimento zero.
 - Histórico filtrável por produto, tipo e período de até 31 dias; 200 registros por consulta, aviso explícito se houver mais resultados, CSV gerencial apenas para consulta não truncada. Vendas, entradas, ajustes e contagens mostram data de Brasília, motivo, referência e operador/PDV quando registrado. Estoque negativo permanece válido, inclusive após venda.
 - Migração SQLite v2 para v3 aditiva, com cópia consistente `.pre-v024-*.sqlite` verificada antes da mudança. Para v1 direto à v3 mantém-se o backup `.pre-v020-*.sqlite`. Encerre o piloto anterior antes de atualizar; versões antigas rejeitam schema novo. Contagens e movimentos são transacionais e idempotentes. A prévia conserva os saldos da aba antiga e indica que seu histórico detalhado começa nesta atualização.
-- Conferência por produto disponível no piloto, sem login produtivo. Inventário em lotes/campanhas, XML e devoluções ainda pendentes.
+- Conferência por produto disponível no piloto, sem login produtivo. XML e devoluções foram adicionados posteriormente; inventário em lotes/campanhas continua pendente.
 
 ## Gestão de compras, formação de preços e relatórios (GC-03 inicial)
 - Compras: fornecedor, nota fiscal de compra opcional como referência (não emissão nem validação fiscal), itens, quantidade decimal, custo unitário; confirmar gera entradas atômicas no estoque e histórico de compras. Documento repetido pelo mesmo fornecedor é bloqueado. Atualizar custo cadastrado é opcional, nunca altera o preço de venda. NF sem vínculo no cadastro de produtos continua permitida.
@@ -107,5 +110,13 @@ A aplicação é local, vinculada a 127.0.0.1, sem CORS e autenticada por token 
 ## Testes
 `python -m unittest discover -s tests -v`. Testes browser: `npm ci` (dependência de desenvolvimento apenas), `npx playwright-core install chromium`, `npm run test:browser`. CI automatiza. Benchmark opcional: `python tests/benchmark.py` (20 mil produtos, mil vendas e fechamento; medida sintética, não certifica PC fraco). Os testes usam apenas banco temporário e localhost. Nenhuma chave/conta externa.
  
-## Próximas entregas
-GC-01: completar provisionamento e permissões Portal/Master com concessão piloto, recebíveis e contratos autenticados. GC-02: homologar pacote nativo Windows x86/x64, startup, operador individual e desempenho em PC fraco; revisão/resgate de comandos incertos. GC-03: gestão local, compras e XML com prévia, estoque/relatórios/orçamentos e devolução; GC-04 fiado; GC-05 LAN e sincronização/backup; GC-06 hardware/instalador; GC-07 pagamentos sandbox; GC-08 fiscal; GC-09 verticais; GC-10 homologação. Nenhum custo, emissão ou liberação de terceiros sem autorização específica.
+## Próximas entregas e critérios de conclusão
+- GC-01: perfis/PIN local, terminal e backup implementados; falta provisionamento assinado por Portal/Master, concessão/revogação e mapeamento org/loja autenticado, sem liberar terceiros.
+- GC-02/03: operação local, abertura, leitura parcial, fechamento e histórico, vendas, compras/XML, estoque, devoluções, orçamentos e relatórios implementados; inventário por lotes e homologação com PC fraco ainda pendentes.
+- GC-04: dívida, liquidação e reembolso de fiado concluídos localmente; consulta privada remota do titular depende de identidade/sincronização segura.
+- GC-05: LAN TLS/pareamento e recuperação criptografada em banco separado preparados/testados; falta protocolo de sincronização autenticado, contingência para indisponibilidade do servidor local e rede física.
+- GC-06: formatos gerenciais, reimpressão e peso manual/teclado preparados; adaptadores de balança e impressoras dependem de protocolos/modelos e testes físicos; preparar instalador final x86/x64 sem dependência de Python separado.
+- GC-07: recebimento manual combinado implementado; adaptadores de pagamento e confirmação/reconciliação sandbox pendentes. Não efetuar cobranças reais.
+- GC-08: referências e importação XML de compra não constituem emissão. Preparação fiscal e homologação profissional/SEFAZ pendentes.
+- GC-09: extensões por segmento e compartilhamento com Beauty/Auto/Food preservando núcleo; falta concluir mapeamentos e pilotos.
+- GC-10: jornada de aceitação completa, manual/fluxograma, instalador final, homologação física/institucional. Não considerar o módulo comercialmente liberado apenas por testes automatizados.

@@ -49,6 +49,15 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.get(history,False)[0],401)
         self.assertEqual(self.get(history)[0],200)
         d['id']=str(uuid.uuid4());self.assertEqual(self.get('/api/stock-count',data=d)[0],400)
+    def test_return_auth_and_original_sale_scope(self):
+        p=self.db.catalog('7890003')[0];sh=self.db.open(str(uuid.uuid4()),{'opening':0})
+        sale=self.db.sale(str(uuid.uuid4()),{'shift':sh['shift'],'items':[{'id':p['id'],'qty':1000,'revision':p['revision']}],'payments':[{'method':'dinheiro','amount':250}],'cashReceived':250})
+        self.assertEqual(self.get('/api/sale-detail?id='+sale['id'],False)[0],401)
+        self.assertEqual(self.get('/api/sale-detail?id='+sale['id'])[0],200)
+        d={'id':str(uuid.uuid4()),'data':{'sale':sale['id'],'shift':sh['shift'],'returnVersion':0,'expectedTotal':250,'reason':'Teste','items':[{'line':1,'qty':1000,'restock':True}],'payments':[{'method':'dinheiro','amount':250}]}}
+        self.assertEqual(self.get('/api/return',False,data=d)[0],401);self.assertEqual(self.get('/api/return',data=d,origin='http://evil.invalid')[0],403)
+        self.assertEqual(self.get('/api/return',data=d)[0],200);self.assertEqual(self.get('/api/return',data=d)[0],200)
+        self.assertEqual(self.db.state()['current']['expected'],0)
     def test_no_duplicate_post(self):
         d={'id':str(uuid.uuid4()),'data':{'opening':500}}
         a=self.get('/api/open',data=d);b=self.get('/api/open',data=d);self.assertEqual(a[0],b[0]);self.assertEqual(json.loads(a[1]),json.loads(b[1]))

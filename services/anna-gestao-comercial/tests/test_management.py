@@ -119,7 +119,7 @@ class Management(unittest.TestCase):
             self.assertEqual(c.execute('SELECT count(*) FROM movements').fetchone()[0],2)
             self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
         db.initialize();self.assertEqual(len(list(f.parent.glob('v2.sqlite.pre-v024-*.sqlite'))),1)
-        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v4')
+        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v5')
     def test_weighted_product_sale_purchase_stock_report_and_unit_lock(self):
         p=self.db.save_product(rid(),{'sku':'PESO','name':'Banana a granel','cost':450,'price':1990,'unit':'kg'})
         self.assertEqual(p['unit'],'kg');self.assertEqual(self.db.catalog('PESO')[0]['unit'],'kg')
@@ -162,6 +162,67 @@ class Management(unittest.TestCase):
             self.assertEqual(c.execute('SELECT count(*) FROM stock_counts').fetchone()[0],1)
             self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
         db.initialize();self.assertEqual(len(list(f.parent.glob('old-v3.sqlite.pre-v025-*.sqlite'))),1)
+    def return_data(self,sale,qty=1000,restock=True,db=None,method='dinheiro',total=250):
+        db=db or self.db;detail=db.sale_detail(sale['id'])
+        return {'sale':sale['id'],'shift':db.state()['current']['shift'],'returnVersion':detail['returnVersion'],'expectedTotal':total,'reason':'Devolução fictícia','items':[{'line':1,'qty':qty,'restock':restock}],'payments':[{'method':method,'amount':total}] if total else []}
+    def test_return_full_preserves_sale_replenishes_stock_and_cash(self):
+        sale=self.sale();self.assertEqual(self.db.stock_snapshot(self.p['id'])['stock'],-1000)
+        data=self.return_data(sale);key=rid();r=self.db.return_sale(key,data);self.assertEqual(r,self.db.return_sale(key,data))
+        self.assertEqual(self.db.stock_snapshot(self.p['id'])['stock'],0);self.assertEqual(self.db.sale_detail(sale['id'])['items'][0]['returned'],1000)
+        report=self.db.state()['current'];self.assertEqual((report['sales'],report['gross'],report['refunded'],report['net'],report['expected']),(1,250,250,0,0))
+        with self.assertRaises(RuleError):self.db.return_sale(rid(),{**data,'returnVersion':1})
+        self.assertEqual(len(self.db.stock_history(self.day,self.day,self.p['id'],'return')['rows']),1)
+        sales=self.db.sales_history(self.day,self.day,sale['id'][:8]);self.assertEqual(sales['rows'][0]['refunded'],250)
+        with self.db.connect() as c:self.assertEqual(c.execute('SELECT count(*) FROM sales').fetchone()[0],1)
+    def test_return_weight_rounding_and_non_restock_cost(self):
+        p=self.db.save_product(rid(),{'sku':'PESO','name':'Banana','cost':450,'price':1990,'unit':'kg'})
+        sh=self.db.open(rid(),{'opening':0})
+        sale=self.db.sale(rid(),{'shift':sh['shift'],'items':[{'id':p['id'],'qty':750,'revision':p['revision']}],'payments':[{'method':'pix_manual','amount':1493}],'cashReceived':0})
+        d=self.return_data(sale,qty=375,restock=True,method='pix_manual',total=746)
+        self.db.return_sale(rid(),d)
+        d2=self.return_data(sale,qty=375,restock=False,method='pix_manual',total=747)
+        self.db.return_sale(rid(),d2)
+        self.assertEqual(self.db.stock_snapshot(p['id'])['stock'],-375)
+        report=self.db.sales_report(self.day,self.day);self.assertEqual((report['gross'],report['refunded'],report['net'],report['returnedCost'],report['netCost'],report['netMargin']),(1493,1493,0,169,169,-169))
+        self.assertEqual(self.db.sale_detail(sale['id'])['remainingPayments']['pix_manual'],0)
+    def test_return_new_shift_cash_and_original_closed_shift_unchanged(self):
+        sale=self.sale();old=self.db.close(rid(),{'shift':sale['shift'],'counted':250})
+        shift=self.db.open(rid(),{'opening':0})
+        data=self.return_data(sale)
+        with self.assertRaises(RuleError):self.db.return_sale(rid(),data)
+        self.db.cash(rid(),{'shift':shift['shift'],'delta':250,'reason':'Suprimento'})
+        self.db.return_sale(rid(),data)
+        self.assertEqual(self.db.state()['current']['expected'],0)
+        self.assertEqual(self.db.state()['last'],old)
+        self.assertEqual(self.db.sales_report(self.day,self.day)['refunded'],250)
+    def test_return_mixed_methods_version_scope_and_rollback(self):
+        p=self.p;sh=self.db.open(rid(),{'opening':0})
+        sale=self.db.sale(rid(),{'shift':sh['shift'],'items':[{'id':p['id'],'qty':2000,'revision':p['revision']}],'payments':[{'method':'dinheiro','amount':200},{'method':'debito_manual','amount':300}],'cashReceived':200})
+        data=self.return_data(sale,qty=1000,total=250)
+        with self.assertRaises(RuleError):self.db.return_sale(rid(),data) # exceeds original cash
+        data['payments']=[{'method':'dinheiro','amount':200},{'method':'debito_manual','amount':50}]
+        with self.db.connect() as c:c.execute("CREATE TRIGGER return_fault BEFORE INSERT ON movements WHEN NEW.source='return' BEGIN SELECT RAISE(ABORT,'test'); END")
+        with self.assertRaises(sqlite3.IntegrityError):self.db.return_sale(rid(),data)
+        self.assertEqual(self.db.sale_detail(sale['id'])['returns'],[])
+        self.assertEqual(self.db.stock_snapshot(p['id'])['stock'],-2000)
+        with self.db.connect() as c:c.execute('DROP TRIGGER return_fault')
+        self.db.return_sale(rid(),data)
+        with self.assertRaises(RuleError):self.db.return_sale(rid(),data)
+        self.assertEqual(self.db.sale_detail(sale['id'])['remainingPayments'],{'dinheiro':0,'debito_manual':250})
+        other=Database(self.path,org='other',store='other');other.initialize(seed=True)
+        with self.assertRaises(RuleError):other.sale_detail(sale['id'])
+        self.assertEqual(other.sales_history(self.day,self.day)['rows'],[])
+    def test_v4_backup_and_return_migration(self):
+        f=pathlib.Path(self.tmp.name)/'v4.sqlite'
+        with closing(sqlite3.connect(f)) as c:
+            c.executescript(SCHEMA+SCHEMA_V2+SCHEMA_V3);c.execute("INSERT INTO meta VALUES('format','anna-gc-pilot-v4')");c.execute("INSERT INTO meta VALUES('instance','old-v4')")
+            c.execute('INSERT INTO stores VALUES(?,?,?)',(ORG,STORE,'Mercado fictício'));c.execute("INSERT INTO products VALUES(?,?,?,?,?,?,?,?,1)",(ORG,STORE,'legacy','LEG','Legado',100,250,1));c.commit()
+        db=Database(f);sale=self.sale(db,db.catalog('LEG')[0]);db.initialize()
+        self.assertEqual(db.state()['instance'],'old-v4')
+        copies=list(f.parent.glob('v4.sqlite.pre-v026-*.sqlite'));self.assertEqual(len(copies),1)
+        with closing(sqlite3.connect(copies[0])) as c:
+            self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v4');self.assertEqual(c.execute('SELECT count(*) FROM sales').fetchone()[0],1)
+        db.return_sale(rid(),self.return_data(sale,db=db));self.assertEqual(db.stock_snapshot('legacy')['stock'],0)
     def test_v1_migration_consistent_backup_and_preserves_sale_and_instance(self):
         # Create exact old schema and use legacy DB methods without calling v2 initialize.
         f=pathlib.Path(self.tmp.name)/'legacy.sqlite'

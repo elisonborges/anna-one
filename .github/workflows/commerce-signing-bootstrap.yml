@@ -1,0 +1,54 @@
+name: AnnA Commerce — preparar chave exclusiva piloto
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Somente com autorização explícita do Master: digite PILOTO-ANNA-COMMERCE'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: anna-commerce-provisioning
+  cancel-in-progress: false
+jobs:
+  bootstrap:
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'PILOTO-ANNA-COMMERCE'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '24'}
+      - run: npm ci --prefix services/anna-barber
+      - name: Refuse unexpected scope or enabled issuer
+        run: |
+          grep -Fx 'name = "anna-commerce-provisioning"' services/anna-gestao-comercial/issuer/wrangler.toml
+          grep -Fx 'ENABLE_ISSUER = "false"' services/anna-gestao-comercial/issuer/wrangler.toml
+          grep -Fx 'REGISTRY_ENABLED = "true"' services/anna-gestao-comercial/issuer/wrangler.toml
+          grep -Fx 'PILOT_ORGANIZATION_ID = "2a17b944-5d32-426a-b73d-8ae2a870db86"' services/anna-gestao-comercial/issuer/wrangler.toml
+          grep -Fx 'PILOT_STORE_ID = "79276644-afc2-4d64-aeb5-6de493cbc56c"' services/anna-gestao-comercial/issuer/wrangler.toml
+          grep -Fx 'SIGNING_KEY_ID = "commerce-pilot-20261230-01"' services/anna-gestao-comercial/issuer/wrangler.toml
+          curl -fsS https://anna-commerce-provisioning.elisonborg.workers.dev/health | python -c 'import json,sys; x=json.load(sys.stdin); assert x["version"]=="0.2.22" and x["enabled"] is False and x["registryEnabled"] is True and x["keyAvailable"] is False'
+      - name: Generate once and store keys as Worker secrets without printing them
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -f "$work/keys.json" "$work/names.json"; rmdir "$work"' EXIT
+          config=services/anna-gestao-comercial/issuer/wrangler.toml
+          wrangler=services/anna-barber/node_modules/.bin/wrangler
+          "$wrangler" secret list --config "$config" --name anna-commerce-provisioning --format json > "$work/names.json"
+          node -e 'const fs=require("node:fs");const names=JSON.parse(fs.readFileSync(process.argv[1],"utf8")).map(x=>x.name);if(names.includes("ISSUER_PRIVATE_KEY")||names.includes("ISSUER_PUBLIC_KEY")||!names.includes("REGISTRY_DATABASE_URL"))throw Error("Refusing key overwrite or missing registry credential");' "$work/names.json"
+          node -e 'const fs=require("node:fs"),crypto=require("node:crypto");const k=crypto.generateKeyPairSync("ed25519");fs.writeFileSync(process.argv[1],JSON.stringify({ISSUER_PRIVATE_KEY:k.privateKey.export({type:"pkcs8",format:"der"}).toString("base64url"),ISSUER_PUBLIC_KEY:k.publicKey.export({format:"jwk"}).x}),{flag:"wx",mode:0o600});' "$work/keys.json"
+          "$wrangler" secret bulk "$work/keys.json" --config "$config" --name anna-commerce-provisioning
+      - name: Confirm keys present while issuance remains off
+        run: |
+          for i in $(seq 1 10); do
+            if curl -fsS https://anna-commerce-provisioning.elisonborg.workers.dev/health | python -c 'import json,sys; x=json.load(sys.stdin); assert x["version"]=="0.2.22" and x["enabled"] is False and x["registryEnabled"] is True and x["keyAvailable"] is True'; then exit 0; fi
+            sleep 6
+          done
+          exit 1

@@ -4,7 +4,7 @@ import {generateKeyPairSync,webcrypto} from 'node:crypto';
 import {makeIssuer,authorizeMaster} from './worker.mjs';
 const ORG='11111111-1111-4111-8111-111111111111',STORE='22222222-2222-4222-8222-222222222222',SUB='33333333-3333-4333-8333-333333333333',INSTANCE='44444444-4444-4444-8444-444444444444', NOW=1798650000;
 const kp=generateKeyPairSync('ed25519');
-const config={REGISTRY_ENABLED:'true',REGISTRY_DATABASE_URL:'postgresql://fixture.invalid/test',ENABLE_ISSUER:'true',PILOT_ORGANIZATION_ID:ORG,PILOT_STORE_ID:STORE,SIGNING_KEY_ID:'fixture',ISSUER_PRIVATE_KEY:kp.privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')};
+const config={REGISTRY_ENABLED:'true',REGISTRY_DATABASE_URL:'postgresql://fixture.invalid/test',ENABLE_ISSUER:'true',PILOT_ORGANIZATION_ID:ORG,PILOT_STORE_ID:STORE,SIGNING_KEY_ID:'fixture',ISSUER_PUBLIC_KEY:kp.publicKey.export({format:'jwk'}).x,ISSUER_PRIVATE_KEY:kp.privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')};
 const data={organization:ORG,store:STORE,instance:INSTANCE,days:30};
 const request=(d=data,origin='https://annaone.com.br',token='Bearer a.b.c')=>new Request('https://issuer.test/v1/provisioning/grants',{method:'POST',headers:{Origin:origin,Authorization:token,'Content-Type':'application/json'},body:JSON.stringify(d)});
 let registration={instance:INSTANCE,status:'active',revision:1,changed_at:new Date(NOW*1000).toISOString()}, recorded=[];
@@ -38,7 +38,7 @@ test('Master authorization checks Portal identity, role and root active institut
 
 test('context restricted to Master; disabled issuer does not reveal private material',async()=>{
  const ctx=new Request('https://issuer.test/v1/provisioning/context',{headers:{Origin:'https://annaone.com.br',Authorization:'Bearer a.b.c'}});
- const r=await issuer.fetch(ctx,{...config,ENABLE_ISSUER:'false'});assert.equal(r.status,200);const d=await r.json();assert.deepEqual(d,{organization:ORG,store:STORE,mode:'exclusive-pilot',role:'master',enabled:false,registryEnabled:true,maxDays:30});assert(!JSON.stringify(d).includes(config.ISSUER_PRIVATE_KEY));
+ const r=await issuer.fetch(ctx,{...config,ENABLE_ISSUER:'false'});assert.equal(r.status,200);const d=await r.json();assert.deepEqual(d,{organization:ORG,store:STORE,mode:'exclusive-pilot',role:'master',enabled:false,registryEnabled:true,keyAvailable:true,maxDays:30});assert(!JSON.stringify(d).includes(config.ISSUER_PRIVATE_KEY));
  assert.equal((await makeIssuer({authorize:async()=>({subject:SUB,organization:SUB})}).fetch(ctx,config)).status,403);
  assert.equal((await makeIssuer().fetch(new Request(ctx.url,{headers:{Origin:'https://annaone.com.br'}}),config)).status,401);
 });
@@ -56,3 +56,5 @@ test('revoked registration denies issuance; registration/revision checked and no
 });
 
 test('Master context checks configured registry without writing before enabling controls',async()=>{let checks=0;const req=new Request('https://issuer.test/v1/provisioning/context',{headers:{Origin:'https://annaone.com.br',Authorization:'Bearer a.b.c'}});const failing=makeIssuer({authorize:async()=>({subject:SUB,organization:ORG}),createRegistry:()=>({get:async()=>{checks++;throw Error('database down')}})});assert.equal((await failing.fetch(req,config)).status,503);assert.equal(checks,1);const disabled=await failing.fetch(req,{...config,REGISTRY_ENABLED:'false'});assert.equal(disabled.status,200);assert.equal(checks,1);assert.equal((await disabled.json()).enabled,false);});
+
+test('public anchor only Master, private key mismatch never returns a grant',async()=>{const req=new Request('https://issuer.test/v1/provisioning/issuer-key',{headers:{Origin:'https://annaone.com.br',Authorization:'Bearer a.b.c'}});const r=await issuer.fetch(req,{...config,ENABLE_ISSUER:'false'});assert.equal(r.status,200);assert.deepEqual(await r.json(),{kid:'fixture',publicKey:config.ISSUER_PUBLIC_KEY});const wrong={...config,ISSUER_PUBLIC_KEY:generateKeyPairSync('ed25519').publicKey.export({format:'jwk'}).x};assert.equal((await issuer.fetch(req,wrong)).status,503);const b=await issuer.fetch(request(),wrong);assert.equal(b.status,503);assert.equal((await b.json()).grant,undefined);});

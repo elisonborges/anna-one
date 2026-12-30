@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager, closing
 
-VERSION='0.2.26'
+VERSION='0.2.27'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -168,6 +168,11 @@ SCHEMA_V13="""
 CREATE TABLE IF NOT EXISTS purchase_lots(org TEXT NOT NULL,store TEXT NOT NULL,purchase TEXT NOT NULL,line INTEGER NOT NULL,lot_seq INTEGER NOT NULL,code TEXT NOT NULL,expiry TEXT NOT NULL,qty INTEGER NOT NULL CHECK(qty>0),PRIMARY KEY(org,store,purchase,line,lot_seq),UNIQUE(org,store,purchase,line,code,expiry),FOREIGN KEY(org,store,purchase,line) REFERENCES purchase_items(org,store,purchase,line));
 CREATE INDEX IF NOT EXISTS purchase_lot_expiry ON purchase_lots(org,store,expiry);
 """
+SCHEMA_V14="""
+CREATE TABLE IF NOT EXISTS lot_checks(org TEXT NOT NULL,store TEXT NOT NULL,id TEXT NOT NULL,product TEXT NOT NULL,expected INTEGER NOT NULL,stock_version INTEGER NOT NULL,product_revision INTEGER NOT NULL,unidentified INTEGER NOT NULL CHECK(unidentified>=0),total INTEGER NOT NULL CHECK(total>=0),applied INTEGER NOT NULL CHECK(applied IN (0,1)),reason TEXT NOT NULL,at TEXT NOT NULL,operator TEXT NOT NULL,terminal TEXT NOT NULL,PRIMARY KEY(org,store,id),FOREIGN KEY(org,store,product) REFERENCES products(org,store,id));
+CREATE TABLE IF NOT EXISTS lot_check_items(org TEXT NOT NULL,store TEXT NOT NULL,check_id TEXT NOT NULL,line INTEGER NOT NULL,code TEXT NOT NULL,expiry TEXT NOT NULL,qty INTEGER NOT NULL CHECK(qty>=0),PRIMARY KEY(org,store,check_id,line),UNIQUE(org,store,check_id,code),FOREIGN KEY(org,store,check_id) REFERENCES lot_checks(org,store,id));
+CREATE INDEX IF NOT EXISTS lot_check_product ON lot_checks(org,store,product,at);
+"""
 def terminal_code(v):
     require(isinstance(v,str) and bool(re.fullmatch(r'[A-Z0-9_-]{3,24}',v)),'Código de terminal inválido. Use 3 a 24 letras maiúsculas, números, hífen ou sublinhado.')
     return v
@@ -206,14 +211,14 @@ class Database:
             found=c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()
             if not found:
                 c.execute('PRAGMA journal_mode=WAL')
-                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+SCHEMA_V12+SCHEMA_V13+"INSERT INTO meta VALUES('format','anna-gc-pilot-v13');COMMIT;")
+                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+SCHEMA_V12+SCHEMA_V13+SCHEMA_V14+"INSERT INTO meta VALUES('format','anna-gc-pilot-v14');COMMIT;")
             else:
                 try: marker=c.execute("SELECT value FROM meta WHERE key='format'").fetchone()
                 except sqlite3.Error: raise RuleError('Banco não pertence ao piloto AnnA; não foi alterado.')
-                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3','anna-gc-pilot-v4','anna-gc-pilot-v5','anna-gc-pilot-v6','anna-gc-pilot-v7','anna-gc-pilot-v8','anna-gc-pilot-v9','anna-gc-pilot-v10','anna-gc-pilot-v11','anna-gc-pilot-v12','anna-gc-pilot-v13'),'Banco incompatível; não foi alterado.')
-                if marker[0]!='anna-gc-pilot-v13':
+                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3','anna-gc-pilot-v4','anna-gc-pilot-v5','anna-gc-pilot-v6','anna-gc-pilot-v7','anna-gc-pilot-v8','anna-gc-pilot-v9','anna-gc-pilot-v10','anna-gc-pilot-v11','anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14'),'Banco incompatível; não foi alterado.')
+                if marker[0]!='anna-gc-pilot-v14':
                     # SQLite backup API captures WAL-consistent snapshot. Unique name prevents overwriting prior backups.
-                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-' if marker[0]=='anna-gc-pilot-v2' else '.pre-v025-' if marker[0]=='anna-gc-pilot-v3' else '.pre-v026-' if marker[0]=='anna-gc-pilot-v4' else '.pre-v028-' if marker[0]=='anna-gc-pilot-v5' else '.pre-v029-' if marker[0]=='anna-gc-pilot-v6' else '.pre-v0210-' if marker[0]=='anna-gc-pilot-v7' else '.pre-v0212-' if marker[0]=='anna-gc-pilot-v8' else '.pre-v0213-' if marker[0]=='anna-gc-pilot-v9' else '.pre-v0224-' if marker[0]=='anna-gc-pilot-v10' else '.pre-v0225-' if marker[0]=='anna-gc-pilot-v11' else '.pre-v0226-')+new_id()+'.sqlite')
+                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-' if marker[0]=='anna-gc-pilot-v2' else '.pre-v025-' if marker[0]=='anna-gc-pilot-v3' else '.pre-v026-' if marker[0]=='anna-gc-pilot-v4' else '.pre-v028-' if marker[0]=='anna-gc-pilot-v5' else '.pre-v029-' if marker[0]=='anna-gc-pilot-v6' else '.pre-v0210-' if marker[0]=='anna-gc-pilot-v7' else '.pre-v0212-' if marker[0]=='anna-gc-pilot-v8' else '.pre-v0213-' if marker[0]=='anna-gc-pilot-v9' else '.pre-v0224-' if marker[0]=='anna-gc-pilot-v10' else '.pre-v0225-' if marker[0]=='anna-gc-pilot-v11' else '.pre-v0226-' if marker[0]=='anna-gc-pilot-v12' else '.pre-v0227-')+new_id()+'.sqlite')
                     tmp=backup.with_suffix('.tmp')
                     try:
                         target=sqlite3.connect(tmp)
@@ -222,7 +227,7 @@ class Database:
                             require(target.execute('PRAGMA integrity_check').fetchone()[0]=='ok','Cópia anterior à atualização inválida.')
                         finally:target.close()
                         os.replace(tmp,backup)
-                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+SCHEMA_V12+SCHEMA_V13+"UPDATE meta SET value='anna-gc-pilot-v13' WHERE key='format';COMMIT;")
+                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+SCHEMA_V12+SCHEMA_V13+SCHEMA_V14+"UPDATE meta SET value='anna-gc-pilot-v14' WHERE key='format';COMMIT;")
                     except Exception:
                         if c.in_transaction:c.rollback()
                         if tmp.exists():tmp.unlink()
@@ -252,21 +257,23 @@ class Database:
                 expected.executescript(SCHEMA_V11);signature11=self._schema_signature(expected)
                 expected.executescript(SCHEMA_V12);signature12=self._schema_signature(expected)
                 expected.executescript(SCHEMA_V13);signature13=self._schema_signature(expected)
+                expected.executescript(SCHEMA_V14);signature14=self._schema_signature(expected)
             c=sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro&immutable=1',uri=True)
             try:
                 c.execute('PRAGMA trusted_schema=OFF');c.execute('PRAGMA query_only=ON')
                 marker=c.execute("SELECT value FROM meta WHERE key='format'").fetchone()
-                require(marker in (('anna-gc-pilot-v8',),('anna-gc-pilot-v9',),('anna-gc-pilot-v10',),('anna-gc-pilot-v11',),('anna-gc-pilot-v12',),('anna-gc-pilot-v13',)),'Versão da cópia incompatível.')
-                require(self._schema_signature(c)==(signature8 if marker[0]=='anna-gc-pilot-v8' else signature9 if marker[0]=='anna-gc-pilot-v9' else signature10 if marker[0]=='anna-gc-pilot-v10' else signature11 if marker[0]=='anna-gc-pilot-v11' else signature12 if marker[0]=='anna-gc-pilot-v12' else signature13),'Cópia com estrutura incompatível. Nenhum banco ativo foi alterado.')
+                require(marker in (('anna-gc-pilot-v8',),('anna-gc-pilot-v9',),('anna-gc-pilot-v10',),('anna-gc-pilot-v11',),('anna-gc-pilot-v12',),('anna-gc-pilot-v13',),('anna-gc-pilot-v14',)),'Versão da cópia incompatível.')
+                require(self._schema_signature(c)==(signature8 if marker[0]=='anna-gc-pilot-v8' else signature9 if marker[0]=='anna-gc-pilot-v9' else signature10 if marker[0]=='anna-gc-pilot-v10' else signature11 if marker[0]=='anna-gc-pilot-v11' else signature12 if marker[0]=='anna-gc-pilot-v12' else signature13 if marker[0]=='anna-gc-pilot-v13' else signature14),'Cópia com estrutura incompatível. Nenhum banco ativo foi alterado.')
                 instance=c.execute("SELECT value FROM meta WHERE key='instance'").fetchone()
                 require(instance and isinstance(instance[0],str) and 1<=len(instance[0])<=128,'Identificação da cópia inválida.')
                 require(c.execute('SELECT 1 FROM stores WHERE org=? AND id=?',self.scope).fetchone(),'A cópia não contém esta loja.')
                 require(c.execute('PRAGMA integrity_check(1)').fetchone()==('ok',),'Cópia SQLite inconsistente.')
                 require(c.execute('PRAGMA foreign_key_check').fetchone() is None,'Cópia com registros relacionados inconsistentes.')
                 counts={name:c.execute('SELECT count(*) FROM '+name).fetchone()[0] for name in ('stores','products','sales','purchases','returns','quotes','customers','credits','credit_receipts','stock_counts')}
-                if marker[0] in ('anna-gc-pilot-v11','anna-gc-pilot-v12','anna-gc-pilot-v13'):counts['opening_credits']=c.execute('SELECT count(*) FROM opening_credits').fetchone()[0]
-                if marker[0] in ('anna-gc-pilot-v12','anna-gc-pilot-v13'):counts['opening_credit_reversals']=c.execute('SELECT count(*) FROM opening_credit_reversals').fetchone()[0]
-                if marker[0]=='anna-gc-pilot-v13':counts['purchase_lots']=c.execute('SELECT count(*) FROM purchase_lots').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v11','anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14'):counts['opening_credits']=c.execute('SELECT count(*) FROM opening_credits').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14'):counts['opening_credit_reversals']=c.execute('SELECT count(*) FROM opening_credit_reversals').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v13','anna-gc-pilot-v14'):counts['purchase_lots']=c.execute('SELECT count(*) FROM purchase_lots').fetchone()[0]
+                if marker[0]=='anna-gc-pilot-v14':counts['lot_checks']=c.execute('SELECT count(*) FROM lot_checks').fetchone()[0]
                 return {'counts':counts,'format':marker[0],'sameInstance':instance[0]==self.state()['instance'],'integrity':'ok'}
             finally:c.close()
         except sqlite3.Error:raise RuleError('Arquivo SQLite incompatível ou danificado. Nenhum banco ativo foi alterado.')
@@ -488,6 +495,42 @@ class Database:
                 c.execute('INSERT INTO movements VALUES(?,?,?,?,?,?,?,?,?,?)',(*self.scope,rid,p['id'],delta,'count',rid,1,reason,stamp))
             return {'id':rid,'product':p['id'],'expected':expected,'counted':counted,'delta':delta,'stock':counted,'at':stamp}
         return self.command('stock_count',rid,d,op)
+    def count_lots(self,rid,d):
+        def op(c,rid,d):
+            p=self.product(c,d.get('id'));state=c.execute('SELECT COALESCE(sum(delta),0) stock,count(*) stock_version FROM movements WHERE org=? AND store=? AND product=?',(*self.scope,p['id'])).fetchone()
+            expected=integer(d.get('expected'),-9_000_000_000_000,9_000_000_000_000)
+            require(expected==state['stock'] and integer(d.get('stockVersion'),0,9_000_000_000_000)==state['stock_version'] and integer(d.get('revision'),1)==p['revision'],'Saldo ou cadastro mudou. Refaça a conferência.')
+            latest=c.execute('SELECT id FROM lot_checks WHERE org=? AND store=? AND product=? ORDER BY rowid DESC LIMIT 1',(*self.scope,p['id'])).fetchone()
+            require(d.get('previous')==(latest['id'] if latest else None),'Outra conferência foi registrada. Consulte de novo.')
+            require(d.get('confirmed') is True and type(d.get('apply')) is bool,'Confirme a conferência e a opção de ajuste.')
+            rows=d.get('lots');require(isinstance(rows,list) and len(rows)<=100,'Limite de 100 lotes por conferência.')
+            unidentified=integer(d.get('unidentified'),0,1_000_000_000);total=unidentified;seen=set();items=[]
+            for row in rows:
+                require(isinstance(row,dict),'Lote inválido.');code=txt(row.get('code'),'Código do lote',60);key=code.casefold();require(key not in seen,'Lote repetido. Consolide a quantidade.');seen.add(key)
+                expiry=row.get('expiry','');require(isinstance(expiry,str),'Validade inválida.')
+                if expiry:
+                    try:require(date.fromisoformat(expiry).isoformat()==expiry,'Validade inválida.')
+                    except (ValueError,TypeError):raise RuleError('Validade inválida.')
+                q=integer(row.get('qty'),0,1_000_000_000);total=integer(total+q,0,1_000_000_000);items.append({'code':code,'expiry':expiry,'qty':q})
+            reason=txt(d.get('reason'),'Motivo da conferência');delta=total-expected;stamp=now();applied=d['apply']
+            version=state['stock_version']+(1 if applied and delta else 0)
+            c.execute('INSERT INTO lot_checks VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(*self.scope,rid,p['id'],expected,version,p['revision'],unidentified,total,int(applied),reason,stamp,self.operator,self.terminal))
+            for n,x in enumerate(items,1):c.execute('INSERT INTO lot_check_items VALUES(?,?,?,?,?,?,?)',(*self.scope,rid,n,x['code'],x['expiry'],x['qty']))
+            if applied:
+                c.execute('INSERT INTO stock_counts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(*self.scope,rid,p['id'],p['sku'],p['name'],expected,total,delta,reason,stamp,self.operator,self.terminal))
+                if delta:c.execute('INSERT INTO movements VALUES(?,?,?,?,?,?,?,?,?,?)',(*self.scope,rid,p['id'],delta,'count',rid,1,reason,stamp))
+            return {'id':rid,'product':p['id'],'expected':expected,'total':total,'unidentified':unidentified,'delta':delta,'applied':applied,'stock':total if applied else expected,'at':stamp}
+        return self.command('lot-count',rid,d,op)
+    def lot_count_history(self,pid):
+        with self.connect() as c:
+            c.execute('BEGIN');p=self.product(c,pid)
+            state=c.execute('SELECT COALESCE(sum(delta),0) stock,count(*) version FROM movements WHERE org=? AND store=? AND product=?',(*self.scope,p['id'])).fetchone()
+            history=[dict(x) for x in c.execute('SELECT id,expected,stock_version,product_revision,unidentified,total,applied,reason,at,operator,terminal FROM lot_checks WHERE org=? AND store=? AND product=? ORDER BY rowid DESC LIMIT 20',(*self.scope,p['id']))]
+            latest=history[0].copy() if history else None
+            if latest:
+                latest['lots']=[dict(x) for x in c.execute('SELECT code,expiry,qty FROM lot_check_items WHERE org=? AND store=? AND check_id=? ORDER BY line',(*self.scope,latest['id']))]
+                latest['stale']=latest['stock_version']!=state['version'] or latest['product_revision']!=p['revision']
+            return {'product':p['id'],'unit':p['unit'],'stock':state['stock'],'stockVersion':state['version'],'revision':p['revision'],'latest':latest,'history':history,'type':'physical_snapshot'}
     def stock_history(self,start,end,pid='',kind=''):
         a,b=day_range(start,end)
         if pid:ident(pid)

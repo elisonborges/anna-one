@@ -144,7 +144,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
             if u.path=='/api/receipt':
                 try:return self.send(200,active_db.receipt(q.get('code',[''])[0],admin=who['role']=='admin'))
                 except RuleError as e:return self.send(400,{'error':str(e)})
-            if u.path in ('/api/report','/api/purchases','/api/stock-snapshot','/api/stock-history','/api/purchase-lots','/api/sales-history','/api/sale-detail','/api/quotes','/api/quote-detail','/api/customers','/api/credit-account'):
+            if u.path in ('/api/report','/api/purchases','/api/stock-snapshot','/api/stock-history','/api/lot-count-history','/api/purchase-lots','/api/sales-history','/api/sale-detail','/api/quotes','/api/quote-detail','/api/customers','/api/credit-account'):
                 try:
                     a=q.get('start',[''])[0];b=q.get('end',[''])[0]
                     if u.path=='/api/customers':result=active_db.customer_search(q.get('q',[''])[0],q.get('pending',[''])[0]=='1')
@@ -159,6 +159,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
                     elif u.path=='/api/sales-history':result=active_db.sales_history(a,b,q.get('code',[''])[0])
                     elif u.path=='/api/sale-detail':result=active_db.sale_detail(q.get('id',[''])[0])
                     elif u.path=='/api/stock-snapshot':result=active_db.stock_snapshot(q.get('id',[''])[0])
+                    elif u.path=='/api/lot-count-history':result=active_db.lot_count_history(q.get('id',[''])[0])
                     elif u.path=='/api/purchase-lots':result=active_db.purchase_lot_history(q.get('q',[''])[0],q.get('status',['all'])[0])
                     elif u.path=='/api/stock-history':result=active_db.stock_history(a,b,q.get('id',[''])[0],q.get('kind',[''])[0])
                     elif u.path=='/api/report':result=active_db.sales_report(a,b,q.get('terminal',[''])[0],q.get('operator',[''])[0])
@@ -227,7 +228,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
                 except (RuleError,ValueError) as e:return self.send(400,{'error':str(e)[:180]})
                 except (sqlite3.Error,OSError):return self.send(503,{'error':'Não foi possível preparar uma recuperação separada.'})
             if self.headers.get('Origin')!=f'{scheme}://{bind}:{self.server.server_port}' or self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.send(403,{'error':'Origem ou formato inválido.'})
-            commands={'/api/open':active_db.open,'/api/close':active_db.close,'/api/cash':active_db.cash,'/api/sale':active_db.sale,'/api/product':active_db.save_product,'/api/adjust':active_db.adjust,'/api/customer':active_db.save_customer,'/api/purchase':active_db.purchase,'/api/brand':active_db.save_brand,'/api/weight-label':active_db.save_weight_label,'/api/stock-count':active_db.count_stock,'/api/return':active_db.return_sale,'/api/quote':active_db.save_quote,'/api/quote-cancel':active_db.cancel_quote,'/api/opening-credit':active_db.save_opening_credit,'/api/opening-credit-adjust':active_db.adjust_opening_credit,'/api/opening-credit-reverse':active_db.reverse_opening_receipt,'/api/credit-receipt':active_db.settle_credit}
+            commands={'/api/open':active_db.open,'/api/close':active_db.close,'/api/cash':active_db.cash,'/api/sale':active_db.sale,'/api/product':active_db.save_product,'/api/adjust':active_db.adjust,'/api/customer':active_db.save_customer,'/api/purchase':active_db.purchase,'/api/brand':active_db.save_brand,'/api/weight-label':active_db.save_weight_label,'/api/stock-count':active_db.count_stock,'/api/lot-count':active_db.count_lots,'/api/return':active_db.return_sale,'/api/quote':active_db.save_quote,'/api/quote-cancel':active_db.cancel_quote,'/api/opening-credit':active_db.save_opening_credit,'/api/opening-credit-adjust':active_db.adjust_opening_credit,'/api/opening-credit-reverse':active_db.reverse_opening_receipt,'/api/credit-receipt':active_db.settle_credit}
             if self.path not in commands:return self.send(404,{'error':'Rota indisponível.'})
             try:
                 size=int(self.headers.get('Content-Length','0')); 

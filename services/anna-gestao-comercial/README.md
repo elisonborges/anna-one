@@ -10,7 +10,7 @@ O ZIP portátil contém Python oficial embutido, SQLite e aplicação. Extraia t
 ## Identidade visual da loja (v0.2.3)
 Nome oficial aprovado: AnnA Commerce; frente de caixa AnnA Commerce PDV. Área Loja permite editar nome comercial (até 80 caracteres) e logomarca PNG/JPG/WebP; a imagem é redimensionada para PNG 96 × 96 no próprio dispositivo, sem upload externo. Nome e imagem são armazenados localmente e isolados por organização/loja, com fallback de inicial e sem alteração dos registros comerciais. A prévia usa somente sessionStorage. A configuração é uma função administrativa do piloto de operador único; a separação de permissões reais depende do provisionamento GC-01. Nenhuma migração de esquema foi necessária.
 
-## Prévia online contínua (v0.2.31)
+## Prévia online contínua (v0.2.32)
 Link: https://annaone.com.br/app/gestao-comercial/ . A página aponta para o mesmo HTML, CSS e JS utilizados pelo AnnA Commerce PDV local; não há cópia manual de telas. O caminho online seleciona exclusivamente `web/preview-api.mjs`, um simulador em memória/sessionStorage da aba com dados fictícios, sem chamadas ao backend, Neon, Portal, serviços financeiros ou WhatsApp. A identificação visual e o botão Reiniciar demonstração distinguem esse ambiente; a primeira abertura oferece um caixa fictício aberto e dois itens de exemplo. O simulador não substitui os testes de SQLite, consistência, recuperação, periféricos ou homologação presencial do programa instalado. Não inserir dados reais. Não integrar o link ao Hub de produção nem liberar clientes. Manter a prévia atualizada com a mesma interface a cada entrega; disponibilizar instalador para Elison apenas no marco final, conforme solicitado. O usuário não precisa baixar um ZIP a cada alteração.
 
 ## Frente de caixa v0.2.1
@@ -29,6 +29,11 @@ Python 3.11+ (biblioteca padrão), navegador existente e SQLite. Não requer Ele
 
 Por padrão a aplicação é local em 127.0.0.1, sem CORS, com token de configuração temporário no servidor e operadores individuais autenticados por PIN local. A operação LAN por certificado e pareamento é opcional e exige configuração explícita (ver seção de terminais). Uso apenas com dados fictícios enquanto a identidade Portal/Master e concessão assinar/revogar não estiverem concluídas e homologadas. Não exponha à Internet nem libere clientes externos.
  
+## Continuidade — reabertura offline e rascunho automático (v0.2.32)
+- No PDV local em origem segura, o navegador pode preparar os recursos estáticos para recarregar a mesma aba durante falha de rede. Não armazena respostas de API, credenciais, cliente ou pagamento em CacheStorage; a prévia pública não instala esse cache.
+- Só a mesma sessão anteriormente validada, com turno conhecido e cópia recente de catálogo, entra em modo rascunho após recarga offline; acesso administrativo, nova autenticação/sessão e confirmação financeira ficam bloqueados. Nova aba sem sessão precisa reconectar.
+- Carrinho aberto é guardado automaticamente em caso de perda de conexão (exceto operação incerta ou orçamento vinculado), mantendo o identificador; reconectar arquiva o carrinho para revisão antes de concluir. Se não houver armazenamento disponível, preserve a aba aberta e resolva o espaço. Teste de rede interrompida, reload, bloqueio de sessão diferente e confirmação única. Rede LAN física/TLS em equipamentos reais pendente.
+
 ## Continuidade — catálogo offline (v0.2.31)
 - Com conexão ao servidor local, o PDV prepara automaticamente uma cópia de até 20 mil produtos, escopo banco/operador/PDV, sem custos, clientes, segredos ou saldo de estoque. Atualização manual opcional, automática ao iniciar e periodicamente em uso. Cópia válida por 24 horas e limitada a 3,5 MB; catálogo acima do limite não cria cópia parcial.
 - Se a LAN falhar com a tela aberta, busca por nome/código e leitura de etiqueta de peso configurada continuam usando a cópia, com preços sujeitos à revisão e saldo não confirmado. Pode guardar novos carrinhos em rascunho, não finalizar venda/pagamento. Após reconectar, os produtos/preços/lotes são revalidados e a chave idempotente impede duplicação.

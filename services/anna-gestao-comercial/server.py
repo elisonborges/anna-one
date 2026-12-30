@@ -109,7 +109,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
         def get_impl(self):
             if not self.trusted_host():return self.send(403,{'error':'Origem não autorizada.'})
             u=urlparse(self.path)
-            assets={'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8'),'/logo.svg':('logo.svg','image/svg+xml'),'/backup.mjs':('backup.mjs','text/javascript; charset=utf-8'),'/weighted-label.mjs':('weighted-label.mjs','text/javascript; charset=utf-8'),'/continuity.mjs':('continuity.mjs','text/javascript; charset=utf-8')}
+            assets={'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8'),'/logo.svg':('logo.svg','image/svg+xml'),'/backup.mjs':('backup.mjs','text/javascript; charset=utf-8'),'/weighted-label.mjs':('weighted-label.mjs','text/javascript; charset=utf-8'),'/continuity.mjs':('continuity.mjs','text/javascript; charset=utf-8'),'/pdv-offline-sw.js':('pdv-offline-sw.js','text/javascript; charset=utf-8')}
             if u.path in assets:
                 name,mime=assets[u.path];return self.send(200,(ROOT/'web'/name).read_bytes(),mime)
             if u.path=='/api/login-config':return self.send(200,{'lanMode':lan_mode,'pairingRequired':lan_mode,'managedPilot':grant_guard is not None})

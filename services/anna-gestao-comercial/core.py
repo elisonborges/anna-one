@@ -1,5 +1,5 @@
 """AnnA Commerce — local pilot. SQLite, no cloud, integer centavos/thousandths."""
-import hashlib, json, sqlite3, uuid, re, os, base64, struct, binascii
+import hashlib, json, sqlite3, uuid, re, os, base64, struct, binascii, zlib
 from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager
@@ -46,7 +46,7 @@ def brand_logo(v):
     try: raw=base64.b64decode(v[22:],validate=True)
     except (ValueError,binascii.Error): raise RuleError('Logomarca inválida.')
     require(len(raw)>=45 and raw[:8]==b'\x89PNG\r\n\x1a\n','Logomarca inválida.')
-    offset=8; width=height=0; data_seen=False; end=False
+    offset=8; width=height=0; data_seen=False; end=False; compressed=bytearray()
     while offset+12<=len(raw):
         size=struct.unpack('>I',raw[offset:offset+4])[0]
         require(size<=len(raw)-offset-12,'PNG inválido.')
@@ -57,7 +57,7 @@ def brand_logo(v):
             require(chunk==b'IHDR' and size==13,'PNG inválido.')
             width,height=struct.unpack('>II',data[:8])
             require(1<=width<=96 and 1<=height<=96 and data[8:]==bytes([8,6,0,0,0]),'Dimensões ou formato da logomarca inválidos.')
-        elif chunk==b'IDAT': data_seen=True
+        elif chunk==b'IDAT': data_seen=True;compressed.extend(data)
         elif chunk==b'IEND':
             require(size==0 and data_seen and offset+12==len(raw),'PNG inválido.')
             end=True;break
@@ -65,6 +65,11 @@ def brand_logo(v):
             require(chunk in (b'sRGB',b'gAMA',b'cHRM',b'pHYs',b'sBIT'),'PNG inválido.')
         offset+=size+12
     require(end,'PNG inválido.')
+    row=1+4*width; expected=row*height
+    try:
+        decoder=zlib.decompressobj(); pixels=decoder.decompress(compressed,expected+1)
+        require(decoder.eof and not decoder.unused_data and len(pixels)==expected and all(pixels[i]<=4 for i in range(0,expected,row)),'PNG inválido.')
+    except zlib.error: raise RuleError('PNG inválido.')
     return v
 def canonical(obj): return json.dumps(obj,sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False)
 def as_dict(row): return dict(row) if row else None

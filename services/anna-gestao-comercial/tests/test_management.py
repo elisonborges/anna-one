@@ -22,7 +22,9 @@ class Management(unittest.TestCase):
         self.assertEqual(self.db.save_brand(key,d),self.db.save_brand(key,d))
         again=Database(self.path);again.initialize();self.assertEqual(again.state()['store'],'Mercado fictício');self.assertEqual(again.state()['storeLogo'],logo)
         other=Database(self.path,org='other',store='other');other.initialize();self.assertEqual(other.state()['store'],'Loja fictícia');self.assertIsNone(other.state()['storeLogo'])
-        for bad in ['https://example.com/a.png','data:image/svg+xml;base64,AAAA',logo[:-5], 'data:image/png;base64,'+'A'*60001]:
+        oversized=raw[:33]+chunk(b'IDAT',zlib.compress(b'\x00'*10000))+chunk(b'IEND',b'')
+        bad_pixels='data:image/png;base64,'+base64.b64encode(oversized).decode()
+        for bad in [bad_pixels,'https://example.com/a.png','data:image/svg+xml;base64,AAAA',logo[:-5], 'data:image/png;base64,'+'A'*60001]:
             with self.assertRaises(RuleError):again.save_brand(rid(),{'name':'Não salvar','logo':bad})
         self.assertEqual(again.state()['store'],'Mercado fictício');self.assertEqual(again.state()['current']['gross'],before['total'])
         again.save_brand(rid(),{'name':'Loja atualizada','logo':None});self.assertIsNone(again.state()['storeLogo']);self.assertEqual(again.state()['store'],'Loja atualizada')

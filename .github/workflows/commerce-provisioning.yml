@@ -18,7 +18,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: {node-version: '24'}
-      - run: node --test services/anna-gestao-comercial/issuer/worker.test.mjs
+      - run: npm ci --prefix services/anna-gestao-comercial --ignore-scripts
+      - run: node --test services/anna-gestao-comercial/issuer/worker.test.mjs services/anna-gestao-comercial/issuer/registry.test.mjs
       - run: npm ci --prefix services/anna-barber
       - run: services/anna-barber/node_modules/.bin/wrangler deploy --config services/anna-gestao-comercial/issuer/wrangler.toml --dry-run --outdir /tmp/anna-commerce-issuer
   publish-disabled-pilot:
@@ -31,8 +32,11 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: '24'}
       - run: npm ci --prefix services/anna-barber
+      - run: npm ci --prefix services/anna-gestao-comercial --ignore-scripts
       - name: Ensure issuance remains disabled before publishing
-        run: grep -Fx 'ENABLE_ISSUER = "false"' services/anna-gestao-comercial/issuer/wrangler.toml
+        run: |
+          grep -Fx 'ENABLE_ISSUER = "false"' services/anna-gestao-comercial/issuer/wrangler.toml
+          grep -Fx 'REGISTRY_ENABLED = "false"' services/anna-gestao-comercial/issuer/wrangler.toml
       - run: services/anna-barber/node_modules/.bin/wrangler deploy --config services/anna-gestao-comercial/issuer/wrangler.toml
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -40,7 +44,7 @@ jobs:
       - name: Confirm disabled pilot health
         run: |
           for i in $(seq 1 10); do
-            if curl -fsS https://anna-commerce-provisioning.elisonborg.workers.dev/health | python -c 'import json,sys; d=json.load(sys.stdin); assert d["service"]=="anna-commerce-provisioning" and d["enabled"] is False and d["version"]=="0.2.18"'; then exit 0; fi
+            if curl -fsS https://anna-commerce-provisioning.elisonborg.workers.dev/health | python -c 'import json,sys; d=json.load(sys.stdin); assert d["service"]=="anna-commerce-provisioning" and d["enabled"] is False and d["version"]=="0.2.20" and d["registryEnabled"] is False'; then exit 0; fi
             sleep 6
           done
           exit 1

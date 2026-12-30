@@ -29,3 +29,13 @@ header .brand{flex:0 1 auto;min-width:0}.brand>div{min-width:0}.brand strong{whi
 @media(min-width:821px) and (max-height:820px){.store-mark{width:31px;height:31px;font-size:16px}.store-text strong{font-size:14px}}
 @media(max-width:680px){header .brand strong{font-size:17px}.store-mark{width:31px;height:31px;font-size:16px}.store-text strong{font-size:13px}.store-identity{gap:5px;max-width:43%}.brand small{font-size:8px}.store-text small{font-size:8px}}
 @media(max-width:370px){header .brand strong{font-size:14px}.brand img{width:26px;height:26px}.brand small{font-size:7px}.store-mark{width:26px;height:26px}.store-text strong{font-size:12px}}
+
+/* Conferência física: grid compacto e históricos roláveis, sem interferir no PDV. */
+.stock-metrics{grid-template-columns:repeat(2,minmax(0,1fr));margin:8px 0}
+.stock-filter{grid-template-columns:repeat(4,minmax(100px,1fr)) auto}
+.stock-history-line{align-items:start;grid-template-columns:minmax(0,1fr) auto}
+.stock-history-line small{overflow-wrap:anywhere}
+#stock-list,#stock-history-list{max-height:360px;overflow:auto}
+#stock-list .item{grid-template-columns:minmax(0,1fr) auto auto}
+#stock-count-fields .row{align-items:end}
+@media(max-width:650px){.stock-filter{grid-template-columns:repeat(2,minmax(0,1fr))}.stock-filter button{grid-column:span 2}#stock-list .item{grid-template-columns:minmax(0,1fr) auto auto;gap:6px}#stock-list .item .amount{font-size:12px}}

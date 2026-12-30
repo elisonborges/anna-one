@@ -1,0 +1,31 @@
+# AnnA Gestão Comercial — v0.1.0 (GC-00/01/02, piloto técnico)
+Base do Plano Diretor AO-GC-PD-001 v1.0, 29/12/2026. Módulo comercial operacional, não substitui AnnA Business. 
+**Este pacote é um piloto exclusivamente fictício, sem liberação de lojas, emissão fiscal, pagamento real ou cobrança.** Não use informações de clientes.
+ 
+## PDV Lite localhost
+Python 3.11+ (biblioteca padrão), navegador existente e SQLite. Não requer Electron, Node, servidor cloud, Neon, login online nem Internet durante o uso. 
+1. Extraia o ZIP em pasta local. Windows: execute `INICIAR-PILOTO.cmd` com Python 3.11+ confiável instalado. Linux/macOS: `python3 server.py`. A página abre no navegador do computador.
+2. Se o navegador não abrir, use o link privado mostrado no terminal. Não envie esse link a terceiros.
+3. Caixa → fundo de troco (zero ou valor) → Abrir caixa.
+4. Venda → buscar pelo nome/código (F2), adicionar e alterar quantidade. Exemplo: Água 500 ml começa com saldo zero; a venda deve continuar e gera saldo negativo.
+5. Informe recebimento manual. Dinheiro aceita valor entregue e calcula troco; Pix, débito e crédito são somente declaração simulada. Nenhuma cobrança externa.
+6. Caixa → leitura parcial, suprimento/sangria com motivo, fechamento com contagem e diferença.
+7. Produtos → cadastro sem NF obrigatória, custo/preço, edição versionada, ajuste de estoque com motivo.
+8. Feche o terminal com Ctrl+C; reinicie o serviço. O banco está no arquivo `~/.anna-gc-piloto/pilot.sqlite` e não é apagado. Para teste independente: `python server.py --data outro-piloto.sqlite --port 8788`. Não coloque arquivo WAL ativo em pasta de rede nem copie apenas o .sqlite enquanto estiver aberto.
+
+A aplicação é local, vinculada a 127.0.0.1, sem CORS e autenticada por token temporário gerado a cada execução (fragmento de URL, não logado pelo HTTP); usa somente um operador, loja e organização fictícios. O acesso por URL/token é exclusivamente para validar o MVP. Login central Portal, provisionamento offline assinado, perfis operacionais reais, credenciais individuais e revogação são requisitos anteriores ao piloto com terceiros. Não publicar o servidor na LAN/Internet nesta versão.
+ 
+## Limites técnicos e auditoria (GC-00)
+- Portal/Master mantém identidade, concessões e escopo de organização; não criamos login paralelo produtivo. Loja local mantém sua atividade. Nenhuma migration ou concessão em Neon/Portal foi aplicada.
+- Business: `app/business/db/011-catalog.sql` e 012 (catálogo e preços centrais), 021/024 (liquidação/fluxo), 041–043 (estoque central), 032–034 e 097 (fiscal), 079 (concessão), 084/086/087/088 (comandos idempotentes). Gestão não replica razão contábil/licenças; diário local e outbox ainda sem transporte, para integração futura explicitamente autorizada.
+- Connect: `connect/registry.json`, catálogo 0.7.2, é a fonte do mapa de integrações. Outbox local grava eventos versionados mas sempre `local_only`; não envia, nem registra contratos/integrações ativas.
+- Beauty Pro: `services/anna-barber/src/readiness.mjs` exporta `anna.commercial.attendance-draft.v1`, com escopo, chave idempotente, serviços, totais, estado draft_only e sem pagamento/fiscal. O piloto implementa apenas validador puro de prévia de comanda (sem gravação, importação real ou baixa); mapeamento autenticado UUID organização/unidade para loja será necessário.
+- SQLite: transação BEGIN IMMEDIATE, WAL e synchronous FULL, foreign keys e escopo composto loja/organização. Venda, itens congelados, pagamento, estoque, comando idempotente, outbox e auditoria são uma única transação. Quantidades em milésimos; dinheiro em centavos inteiros, arredondado por linha. Não zerar saldo negativo. Repetição do mesmo código devolve a mesma resposta; colisão com outro conteúdo é rejeitada. A interface mantém o comando incerto para recuperação manual (não gera nova venda); o identificador do banco impede reenvio a outro banco. Perda total do armazenamento do navegador exige conferência antes de reiniciar operação.
+- Cadastro e movimento de estoque sem NF são previstos para o piloto. Múltiplos pagamentos e troco estão implementados no domínio, mas na tela inicial há uma forma por venda. Não há TEF, Pix real, fiado, impressão fiscal ou sincronização ativa. O comprovante é gerencial, impressão pelo navegador, não homologação física.
+- Não há exclusão de venda/estoque nem alteração retroativa de preços de venda. Reversões/estornos, compras, XML e inventário formal são próximas etapas, não procedimentos improvisados.
+
+## Testes
+`python -m unittest discover -s tests -v`. Testes browser: `npm ci` (dependência de desenvolvimento apenas), `npx playwright-core install chromium`, `npm run test:browser`. CI automatiza. Benchmark opcional: `python tests/benchmark.py` (20 mil produtos, mil vendas e fechamento; medida sintética, não certifica PC fraco). Os testes usam apenas banco temporário e localhost. Nenhuma chave/conta externa.
+ 
+## Próximas entregas
+GC-01: completar provisionamento e permissões Portal/Master com concessão piloto, recebíveis e contratos autenticados. GC-02: homologar pacote nativo Windows x86/x64, startup, operador individual e desempenho em PC fraco; revisão/resgate de comandos incertos. GC-03: gestão local, compras e XML com prévia, estoque/relatórios/orçamentos e devolução; GC-04 fiado; GC-05 LAN e sincronização/backup; GC-06 hardware/instalador; GC-07 pagamentos sandbox; GC-08 fiscal; GC-09 verticais; GC-10 homologação. Nenhum custo, emissão ou liberação de terceiros sem autorização específica.

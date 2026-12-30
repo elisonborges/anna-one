@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager, closing
 
-VERSION='0.2.32'
+VERSION='0.2.33'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -254,7 +254,7 @@ class Database:
             except: c.rollback();raise
     def _schema_signature(self,c):
         return [tuple(x) for x in c.execute("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name")]
-    def _inspect_backup(self,path):
+    def _inspect_backup(self,path,compare_active=True):
         # Only inspect inert, read-only SQLite and reject unknown schema before selecting data.
         try:
             with closing(sqlite3.connect(':memory:')) as expected:
@@ -286,9 +286,16 @@ class Database:
                 if marker[0] in ('anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16'):counts['lot_checks']=c.execute('SELECT count(*) FROM lot_checks').fetchone()[0]
                 if marker[0] in ('anna-gc-pilot-v15','anna-gc-pilot-v16'):counts['sale_lot_allocations']=c.execute('SELECT count(*) FROM sale_lot_allocations').fetchone()[0]
                 if marker[0]=='anna-gc-pilot-v16':counts['return_lot_allocations']=c.execute('SELECT count(*) FROM return_lot_allocations').fetchone()[0]
-                return {'counts':counts,'format':marker[0],'sameInstance':instance[0]==self.state()['instance'],'integrity':'ok'}
+                return {'counts':counts,'format':marker[0],'sameInstance':instance[0]==self.state()['instance'] if compare_active else None,'integrity':'ok'}
             finally:c.close()
         except sqlite3.Error:raise RuleError('Arquivo SQLite incompatível ou danificado. Nenhum banco ativo foi alterado.')
+    def pending_recovery(self):
+        # Inspect only an existing path. A marked recovered copy cannot be started as an ordinary server.
+        if not Path(self.path).is_file():return False
+        try:
+            with closing(sqlite3.connect(Path(self.path).resolve().as_uri()+'?mode=ro',uri=True)) as c:
+                return bool(c.execute("SELECT 1 FROM meta WHERE key='recovery_pending' AND value='1'").fetchone())
+        except sqlite3.Error:return False
     def backup_snapshot(self):
         # SQLite backup API includes committed WAL records; no raw live .sqlite copying.
         with tempfile.TemporaryDirectory(prefix='anna-gc-snapshot-') as folder:

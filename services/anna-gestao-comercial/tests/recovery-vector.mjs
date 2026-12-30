@@ -1,0 +1,8 @@
+import {spawnSync} from 'node:child_process';import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';import {fileURLToPath} from 'node:url';import assert from 'node:assert/strict';import {createEncryptedBackup} from '../web/backup.mjs';
+const root=fileURLToPath(new URL('../',import.meta.url)),d=await mkdtemp(join(tmpdir(),'anna-recovery-vector-')),python=process.env.PYTHON||'python';
+try{const raw=join(d,'raw.sqlite'),src=join(d,'source.sqlite'),encrypted=join(d,'vector.annabackup'),output=join(d,'recovered.sqlite');
+ let p=spawnSync(python,['-c','from core import Database;from pathlib import Path;import sys;db=Database(Path(sys.argv[1]));db.initialize(seed=True);Path(sys.argv[2]).write_bytes(db.backup_snapshot())',src,raw],{cwd:root,encoding:'utf8'});assert.equal(p.status,0,p.stderr);
+ const r=await createEncryptedBackup(new Uint8Array(await readFile(raw)),'sqlite');await writeFile(encrypted,new Uint8Array(await r.blob.arrayBuffer()));
+ p=spawnSync(python,['-c','from recovery_tool import recover_backup,decrypt_container;from core import Database;from pathlib import Path;import sys,json;d=json.load(sys.stdin);container=Path(sys.argv[1]).read_bytes();assert all(decrypt_container(container,k)[0]==Path(sys.argv[2]).read_bytes() for k in d);r=recover_backup(sys.argv[1],sys.argv[3],d[1]);assert r["activationRequired"] and Database(Path(sys.argv[3])).pending_recovery()',encrypted,raw,output],{cwd:root,input:JSON.stringify(r.keys),encoding:'utf8'});assert.equal(p.status,0,p.stderr);
+ console.log('Arquivo produzido pelo WebCrypto recuperado pela ferramenta local com ambas as chaves, base selada.');
+}finally{await rm(d,{recursive:true,force:true})}

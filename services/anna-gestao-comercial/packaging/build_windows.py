@@ -1,7 +1,7 @@
 """Create a portable, hash-pinned Windows pilot package; no pip or OS installation."""
 import argparse, hashlib, io, json, pathlib, struct, urllib.request, zipfile, shutil
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-VERSION='0.2.32'
+VERSION='0.2.33'
 RUNTIME='3.14.11'
 PROFILES={
  'x64':('amd64','52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964',0x8664),
@@ -27,7 +27,7 @@ if errorlevel 1 (
   exit /b 1
 )
 """
-README="""AnnA Commerce PDV - piloto portátil Windows (v0.2.32, frente de caixa otimizada)
+README="""AnnA Commerce PDV - piloto portátil Windows (v0.2.33, frente de caixa otimizada)
 ================================================================
 1. Extraia o ZIP COMPLETO em uma pasta local (não abra diretamente no ZIP).
 2. Dê dois cliques em INICIAR-PDV.cmd.
@@ -45,6 +45,8 @@ a primeira abertura gera uma cópia consistente anterior à migração, sem sobr
 cópias antigas. O piloto antigo não deve ser reaberto sobre o banco atualizado. Nenhuma base é fornecida
 no pacote e nenhuma venda ou configuração real é habilitada.
 
+Se o servidor original falhar, use RECUPERAR-DADOS.cmd com a cópia criptografada e uma chave. Cria novo arquivo .sqlite protegido, sem iniciar ou sobrescrever o servidor antigo. A retomada exige conferência e autorização separada.
+
 Somente dados fictícios; pagamentos e impressão são simulados/gerenciais.
 O link privado do terminal é válido apenas para o processo local; não compartilhe.
 Caso a porta 8787 esteja em uso, encerre a instância anterior normalmente.
@@ -52,7 +54,7 @@ A aplicação não deve ser exposta na rede. Instalador definitivo, assinatura d
 pacotes e homologação de hardware físico são etapas futuras.
 
 Origem Python: https://www.python.org/downloads/release/python-31411/
-Código da aplicação: AnnA One, AnnA Commerce v0.2.32.
+Código da aplicação: AnnA One, AnnA Commerce v0.2.33.
 """
 def machine(binary):
     assert binary[:2]==b'MZ'
@@ -105,13 +107,14 @@ def build(arch,output,local_dir=None):
         with zipfile.ZipFile(io.BytesIO(crypto)) as src:
             for n in src.namelist():
                 if not n.endswith('/'):out.writestr(prefix+'app/'+n,src.read(n))
-        for n in ('core.py','server.py','entitlement.py','README.md','requirements-pilot.txt'):
+        for n in ('core.py','server.py','entitlement.py','recovery_tool.py','README.md','requirements-pilot.txt'):
             out.write(ROOT/n,prefix+'app/'+n)
         for n in sorted((ROOT/'web').glob('*')):
             if n.is_file():out.write(n,prefix+'app/web/'+n.name)
-        for n in ('test_core.py','test_http.py','test_management.py','test_entitlement.py','entitlement-vector.json','benchmark.py'):
+        for n in ('test_core.py','test_http.py','test_management.py','test_entitlement.py','test_recovery.py','entitlement-vector.json','benchmark.py'):
             out.write(ROOT/'tests'/n,prefix+'app/tests/'+n)
         out.writestr(prefix+'INICIAR-PDV.cmd',LAUNCHER.replace('\n','\r\n').encode('ascii'))
+        out.writestr(prefix+'RECUPERAR-DADOS.cmd',(LAUNCHER.replace('server.py','recovery_tool.py').replace('O PDV nao iniciou ou foi encerrado com erro.','Recuperacao nao concluida.')+'pause\n').replace('\n','\r\n').encode('ascii'))
         out.writestr(prefix+'LEIA-ME.txt',README.replace('\n','\r\n').encode('utf-8-sig'))
         out.writestr(prefix+'runtime/ORIGEM.json',json.dumps({'version':RUNTIME,'architecture':arch,'url':url,'sha256_upstream':digest,'crypto':{'version':CRYPTO_VERSION,'url':crypto_url,'sha256_upstream':crypto_sha},'note':'Somente python314._pth adaptado para app privada; restantes bytes preservados.'},ensure_ascii=False,indent=2))
     with zipfile.ZipFile(path) as z:

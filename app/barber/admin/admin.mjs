@@ -1,4 +1,4 @@
-import {openReservations,closeReservations} from './bookings.mjs?v=007';
+import {openReservations,closeReservations} from './bookings.mjs?v=008';
 import {openJourney,closeJourney} from './journey.mjs?v=006';
 import {openCalendar,closeCalendar} from './calendar.mjs?v=005';
 import {CENTRAL_AUTH} from '../../identity-flow-policy.mjs?v=3.0';import {sessionActor,freshSdkToken,createBoundCredential,watchSession} from '../../master-session-binding.mjs?v=1.0';

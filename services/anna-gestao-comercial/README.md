@@ -1,19 +1,22 @@
-# AnnA Gestão Comercial — v0.2.0 (GC-03 inicial, piloto técnico)
+# AnnA Gestão Comercial — v0.2.1 (GC-03 inicial, piloto técnico)
 Base do Plano Diretor AO-GC-PD-001 v1.0, 29/12/2026. Módulo comercial operacional, não substitui AnnA Business. 
 **Este pacote é um piloto exclusivamente fictício, sem liberação de lojas, emissão fiscal, pagamento real ou cobrança.** Não use informações de clientes.
  
 ## Pacote portátil para Windows
 
-**Atualização v0.2.0:** encerre o piloto anterior (inclusive o terminal) antes de extrair e abrir a nova versão em outra pasta. Na abertura o banco v1 é copiado pela API de backup SQLite para arquivo único `.pre-v020-*.sqlite` e recebe somente tabelas e índices aditivos, com validação de integridade da cópia. A versão antiga rejeita o banco atualizado para evitar gravar em schema incompatível. Preserve a cópia; não substitua o banco ativo sem conferência autorizada.
+**Atualização desde v0.1.x:** encerre o piloto anterior (inclusive o terminal) antes de extrair e abrir a nova versão em outra pasta. Na abertura o banco v1 é copiado pela API de backup SQLite para arquivo único `.pre-v020-*.sqlite` e recebe somente tabelas e índices aditivos, com validação de integridade da cópia. A versão antiga rejeita o banco atualizado para evitar gravar em schema incompatível. Preserve a cópia; não substitua o banco ativo sem conferência autorizada.
 O ZIP portátil contém Python oficial embutido, SQLite e aplicação. Extraia todo o pacote e abra `INICIAR-PDV.cmd`, sem instalar Python ou baixar dependências durante a execução. Escolha x64 ou x86 de acordo com seu Windows (sistemas antigos fora de suporte não homologados). O caminho do banco não muda. O empacotamento reproduzível fica em `packaging/build_windows.py`, com SHA-256 oficial verificado de Python 3.14.11. O workflow Windows verifica integridade, inicializador e testes no interpretador embutido. Não é ainda o instalador definitivo nem liberação comercial.
 
+## Frente de caixa v0.2.1
+A tela de venda foi reorganizada: itens e quantidades à esquerda, registro por código/nome e quantidade à direita, total destacado e recebimento separado. Atalhos F2 (código), F4 (quantidade), Enter (adicionar), F8 (receber), Esc (voltar do recebimento) não substituem confirmação explícita. Consulta de produtos sob demanda; no celular, a área de recebimento permanece compacta. Não houve nova migração para quem já usa v0.2.0.
+ 
 ## PDV Lite localhost (código-fonte)
 Python 3.11+ (biblioteca padrão), navegador existente e SQLite. Não requer Electron, Node, servidor cloud, Neon, login online nem Internet durante o uso. 
 1. Extraia o ZIP em pasta local. Windows: execute `INICIAR-PILOTO.cmd` com Python 3.11+ confiável instalado. Linux/macOS: `python3 server.py`. A página abre no navegador do computador.
 2. Se o navegador não abrir, use o link privado mostrado no terminal. Não envie esse link a terceiros.
 3. Caixa → fundo de troco (zero ou valor) → Abrir caixa.
 4. Venda → buscar pelo nome/código (F2), adicionar e alterar quantidade. Exemplo: Água 500 ml começa com saldo zero; a venda deve continuar e gera saldo negativo.
-5. Informe recebimento manual. Dinheiro aceita valor entregue e calcula troco; Pix, débito e crédito são somente declaração simulada. Nenhuma cobrança externa.
+5. Selecione Receber/finalizar e informe recebimento manual. Dinheiro aceita valor entregue e calcula troco; Pix, débito e crédito são somente declaração simulada. Nenhuma cobrança externa.
 6. Caixa → leitura parcial, suprimento/sangria com motivo, fechamento com contagem e diferença.
 7. Produtos → cadastro sem NF obrigatória, custo/preço, edição versionada, ajuste de estoque com motivo.
 8. Feche o terminal com Ctrl+C; reinicie o serviço. O banco está no arquivo `~/.anna-gc-piloto/pilot.sqlite` e não é apagado. Para teste independente: `python server.py --data outro-piloto.sqlite --port 8788`. Não coloque arquivo WAL ativo em pasta de rede nem copie apenas o .sqlite enquanto estiver aberto.

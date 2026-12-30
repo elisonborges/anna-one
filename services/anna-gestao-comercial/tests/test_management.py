@@ -2,7 +2,7 @@ import tempfile,pathlib,sys,sqlite3,unittest,uuid,base64,struct,zlib
 from datetime import datetime,timezone,timedelta
 from contextlib import closing
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
-from core import Database,RuleError,SCHEMA,VERSION,ORG,STORE
+from core import Database,RuleError,SCHEMA,SCHEMA_V2,VERSION,ORG,STORE
 rid=lambda:str(uuid.uuid4())
 class Management(unittest.TestCase):
     def setUp(self):
@@ -61,6 +61,65 @@ class Management(unittest.TestCase):
     def test_reject_invalid_report_dates(self):
         for a,b in [('2026-02-30','2026-03-01'),('2026-01-01','2026-02-01'),('2026-02-01','2026-01-01')]:
             with self.assertRaises(RuleError):self.db.sales_report(a,b)
+    def count_data(self,db=None,p=None,counted=0,reason='Conferência fictícia'):
+        db=db or self.db;p=p or self.p;s=db.stock_snapshot(p['id'])
+        return {'id':p['id'],'expected':s['stock'],'stockVersion':s['stockVersion'],'revision':s['revision'],'counted':counted,'reason':reason}
+    def test_stock_count_negative_and_exact_idempotent_history(self):
+        sale=self.sale();d=self.count_data(counted=2500);key=rid()
+        r=self.db.count_stock(key,d);self.assertEqual(r,self.db.count_stock(key,d))
+        self.assertEqual((r['expected'],r['counted'],r['delta']),(-1000,2500,3500))
+        version=self.db.stock_snapshot(self.p['id'])['stockVersion']
+        exact=self.db.count_stock(rid(),self.count_data(counted=2500))
+        self.assertEqual(exact['delta'],0);self.assertEqual(self.db.stock_snapshot(self.p['id'])['stockVersion'],version)
+        history=self.db.stock_history(self.day,self.day,self.p['id'])
+        self.assertEqual(len(history['rows']),3);self.assertFalse(history['truncated'])
+        counts=self.db.stock_history(self.day,self.day,self.p['id'],'count')['rows']
+        self.assertCountEqual([x['delta'] for x in counts],[3500,0]);self.assertTrue(all(x['operator']=='operador-piloto' for x in counts))
+        self.assertEqual(self.db.state()['current']['gross'],sale['total'])
+        self.assertEqual(self.db.sales_report(self.day,self.day)['sales'],1)
+        restart=Database(self.path);restart.initialize();self.assertEqual(restart.stock_snapshot(self.p['id'])['stock'],2500)
+    def test_stock_concurrent_net_zero_revision_and_scope(self):
+        stale=self.count_data(counted=1000)
+        other=Database(self.path,terminal='PDV-02',operator='outro-op');other.initialize()
+        other.adjust(rid(),{'id':self.p['id'],'delta':1000,'reason':'Entrada'})
+        other.adjust(rid(),{'id':self.p['id'],'delta':-1000,'reason':'Saída'})
+        self.assertEqual(self.db.stock_snapshot(self.p['id'])['stock'],0)
+        with self.assertRaises(RuleError):self.db.count_stock(rid(),stale)
+        stale=self.count_data(counted=1000);p=self.db.catalog('7890003')[0]
+        self.db.save_product(rid(),{**p,'name':'Água 500 ml nova'})
+        with self.assertRaises(RuleError):self.db.count_stock(rid(),stale)
+        foreign=Database(self.path,org='another',store='another');foreign.initialize(seed=True)
+        with self.assertRaises(RuleError):foreign.stock_snapshot(self.p['id'])
+        with self.assertRaises(RuleError):foreign.count_stock(rid(),self.count_data())
+        self.assertEqual(foreign.stock_history(self.day,self.day,kind='count')['rows'],[])
+        for invalid in [-1,1000000001,True,1.5]:
+            with self.assertRaises(RuleError):self.db.count_stock(rid(),self.count_data(counted=invalid))
+        self.assertEqual(self.db.stock_snapshot(self.p['id'])['stock'],0)
+    def test_stock_count_atomic_rollback_and_history_limits(self):
+        with self.db.connect() as c:c.execute("CREATE TRIGGER count_fault BEFORE INSERT ON movements WHEN NEW.source='count' BEGIN SELECT RAISE(ABORT,'test'); END")
+        with self.assertRaises(sqlite3.IntegrityError):self.db.count_stock(rid(),self.count_data(counted=1000))
+        self.assertEqual(self.db.stock_history(self.day,self.day,self.p['id'],'count')['rows'],[])
+        with self.db.connect() as c:c.execute('DROP TRIGGER count_fault')
+        self.assertEqual(self.db.stock_snapshot(self.p['id'])['stock'],0)
+        for _ in range(201):self.db.count_stock(rid(),self.count_data())
+        r=self.db.stock_history(self.day,self.day,self.p['id'],'count');self.assertEqual(len(r['rows']),200);self.assertTrue(r['truncated'])
+        with self.assertRaises(RuleError):self.db.stock_history(self.day,self.day,kind='unknown')
+    def test_v2_to_v3_backup_preserves_brand_sales_purchase_and_ledger(self):
+        f=pathlib.Path(self.tmp.name)/'v2.sqlite'
+        with closing(sqlite3.connect(f)) as c:
+            c.execute('PRAGMA journal_mode=WAL');c.executescript(SCHEMA+SCHEMA_V2)
+            c.execute("INSERT INTO meta VALUES('format','anna-gc-pilot-v2')");c.execute("INSERT INTO meta VALUES('instance','old-v2')")
+            c.execute('INSERT INTO stores VALUES(?,?,?)',(ORG,STORE,'Mercado fictício'));c.execute("INSERT INTO products VALUES(?,?,?,?,?,?,?,?,1)",(ORG,STORE,'legacy','LEG','Legado',100,200,1));c.commit()
+        db=Database(f);product=db.catalog('LEG')[0];self.sale(db,product);db.purchase(rid(),self.purchase(p=product,update=False,document='NF-TESTE'))
+        db.initialize();self.assertEqual(db.state()['instance'],'old-v2');self.assertEqual(db.state()['store'],'Mercado fictício');self.assertEqual(db.state()['current']['gross'],200)
+        self.assertEqual(db.stock_snapshot('legacy')['stock'],1000);self.assertEqual(len(db.purchase_history(self.day,self.day)),1)
+        copies=list(f.parent.glob('v2.sqlite.pre-v024-*.sqlite'));self.assertEqual(len(copies),1)
+        with closing(sqlite3.connect(copies[0])) as c:
+            self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v2')
+            self.assertEqual(c.execute('SELECT count(*) FROM movements').fetchone()[0],2)
+            self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
+        db.initialize();self.assertEqual(len(list(f.parent.glob('v2.sqlite.pre-v024-*.sqlite'))),1)
+        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v3')
     def test_v1_migration_consistent_backup_and_preserves_sale_and_instance(self):
         # Create exact old schema and use legacy DB methods without calling v2 initialize.
         f=pathlib.Path(self.tmp.name)/'legacy.sqlite'

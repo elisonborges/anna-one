@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager
 
-VERSION='0.2.3'
+VERSION='0.2.4'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -104,6 +104,12 @@ CREATE TABLE IF NOT EXISTS purchase_items(org TEXT NOT NULL,store TEXT NOT NULL,
 CREATE INDEX IF NOT EXISTS sales_date ON sales(org,store,created_at,terminal,operator);
 CREATE INDEX IF NOT EXISTS purchase_date ON purchases(org,store,received_at);
 """
+# Count records preserve even exact counts. Movements are append-only and link to a count.
+SCHEMA_V3="""
+CREATE TABLE IF NOT EXISTS stock_counts(org TEXT NOT NULL,store TEXT NOT NULL,id TEXT NOT NULL,product TEXT NOT NULL,sku TEXT NOT NULL,name TEXT NOT NULL,expected INTEGER NOT NULL,counted INTEGER NOT NULL CHECK(counted>=0),delta INTEGER NOT NULL CHECK(delta=counted-expected),reason TEXT NOT NULL,at TEXT NOT NULL,operator TEXT NOT NULL,terminal TEXT NOT NULL,PRIMARY KEY(org,store,id),FOREIGN KEY(org,store,product) REFERENCES products(org,store,id));
+CREATE INDEX IF NOT EXISTS stock_count_date ON stock_counts(org,store,product,at);
+CREATE INDEX IF NOT EXISTS stock_movement_date ON movements(org,store,at);
+"""
 def day_range(start,end):
     try:
         a=date.fromisoformat(start);b=date.fromisoformat(end)
@@ -128,14 +134,14 @@ class Database:
             found=c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()
             if not found:
                 c.execute('PRAGMA journal_mode=WAL')
-                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+"INSERT INTO meta VALUES('format','anna-gc-pilot-v2');COMMIT;")
+                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+"INSERT INTO meta VALUES('format','anna-gc-pilot-v3');COMMIT;")
             else:
                 try: marker=c.execute("SELECT value FROM meta WHERE key='format'").fetchone()
                 except sqlite3.Error: raise RuleError('Banco não pertence ao piloto AnnA; não foi alterado.')
-                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2'),'Banco incompatível; não foi alterado.')
-                if marker[0]=='anna-gc-pilot-v1':
+                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3'),'Banco incompatível; não foi alterado.')
+                if marker[0]!='anna-gc-pilot-v3':
                     # SQLite backup API captures WAL-consistent snapshot. Unique name prevents overwriting prior backups.
-                    path=Path(self.path);backup=path.with_name(path.name+'.pre-v020-'+new_id()+'.sqlite')
+                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-')+new_id()+'.sqlite')
                     tmp=backup.with_suffix('.tmp')
                     try:
                         target=sqlite3.connect(tmp)
@@ -144,7 +150,7 @@ class Database:
                             require(target.execute('PRAGMA integrity_check').fetchone()[0]=='ok','Cópia anterior à atualização inválida.')
                         finally:target.close()
                         os.replace(tmp,backup)
-                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+"UPDATE meta SET value='anna-gc-pilot-v2' WHERE key='format';COMMIT;")
+                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+"UPDATE meta SET value='anna-gc-pilot-v3' WHERE key='format';COMMIT;")
                     except Exception:
                         if c.in_transaction:c.rollback()
                         if tmp.exists():tmp.unlink()
@@ -211,6 +217,45 @@ class Database:
             c.execute('INSERT INTO movements VALUES(?,?,?,?,?,?,?,?,?,?)',(*self.scope,rid,p['id'],delta,'adjustment',rid,1,reason,now()))
             return {'id':p['id'],'delta':delta,'stock':self.stock(c,p['id'])}
         return self.command('adjustment',rid,d,op)
+    def stock_snapshot(self,pid):
+        with self.connect() as c:
+            c.execute('BEGIN')
+            p=self.product(c,pid)
+            s=c.execute('SELECT COALESCE(sum(delta),0) stock,count(*) stock_version FROM movements WHERE org=? AND store=? AND product=?',(*self.scope,pid)).fetchone()
+            return {'id':p['id'],'sku':p['sku'],'name':p['name'],'stock':s['stock'],'stockVersion':s['stock_version'],'revision':p['revision']}
+    def count_stock(self,rid,d):
+        def op(c,rid,d):
+            p=self.product(c,d.get('id'))
+            # Check the ledger version as well as the balance, even when intervening movements net to zero.
+            state=c.execute('SELECT COALESCE(sum(delta),0) stock,count(*) stock_version FROM movements WHERE org=? AND store=? AND product=?',(*self.scope,p['id'])).fetchone()
+            expected=integer(d.get('expected'),-9_000_000_000_000,9_000_000_000_000)
+            require(expected==state['stock'] and integer(d.get('stockVersion'),0,9_000_000_000_000)==state['stock_version'] and integer(d.get('revision'),1)==p['revision'],'Saldo ou cadastro mudou. Consulte novamente e reconte antes de confirmar.')
+            counted=integer(d.get('counted'),0,1_000_000_000);reason=txt(d.get('reason'),'Motivo da conferência')
+            delta=counted-expected;stamp=now()
+            c.execute('INSERT INTO stock_counts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(*self.scope,rid,p['id'],p['sku'],p['name'],expected,counted,delta,reason,stamp,self.operator,self.terminal))
+            if delta:
+                c.execute('INSERT INTO movements VALUES(?,?,?,?,?,?,?,?,?,?)',(*self.scope,rid,p['id'],delta,'count',rid,1,reason,stamp))
+            return {'id':rid,'product':p['id'],'expected':expected,'counted':counted,'delta':delta,'stock':counted,'at':stamp}
+        return self.command('stock_count',rid,d,op)
+    def stock_history(self,start,end,pid='',kind=''):
+        a,b=day_range(start,end)
+        if pid:ident(pid)
+        require(kind in ('','seed','purchase','sale','adjustment','count'),'Tipo de movimento inválido.')
+        with self.connect() as c:
+            if pid:self.product(c,pid)
+            args=(*self.scope,a,b,pid,pid)
+            rows=c.execute("""
+                SELECT * FROM (
+                  SELECT m.id,m.product,p.sku,p.name,m.delta,m.source,m.source_id,m.reason,m.at,a.actor operator,a.terminal,NULL expected,NULL counted
+                  FROM movements m JOIN products p ON p.org=m.org AND p.store=m.store AND p.id=m.product
+                  LEFT JOIN audit a ON a.org=m.org AND a.store=m.store AND a.id=m.source_id
+                  WHERE m.org=? AND m.store=? AND m.at>=? AND m.at<? AND (?='' OR m.product=?) AND m.source<>'count'
+                  UNION ALL
+                  SELECT id,product,sku,name,delta,'count' source,id source_id,reason,at,operator,terminal,expected,counted
+                  FROM stock_counts WHERE org=? AND store=? AND at>=? AND at<? AND (?='' OR product=?)
+                ) WHERE (?='' OR source=?) ORDER BY at DESC,id DESC LIMIT 201
+            """,(*args,*args,kind,kind)).fetchall()
+            return {'rows':[dict(x) for x in rows[:200]],'truncated':len(rows)>200}
     def save_customer(self,rid,d):
         def op(c,rid,d):
             name=txt(d.get('name'),'Nome');cid=new_id();c.execute('INSERT INTO customers VALUES(?,?,?,?)',(*self.scope,cid,name));return {'id':cid,'name':name}

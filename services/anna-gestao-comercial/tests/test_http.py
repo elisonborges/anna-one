@@ -34,6 +34,21 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.get('/api/brand',data=d,origin='http://evil.invalid')[0],403)
         self.assertEqual(self.get('/api/brand',data=d)[0],200)
         self.assertEqual(json.loads(self.get('/api/state')[1])['store'],'Mercado fictício')
+    def test_stock_requires_token_origin_and_valid_snapshot(self):
+        p=self.db.catalog('7890003')[0]
+        path='/api/stock-snapshot?id='+p['id']
+        self.assertEqual(self.get(path,False)[0],401)
+        v=json.loads(self.get(path)[1]);self.assertEqual(v['stock'],0)
+        d={'id':str(uuid.uuid4()),'data':{'id':p['id'],'expected':v['stock'],'stockVersion':v['stockVersion'],'revision':v['revision'],'counted':2000,'reason':'Contagem fictícia'}}
+        self.assertEqual(self.get('/api/stock-count',False,data=d)[0],401)
+        self.assertEqual(self.get('/api/stock-count',data=d,origin='http://evil.invalid')[0],403)
+        self.assertEqual(self.get('/api/stock-count',data=d)[0],200)
+        self.assertEqual(json.loads(self.get(path)[1])['stock'],2000)
+        from datetime import datetime,timezone,timedelta
+        day=datetime.now(timezone(timedelta(hours=-3))).date().isoformat();history='/api/stock-history?start='+day+'&end='+day
+        self.assertEqual(self.get(history,False)[0],401)
+        self.assertEqual(self.get(history)[0],200)
+        d['id']=str(uuid.uuid4());self.assertEqual(self.get('/api/stock-count',data=d)[0],400)
     def test_no_duplicate_post(self):
         d={'id':str(uuid.uuid4()),'data':{'opening':500}}
         a=self.get('/api/open',data=d);b=self.get('/api/open',data=d);self.assertEqual(a[0],b[0]);self.assertEqual(json.loads(a[1]),json.loads(b[1]))

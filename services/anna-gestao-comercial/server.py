@@ -144,7 +144,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
             if u.path=='/api/receipt':
                 try:return self.send(200,active_db.receipt(q.get('code',[''])[0],admin=who['role']=='admin'))
                 except RuleError as e:return self.send(400,{'error':str(e)})
-            if u.path in ('/api/report','/api/purchases','/api/stock-snapshot','/api/stock-history','/api/sales-history','/api/sale-detail','/api/quotes','/api/quote-detail','/api/customers','/api/credit-account'):
+            if u.path in ('/api/report','/api/purchases','/api/stock-snapshot','/api/stock-history','/api/purchase-lots','/api/sales-history','/api/sale-detail','/api/quotes','/api/quote-detail','/api/customers','/api/credit-account'):
                 try:
                     a=q.get('start',[''])[0];b=q.get('end',[''])[0]
                     if u.path=='/api/customers':result=active_db.customer_search(q.get('q',[''])[0],q.get('pending',[''])[0]=='1')
@@ -159,6 +159,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
                     elif u.path=='/api/sales-history':result=active_db.sales_history(a,b,q.get('code',[''])[0])
                     elif u.path=='/api/sale-detail':result=active_db.sale_detail(q.get('id',[''])[0])
                     elif u.path=='/api/stock-snapshot':result=active_db.stock_snapshot(q.get('id',[''])[0])
+                    elif u.path=='/api/purchase-lots':result=active_db.purchase_lot_history(q.get('q',[''])[0],q.get('status',['all'])[0])
                     elif u.path=='/api/stock-history':result=active_db.stock_history(a,b,q.get('id',[''])[0],q.get('kind',[''])[0])
                     elif u.path=='/api/report':result=active_db.sales_report(a,b,q.get('terminal',[''])[0],q.get('operator',[''])[0])
                     else:result=active_db.purchase_history(a,b)

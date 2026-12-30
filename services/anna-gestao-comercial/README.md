@@ -1,4 +1,4 @@
-# AnnA Commerce — v0.2.11 (GC-05, piloto técnico)
+# AnnA Commerce — v0.2.12 (GC-01, piloto técnico)
 Base do Plano Diretor AO-GC-PD-001 v1.0, 29/12/2026. Módulo comercial operacional, não substitui AnnA Business. 
 **Este pacote é um piloto exclusivamente fictício, sem liberação de lojas, emissão fiscal, pagamento real ou cobrança.** Não use informações de clientes.
  
@@ -10,7 +10,7 @@ O ZIP portátil contém Python oficial embutido, SQLite e aplicação. Extraia t
 ## Identidade visual da loja (v0.2.3)
 Nome oficial aprovado: AnnA Commerce; frente de caixa AnnA Commerce PDV. Área Loja permite editar nome comercial (até 80 caracteres) e logomarca PNG/JPG/WebP; a imagem é redimensionada para PNG 96 × 96 no próprio dispositivo, sem upload externo. Nome e imagem são armazenados localmente e isolados por organização/loja, com fallback de inicial e sem alteração dos registros comerciais. A prévia usa somente sessionStorage. A configuração é uma função administrativa do piloto de operador único; a separação de permissões reais depende do provisionamento GC-01. Nenhuma migração de esquema foi necessária.
 
-## Prévia online contínua (v0.2.11)
+## Prévia online contínua (v0.2.12)
 Link: https://annaone.com.br/app/gestao-comercial/ . A página aponta para o mesmo HTML, CSS e JS utilizados pelo AnnA Commerce PDV local; não há cópia manual de telas. O caminho online seleciona exclusivamente `web/preview-api.mjs`, um simulador em memória/sessionStorage da aba com dados fictícios, sem chamadas ao backend, Neon, Portal, serviços financeiros ou WhatsApp. A identificação visual e o botão Reiniciar demonstração distinguem esse ambiente; a primeira abertura oferece um caixa fictício aberto e dois itens de exemplo. O simulador não substitui os testes de SQLite, consistência, recuperação, periféricos ou homologação presencial do programa instalado. Não inserir dados reais. Não integrar o link ao Hub de produção nem liberar clientes. Manter a prévia atualizada com a mesma interface a cada entrega; disponibilizar instalador para Elison apenas no marco final, conforme solicitado. O usuário não precisa baixar um ZIP a cada alteração.
 
 ## Frente de caixa v0.2.1
@@ -29,10 +29,15 @@ Python 3.11+ (biblioteca padrão), navegador existente e SQLite. Não requer Ele
 
 A aplicação é local, vinculada a 127.0.0.1, sem CORS e autenticada por token temporário gerado a cada execução (fragmento de URL, não logado pelo HTTP); usa somente um operador, loja e organização fictícios. O acesso por URL/token é exclusivamente para validar o MVP. Login central Portal, provisionamento offline assinado, perfis operacionais reais, credenciais individuais e revogação são requisitos anteriores ao piloto com terceiros. Não publicar o servidor na LAN/Internet nesta versão.
  
+## Operadores e permissões locais de piloto (v0.2.12)
+- Administrador fictício entra pelo link privado gerado no terminal. Loja → Operadores permite criar código e PIN de 6–12 dígitos para cada caixa, desativar/reativar ou redefinir PIN (revogação das sessões anteriores; turno aberto precisa ser encerrado pelo operador). PIN local derivado com scrypt e salt individual, sem registro de PIN em comandos/auditoria; sessões aleatórias em memória, expiração e limite de tentativas. O servidor continua somente localhost.
+- Operadores têm Venda, Caixa, Fiado e Orçamentos; o servidor nega cadastro/preço/estoque/compra, cancelamento de orçamento/devoluções, relatórios gerenciais, backup e configuração. Catálogo para operador não inclui custo. A venda/turno é atribuída ao operador autenticado; outro operador não pode assumir o caixa aberto. Operação incerta só pode ser recuperada pelo mesmo operador. Cadastros e PINs nesta fase são **exclusivamente fictícios**; autenticação simulada na prévia (sem dados reais).
+- Migração v8→v9 aditiva com backup `.pre-v0212-*.sqlite`. Cópias protegidas v8 continuam recuperáveis em banco separado com migração na abertura. Provisionamento assinado pelo Portal/Master, perfis reais e política de PIN/credencial ainda precisam de implantação e homologação antes de liberar terceiros; não há login produtivo paralelo nem acesso por rede nesta fase.
+
 ## Cópias protegidas e recuperação separada (v0.2.11)
 - Em Loja → Segurança e recuperação, gere o arquivo .annabackup, que contém snapshot consistente SQLite (inclui WAL confirmado), conferência de estrutura/integridade/relações, criptografia AES-GCM-256 nativa do navegador e duas chaves aleatórias independentes para recuperar a chave de dados. As chaves são exibidas uma vez, não armazenadas no arquivo ou na aplicação; guarde em locais distintos. Perder as duas impede recuperar. Não compartilhe banco/chaves. Limite de 64 MB no piloto; bases maiores exigirão procedimento assistido.
 - Recuperação exige arquivo e uma chave; valida autenticação criptográfica, formato, schema exato, loja, versão, integridade e chaves estrangeiras. Cria arquivo único em `recovery/AnnA-recovery-*.sqlite`, sem sobrescrever o banco ativo, nem apagar registros. Encerre o servidor antes de usar o banco recuperado com `--data`; confira e mantenha o original. Não executa recuperação em produção automaticamente. Cópias de migrações anteriores continuam locais, não compartilháveis.
-- Prévia online usa conteúdo fictício isolado e permite demonstrar criptografia e conferência; nunca gera SQLite real nem substitui a sessão. Não há upload remoto, credenciais, dados reais ou custos. Configuração administrativa ainda piloto de operador único; controle de papéis e cópia física/recuperação institucional pendentes.
+- Prévia online usa conteúdo fictício isolado e permite demonstrar criptografia e conferência; nunca gera SQLite real nem substitui a sessão. Não há upload remoto, credenciais, dados reais ou custos. Configuração administrativa piloto; papéis locais na v0.2.12, cópia física/recuperação institucional pendentes.
 
 ## Reembolso de fiado recebido (v0.2.10)
 - Para devolver uma venda fiada, o saldo em aberto tem prioridade sobre o reembolso de recebimentos já registrados. Valores pagos anteriormente podem ser reembolsados pelos meios em que foram recebidos, com limites por alocação de recibo e venda. Em venda mista, pagamentos imediatos e recebimentos de fiado são reconciliados separadamente; o sistema não duplica o estorno. Mudanças de recebimentos durante a devolução exigem nova consulta.

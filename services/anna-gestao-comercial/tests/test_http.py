@@ -9,7 +9,7 @@ class HTTP(unittest.TestCase):
     def tearDown(self):self.s.shutdown();self.s.server_close();self.t.join();self.tmp.cleanup()
     def get(self,path,token=True,data=None,origin=None,host=None):
         h={}
-        if token:h['Authorization']='Bearer fixture-secret'
+        if token:h['Authorization']='Bearer '+(token if isinstance(token,str) else 'fixture-secret')
         if data is not None:h.update({'Content-Type':'application/json','Origin':origin or self.base})
         if host:h['Host']=host
         try:
@@ -84,6 +84,50 @@ class HTTP(unittest.TestCase):
         self.assertEqual(upload(False)[0],401);self.assertEqual(upload(origin='http://evil.invalid')[0],403)
         status,r=upload();self.assertEqual(status,200);self.assertFalse(r['activeDatabaseChanged'])
         self.assertEqual(self.db.state()['store'],'Loja fictícia')
+    def test_cashier_permissions_sessions_and_shift_ownership(self):
+        op={'code':'caixa01','name':'Operador fictício','pin':'123456'}
+        self.assertEqual(self.get('/api/operator-create',False,data=op)[0],401)
+        self.assertEqual(self.get('/api/operator-create',data=op,origin='http://evil.invalid')[0],403)
+        code,raw=self.get('/api/operator-create',data=op);self.assertEqual(code,200);record=json.loads(raw)
+        self.assertNotIn(b'123456',raw);self.assertNotIn(b'pin_hash',raw)
+        self.assertEqual(self.get('/api/login',False,data={'code':'caixa01','pin':'999999'})[0],401)
+        code,raw=self.get('/api/login',False,data={'code':'caixa01','pin':'123456'});self.assertEqual(code,200);token=json.loads(raw)['token']
+        state=json.loads(self.get('/api/state',token)[1]);self.assertEqual(state['role'],'cashier');self.assertEqual(state['operator'],'pdv-user-caixa01')
+        code,raw=self.get('/api/catalog',token);self.assertEqual(code,200);self.assertNotIn('cost',json.loads(raw)[0])
+        for path in ['/api/backup','/api/operators','/api/report','/api/stock-history','/api/sales-history','/api/purchases']:
+            self.assertEqual(self.get(path,token)[0],403,path)
+        for path in ['/api/product','/api/adjust','/api/stock-count','/api/return','/api/brand','/api/purchase','/api/operator-create','/api/operator-update','/api/quote-cancel']:
+            self.assertEqual(self.get(path,token,data={})[0],403,path)
+        self.assertEqual(self.get('/api/state','not-a-session')[0],401)
+        sh=self.db.open(str(uuid.uuid4()),{'opening':0})
+        occupied=json.loads(self.get('/api/state',token)[1]);self.assertTrue(occupied['occupied']);self.assertIsNone(occupied['current'])
+        data={'id':str(uuid.uuid4()),'data':{'shift':sh['shift'],'counted':0}}
+        self.assertEqual(self.get('/api/close',token,data=data)[0],400)
+        self.db.close(str(uuid.uuid4()),{'shift':sh['shift'],'counted':0})
+        code,raw=self.get('/api/open',token,data={'id':str(uuid.uuid4()),'data':{'opening':100}});self.assertEqual(code,200);shift=json.loads(raw)
+        self.assertEqual(shift['operator'],'pdv-user-caixa01')
+        self.assertEqual(self.get('/api/operator-update',data={'code':'caixa01','revision':record['revision'],'action':'disable'})[0],400)
+        p=self.db.catalog('7890003')[0]
+        sale={'id':str(uuid.uuid4()),'data':{'shift':shift['shift'],'items':[{'id':p['id'],'qty':1000,'revision':p['revision']}],'payments':[{'method':'dinheiro','amount':250}],'cashReceived':250}}
+        self.assertEqual(self.get('/api/sale',token,data=sale)[0],200)
+        self.assertEqual(self.get('/api/close',token,data={'id':str(uuid.uuid4()),'data':{'shift':shift['shift'],'counted':350}})[0],200)
+        self.assertEqual(self.get('/api/operator-update',data={'code':'caixa01','revision':record['revision'],'action':'disable'})[0],200)
+        self.assertEqual(self.get('/api/state',token)[0],401)
+        self.assertEqual(self.get('/api/login',False,data={'code':'caixa01','pin':'123456'})[0],401)
+        with self.db.connect() as c:self.assertEqual(c.execute('SELECT operator FROM sales').fetchone()[0],'pdv-user-caixa01')
+    def test_operator_pin_reset_revokes_session_and_rate_limit(self):
+        code,r=self.get('/api/operator-create',data={'code':'caixa02','name':'Outro fictício','pin':'123456'})
+        self.assertEqual(code,200);rev=json.loads(r)['revision']
+        code,r=self.get('/api/login',False,data={'code':'caixa02','pin':'123456'});self.assertEqual(code,200);token=json.loads(r)['token']
+        self.assertEqual(self.get('/api/operator-update',data={'code':'caixa02','revision':rev,'action':'reset-pin','pin':'987654'})[0],200)
+        self.assertEqual(self.get('/api/state',token)[0],401)
+        for _ in range(5):self.assertEqual(self.get('/api/login',False,data={'code':'caixa02','pin':'123456'})[0],401)
+        self.assertEqual(self.get('/api/login',False,data={'code':'caixa02','pin':'987654'})[0],429)
+        with self.db.connect() as c:
+            row=c.execute('SELECT salt,pin_hash FROM local_operators WHERE code=?',('caixa02',)).fetchone()
+            self.assertEqual(len(row['salt']),16);self.assertEqual(len(row['pin_hash']),32)
+            self.assertNotEqual(row['pin_hash'],b'987654')
+            self.assertEqual(c.execute('SELECT count(*) FROM operator_events').fetchone()[0],2)
     def test_no_duplicate_post(self):
         d={'id':str(uuid.uuid4()),'data':{'opening':500}}
         a=self.get('/api/open',data=d);b=self.get('/api/open',data=d);self.assertEqual(a[0],b[0]);self.assertEqual(json.loads(a[1]),json.loads(b[1]))

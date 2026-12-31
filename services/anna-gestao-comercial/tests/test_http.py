@@ -1,7 +1,7 @@
 import unittest, tempfile, pathlib, sys, threading, json, urllib.request, urllib.error, uuid, ssl, ipaddress, shutil, subprocess
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 from core import Database
-from server import make_server, validate_lan
+from server import make_server, validate_lan, PrivateBalanceAccess
 class HTTP(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.db=Database(pathlib.Path(self.tmp.name)/'pilot.sqlite');self.db.initialize(seed=True)
@@ -17,6 +17,50 @@ class HTTP(unittest.TestCase):
         except urllib.error.HTTPError as e:
             try:return e.code,e.read()
             finally:e.close()
+    def test_private_balance_temporary_scoped_and_current(self):
+        rid=lambda:str(uuid.uuid4())
+        first=self.db.save_customer(rid(),{'name':'Cliente fictício A','phone':'86999990000'})['id']
+        second=self.db.save_customer(rid(),{'name':'Cliente fictício B'})['id']
+        self.db.save_opening_credit(rid(),{'customer':first,'amount':1500,'cutoff':'2026-01-01','confirmed':True})
+        self.db.save_opening_credit(rid(),{'customer':second,'amount':9000,'cutoff':'2026-01-01','confirmed':True})
+        issue={'customer':first,'minutes':15,'confirmed':True}
+        self.assertEqual(self.get('/api/private-access-issue',False,data=issue)[0],401)
+        self.assertEqual(self.get('/api/private-access-issue',data={**issue,'confirmed':False})[0],400)
+        status,raw=self.get('/api/private-access-issue',data=issue);self.assertEqual(status,200);code=json.loads(raw)['code']
+        self.assertEqual(self.get('/api/private-balance',False,data={'code':code},origin='https://example.com')[0],403)
+        self.assertEqual(self.get('/api/private-balance',False,data={'code':code,'customer':second})[0],400)
+        self.assertEqual(self.get('/api/credit-account?id='+first,code)[0],401)
+        status,raw=self.get('/api/private-balance',False,data={'code':code});self.assertEqual(status,200)
+        r=json.loads(raw);self.assertEqual(r['balance'],1500);self.assertEqual(r['customer'],'Cliente fictício A');self.assertNotIn(first,raw.decode());self.assertNotIn('86999990000',raw.decode());self.assertNotIn('Cliente fictício B',raw.decode())
+        sh=self.db.open(rid(),{'opening':0});self.db.settle_credit(rid(),{'shift':sh['shift'],'customer':first,'expectedBalance':1500,'amount':500,'method':'dinheiro'})
+        self.assertEqual(json.loads(self.get('/api/private-balance',False,data={'code':code})[1])['balance'],1000)
+        new=json.loads(self.get('/api/private-access-issue',data=issue)[1])['code'];self.assertNotEqual(new,code)
+        self.assertEqual(self.get('/api/private-balance',False,data={'code':code})[0],401)
+        self.assertEqual(self.get('/api/private-access-revoke',data={'customer':first})[0],200)
+        self.assertEqual(self.get('/api/private-balance',False,data={'code':new})[0],401)
+        self.assertEqual(self.get('/api/operator-create',data={'code':'cash-private','name':'Caixa fictício','pin':'123456'})[0],200)
+        cashier=json.loads(self.get('/api/login',False,data={'code':'cash-private','pin':'123456'})[1])['token']
+        self.assertEqual(self.get('/api/private-access-issue',cashier,data=issue)[0],403)
+        self.assertEqual(self.get('/api/private-access-revoke',cashier,data={'customer':first})[0],403)
+        self.assertEqual(self.get('/consulta-particular.html',False)[0],200)
+    def test_private_balance_expiry_hash_and_attempt_limit(self):
+        cid=self.db.save_customer(str(uuid.uuid4()),{'name':'Fictício'})['id'];t=[10]
+        broker=PrivateBalanceAccess(self.db,clock=lambda:t[0],wall=lambda:10000+t[0])
+        code=broker.issue(cid,15,True)['code']
+        self.assertEqual(broker.inspect(code)[1],200);self.assertNotIn(code,str(broker.records))
+        t[0]+=901;self.assertEqual(broker.inspect(code)[1],401);self.assertEqual(broker.records,{})
+        for i in range(59):broker.inspect('invalid')
+        self.assertEqual(broker.inspect('invalid')[1],429)
+        t[0]+=61;self.assertEqual(broker.inspect('invalid')[1],401)
+    def test_private_balance_managed_pilot_is_disabled(self):
+        managed=make_server(self.db,'fixture-secret',grant_guard=object());thread=threading.Thread(target=managed.serve_forever,daemon=True);thread.start();old=self.base
+        try:
+            self.base=f'http://127.0.0.1:{managed.server_port}'
+            self.assertEqual(self.get('/consulta-particular.html',False)[0],404)
+            self.assertEqual(self.get('/api/private-balance',False,data={'code':'x'*43})[0],404)
+            self.assertEqual(self.get('/api/private-access-issue',data={'customer':'fake','minutes':15,'confirmed':True})[0],403)
+        finally:
+            self.base=old;managed.shutdown();managed.server_close();thread.join()
     def test_contingency_catalog_is_scoped_minimized_readonly(self):
         self.assertEqual(self.get('/api/contingency-catalog',False)[0],401)
         before=self.db.state();status,raw=self.get('/api/contingency-catalog');self.assertEqual(status,200);d=json.loads(raw)

@@ -1,0 +1,9 @@
+# Recuperação isolada AnnA Food · Piloto 0.0.21
+Em computador institucional, preserve a base original. O laboratório nunca usa credenciais Neon, DATABASE_URL, rede ou a base de produção. Instale as dependências do repositório uma vez em ambiente autorizado (Node.js 24 e npm ci na pasta services/anna-food). Depois pode executar sem internet:
+```
+cd services/anna-food
+node tools/recover.mjs CAMINHO_DA_COPIA.anna-backup.json NOVO_DIRETORIO_LOCAL
+```
+A chave é digitada no próprio terminal, sem exibição ou argumento de comando. O arquivo e a chave não são enviados. O diretório de destino deve ser inexistente; nunca use o diretório original. A ferramenta recria as tabelas e relacionamentos e compara o conteúdo anterior com a cópia recuperada. As chaves de administrador ou Master podem ser usadas independentemente. Se falhar, preserve o original e o diretório parcialmente criado como evidência; use novo diretório numa tentativa posterior. O resultado verificado enumera os grupos e confirma que não há unidade ativa, convites de cliente ou concessões de equipe. Atores excluídos são substituídos por um identificador sintético; tokens originais, permissões e credenciais não são restaurados. O QR histórico recebe um hash aleatório não utilizável e a cozinha fica inativa. 
+## Falha de rede
+Antes ou durante uma queda, o painel de cozinha permite salvar a última fila confirmada em HTML autônomo, para abrir localmente e consultar/imprimir sem internet. Tem horário de captura e rótulo de contingência. Ações online ficam bloqueadas quando a conexão falha; não existe confirmação offline de pedidos/recebimentos. Na reconexão, compare a fila e registros manuais com o servidor e só então confirme etapas pendentes. Homologação física, reconciliação de dispositivos, operação local independente e recuperação de produção requerem aceite Master.

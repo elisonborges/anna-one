@@ -1,0 +1,11 @@
+# Cloud receiver reserved for the synthetic homologation branch only.
+# Do not deploy or enable without separate authorized secret setup and controls.
+name = "anna-commerce-sync-lab"
+main = "cloud.mjs"
+compatibility_date = "2026-12-31"
+workers_dev = false
+keep_vars = true
+[vars]
+PILOT_ENABLED = "false"
+# Secrets (not in source): LAB_DATABASE_URL, LAB_ACK_PRIVATE_JWK, LAB_BEARER.
+# The adapter refuses hosts other than the designated Neon test branch.

@@ -274,4 +274,17 @@ test('conferência de histórico completo: caixa, estornos, mesas, divisão e pr
  const fixtures=[['90000000-0000-4000-8000-000000000001',{payments:4,orders:1}],['90000000-0000-4000-8000-000000000002',{comandas:1,splits:1,payments:1}],['60000000-0000-4000-8000-000000000001',{recipes:2,plans:1}]];
  for(const [id,expected] of fixtures){const c=(await(await call('/v1/admin/catalog')).json()).units.find(x=>x.id===id);assert.equal((await call('/v1/admin/backup?unit='+id)).status,404);assert.equal((await call('/v1/admin/catalog/save',{id,slug:c.slug,active:false,revision:c.revision,menu:{...c.menu,accepting:false,revision:c.revision+1}})).status,200);const r=await call('/v1/admin/backup?unit='+id);assert.equal(r.status,200);const p=await r.json(),{archive,keys}=await sealArchive(p);const got=await openArchive(archive,keys[1]);for(const [k,n] of Object.entries(expected))assert.equal(got.records[k].length,n);assert.deepEqual(got,p);assert.deepEqual((await(await call('/v1/admin/backup?unit='+id)).json()).records,p.records);}
 });
+test('cozinha: setor e meta imutáveis, prioridade por hora e preparo real',async()=>{
+ const u=crypto.randomUUID(),base='/v1/admin/',m=menu(1,'Cozinha fictícia prioridades');m.accepting=true;m.fulfillment={pickup:true,delivery:true,deliveryFeeCents:0,scheduled:true};m.items[0].station='kitchen';m.items[0].prepMinutes=35;m.items.push({...structuredClone(m.items[0]),id:'b',title:'Bebida fictícia',station:'drinks',prepMinutes:5});
+ const p={id:u,slug:'cozinha-ficticia-prioridade',active:true,revision:0,menu:m};
+ assert.equal((await call(base+'catalog/save',{...p,menu:{...m,items:[{...m.items[0],station:'invalid'}]}})).status,400);
+ assert.equal((await call(base+'catalog/save',{...p,menu:{...m,items:[{...m.items[0],prepMinutes:181}]}})).status,400);
+ assert.equal((await call(base+'catalog/save',p)).status,200);
+ const a={unitId:u,requestId:crypto.randomUUID(),revision:1,channel:'pickup',lines:[{itemId:'q',variantId:'m',quantity:1,choices:{},note:''}]},b={...a,requestId:crypto.randomUUID(),lines:[{...a.lines[0],itemId:'b'}]};
+ const ra=await call(base+'pilot-orders/submit',a),rb=await call(base+'pilot-orders/submit',b);assert.equal(ra.status,200);assert.equal(rb.status,200);assert.equal((await ra.json()).order.quote.items[0].prepMinutes,35);assert.equal((await rb.json()).order.quote.items[0].station,'drinks');
+ const next={...m,revision:2,items:m.items.map(x=>({...x,prepMinutes:1,station:'desserts'}))};assert.equal((await call(base+'catalog/save',{...p,revision:1,menu:next})).status,200);
+ let q=(await(await call(base+'pilot-orders?unit='+u+'&view=active')).json()).orders;assert.equal(q[0].id,b.requestId);assert.equal(q[1].quote.items[0].prepMinutes,35);assert.equal(q[0].quote.items[0].station,'drinks');
+ for(const [version,status] of [[1,'confirmed'],[2,'preparing']])assert.equal((await call(base+'pilot-orders/status',{unitId:u,id:b.requestId,version,status})).status,200);
+ q=(await(await call(base+'pilot-orders?unit='+u+'&view=active')).json()).orders;assert.ok(q.find(x=>x.id===b.requestId).preparingAt);
+});
 test.after(()=>db.close());

@@ -275,3 +275,6 @@ Documentação do candidato: [manual operacional e fluxos](docs/MANUAL-OPERACION
 
 ## Assistente de instalação (v0.2.46)
 Na primeira abertura escolha **Computador único**, **Servidor + caixa** ou **Somente caixa**. O modo cliente abre o servidor HTTPS privado sem criar banco local; os outros modos utilizam a base local já existente. Encerre a versão anterior, faça backup e use `CONFIGURAR-PDV.cmd` para alterar a configuração. A instalação não cria certificados confiáveis nem regras de firewall; a preparação TLS/rede deve ser feita pelo responsável técnico. Veja [roteiro do assistente](docs/ASSISTENTE-INSTALACAO.md) e [qualificação de múltiplos PDVs](docs/HOMOLOGACAO-MULTIPLOS-PDVS.md). Prévia visual: https://annaone.com.br/services/anna-gestao-comercial/web/setup.html (não executa instalação). Somente dados fictícios.
+
+## Contingência de reinício (v0.2.47)
+Sessão invalidada após reinício do servidor: o carrinho sem envio é guardado no escopo de banco/operador/PDV antes de solicitar novo acesso; operação incerta permanece com o identificador original. Se a gravação falhar, preservar a aba e não recarregar até conseguir salvar. Consulte [roteiro de contingência](docs/CONTINGENCIA-INTERRUPCAO.md). Testes exercitam interrupção abrupta antes e depois do COMMIT e retorno de clientes; rede/energia/hardware reais ainda pendentes.

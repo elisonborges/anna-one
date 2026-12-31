@@ -7,6 +7,12 @@ const list=(a,max=99)=>Array.isArray(a)&&a.length<=max?a:invalid('Lista inválid
 const id=x=>isIdentifier(x)?x:invalid('Identificador inválido');
 const distinct=(a)=>{if(new Set(a.map(x=>x.id)).size!==a.length)invalid('Identificador repetido');return a};
 const freeze=x=>{if(x&&typeof x==='object'){Object.values(x).forEach(freeze);Object.freeze(x)}return x};
+const optionalText=(x,max)=>x==null||x===''?'':str(x,max);
+const picture=x=>{if(x==null||x==='')return '';if(typeof x!=='string'||x.length>32768||!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(x)||x.slice(23).length%4!==0)invalid('Imagem JPEG inválida ou muito grande.');return x};
+const isoDate=x=>{if(typeof x!=='string'||!/^20\d{2}-\d{2}-\d{2}$/.test(x))invalid('Data inválida.');const d=new Date(x+'T12:00:00Z');if(!Number.isFinite(+d)||d.toISOString().slice(0,10)!==x)invalid('Data inválida.');return x};
+const interval=x=>{if(!x||typeof x.enabled!=='boolean')invalid('Horário inválido.');const open=clockMinutes(x.open),close=clockMinutes(x.close);if(open>=close)invalid('Horário inválido.');return {enabled:x.enabled,open:x.open,close:x.close}};
+const schedule=x=>{if(x==null)return undefined;if(!x||!Array.isArray(x.week)||x.week.length!==7)invalid('Configure os sete dias da semana.');const week=x.week.map(interval);const exceptions=list(x.exceptions??[],60).map(e=>({date:isoDate(e.date),...interval(e)}));if(new Set(exceptions.map(e=>e.date)).size!==exceptions.length)invalid('Data especial repetida.');return {week,exceptions}};
+export function foodHours(menu,date){if(!menu.schedule)return {enabled:true,open:menu.open,close:menu.close};const day=isoDate(date);return menu.schedule.exceptions.find(e=>e.date===day)??menu.schedule.week[new Date(day+'T12:00:00Z').getUTCDay()];}
 export function validateMenu(input){
  const revision=int(input.revision,1,Number.MAX_SAFE_INTEGER,'Revisão inválida'),name=str(input.name,80);
  const color=x=>typeof x==='string'&&/^#[0-9a-f]{6}$/i.test(x)?x:invalid('Cor inválida');
@@ -16,16 +22,16 @@ export function validateMenu(input){
   if(!categories.some(c=>c.id===x.category))invalid('Categoria inválida');
   const variants=distinct(list(x.variants,12).map(v=>({id:id(v.id),title:str(v.title,60),priceCents:cents(v.priceCents)})));if(!variants.length)invalid('Cadastre um tamanho ou opção');
   const groups=distinct(list(x.groups??[],12).map(g=>{const options=distinct(list(g.options,30).map(o=>({id:id(o.id),title:str(o.title,60),extraCents:cents(o.extraCents)})));const min=int(g.min,0,options.length),max=int(g.max,min,options.length);return {id:id(g.id),title:str(g.title,60),min,max,options}}));
-  return {id:id(x.id),category:x.category,title:str(x.title,80),description:typeof x.description==='string'&&x.description.length<=160?x.description:invalid('Descrição inválida'),available:x.available===true,quantity:int(x.quantity,0,9999),variants,groups};
+  return {id:id(x.id),category:x.category,title:str(x.title,80),...(x.photo?{photo:picture(x.photo)}:{}),description:typeof x.description==='string'&&x.description.length<=160?x.description:invalid('Descrição inválida'),available:x.available===true,quantity:int(x.quantity,0,9999),variants,groups};
  }));
- return freeze({revision,name,primary:color(input.primary),secondary:color(input.secondary),open:input.open,close:input.close,accepting:input.accepting===true,categories,items});
+ const logo=picture(input.logo),instagram=optionalText(input.instagram,30),phone=optionalText(input.phone,16),hours=schedule(input.schedule);if(instagram&&!/^[A-Za-z0-9._]{1,30}$/.test(instagram))invalid('Informe somente o usuário do Instagram.');if(phone&&!/^\+?[0-9]{10,15}$/.test(phone))invalid('Telefone inválido. Use DDD e número, somente dígitos.');const fulfillment=input.fulfillment==null?undefined:(()=>{const f=input.fulfillment;if(!f||typeof f.pickup!=='boolean'||typeof f.delivery!=='boolean'||!f.pickup&&!f.delivery)invalid('Selecione uma modalidade.');return {pickup:f.pickup,delivery:f.delivery,deliveryFeeCents:cents(f.deliveryFeeCents)};})();return freeze({revision,name,...(logo?{logo}:{}),...(instagram?{instagram}:{}),...(phone?{phone}:{}),...(hours?{schedule:hours}:{}),...(fulfillment?{fulfillment}:{}),primary:color(input.primary),secondary:color(input.secondary),open:input.open,close:input.close,accepting:input.accepting===true,categories,items});
 }
 export function quoteFood(menu,request){
  const m=validateMenu(menu);if(m.revision!==request.revision)invalid('Cardápio mudou. Confira novamente.');
  if(!m.accepting)invalid('Pedidos pausados.');
- const now=clockMinutes(request.time);if(now<clockMinutes(m.open)||now>=clockMinutes(m.close))invalid('Fora do horário de atendimento.');
+ const now=clockMinutes(request.time),hours=foodHours(m,request.date);if(!hours.enabled||now<clockMinutes(hours.open)||now>=clockMinutes(hours.close))invalid('Fora do horário de atendimento.');
  if(!['pickup','delivery','table','counter'].includes(request.channel))invalid('Canal inválido.');
- const shipping=request.channel==='delivery'?cents(request.deliveryFeeCents):0;
+ if(m.fulfillment&&['pickup','delivery'].includes(request.channel)&&!m.fulfillment[request.channel])invalid('Modalidade indisponível.');const shipping=request.channel==='delivery'?cents(m.fulfillment?.deliveryFeeCents??request.deliveryFeeCents):0;
  const lines=list(request.lines,40);if(!lines.length)invalid('Seu pedido está vazio.');
  const quantities=new Map();const items=lines.map(line=>{
   const item=m.items.find(x=>x.id===line.itemId);if(!item||!item.available)invalid('Item indisponível.');

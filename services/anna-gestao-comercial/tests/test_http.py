@@ -17,6 +17,29 @@ class HTTP(unittest.TestCase):
         except urllib.error.HTTPError as e:
             try:return e.code,e.read()
             finally:e.close()
+    def test_auto_material_http_admin_and_guard(self):
+        from test_auto_materials import packet
+        rid=lambda:str(uuid.uuid4())
+        p=self.db.save_product(rid(),dict(sku='AUTO-DEMO-0001',name='Peça fictícia 0001',cost=2000,price=4500,unit='un'))
+        self.db.adjust(rid(),dict(id=p['id'],delta=1000,reason='Peça fictícia'))
+        raw=packet(p)
+        self.assertEqual(self.get('/api/auto-materials',False)[0],401)
+        self.assertEqual(self.get('/api/auto-material-enable',data={'id':rid(),'data':{'enabled':True,'revision':0}},origin='https://example.com')[0],403)
+        self.assertFalse(json.loads(self.get('/api/auto-materials')[1])['enabled'])
+        self.assertEqual(self.get('/api/operator-create',data={'code':'auto_staff','name':'Caixa fictício','pin':'123456'})[0],200)
+        _,r=self.get('/api/login',False,data={'code':'auto_staff','pin':'123456'});cashier=json.loads(r)['token']
+        self.assertEqual(self.get('/api/auto-materials',cashier)[0],403)
+        self.assertEqual(self.get('/api/auto-material-preview',cashier,data=raw)[0],403)
+        self.assertEqual(self.get('/api/auto-material-enable',cashier,data={'id':rid(),'data':{'enabled':True,'revision':0}})[0],403)
+        self.assertEqual(self.get('/api/auto-material-enable',data={'id':rid(),'data':{'enabled':True,'revision':0}})[0],200)
+        self.assertTrue(json.loads(self.get('/api/auto-material-preview',data=raw)[1])['canReserve'])
+        self.assertEqual(self.get('/api/auto-material-reserve',cashier,data={'id':rid(),'data':raw})[0],403)
+        status,r=self.get('/api/auto-material-reserve',data={'id':rid(),'data':raw});self.assertEqual(status,200);batch=json.loads(r)['id']
+        cat=json.loads(self.get('/api/catalog?q=AUTO-DEMO-0001',cashier)[1])[0];self.assertEqual((cat['stock'],cat['reserved'],cat['available']),(1000,1000,0));self.assertNotIn('cost',cat)
+        self.assertEqual(self.get('/api/auto-material-close',cashier,data={'id':rid(),'data':{'batch':batch,'action':'consumed'}})[0],403)
+        self.assertEqual(self.get('/api/auto-material-close',data={'id':rid(),'data':{'batch':batch,'action':'released'}})[0],200)
+        self.assertEqual(self.get('/api/auto-material-enable',data={'id':rid(),'data':{'enabled':False,'revision':1}})[0],200)
+        with self.db.connect() as c:self.assertEqual(c.execute('SELECT count(*) FROM sales').fetchone()[0],0)
     def test_food_preview_http_offline_and_role(self):
         self.assertEqual(self.get('/api/food-preview-destination',False,data={})[0],401)
         self.assertEqual(self.get('/api/food-preview-destination',data={},origin='https://example.com')[0],403)
@@ -223,7 +246,17 @@ class HTTP(unittest.TestCase):
             try:
                 with urllib.request.urlopen(urllib.request.Request(self.base+'/api/backup-recovery',data=raw,headers=headers)) as r:return r.status,json.loads(r.read())
             except urllib.error.HTTPError as e:return e.code,json.loads(e.read())
-        self.assertEqual(upload(False)[0],401);self.assertEqual(upload(origin='http://evil.invalid')[0],403)
+        # The server deliberately rejects unauthorized uploads before reading their body.
+        # Verify early rejection by sending only headers, avoiding TCP BrokenPipe on larger backups.
+        import http.client
+        def early_rejection(token,origin):
+            h=http.client.HTTPConnection('127.0.0.1',self.s.server_port,timeout=5)
+            try:
+                h.putrequest('POST','/api/backup-recovery');h.putheader('Content-Type','application/octet-stream');h.putheader('Origin',origin);h.putheader('Content-Length',str(len(raw)))
+                if token:h.putheader('Authorization','Bearer fixture-secret')
+                h.endheaders();res=h.getresponse();res.read();return res.status
+            finally:h.close()
+        self.assertEqual(early_rejection(False,self.base),401);self.assertEqual(early_rejection(True,'http://evil.invalid'),403)
         status,r=upload();self.assertEqual(status,200);self.assertFalse(r['activeDatabaseChanged'])
         self.assertEqual(self.db.state()['store'],'Loja fictícia')
     def test_cashier_permissions_sessions_and_shift_ownership(self):

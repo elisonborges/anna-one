@@ -24,7 +24,7 @@ def export_reference(path):
         db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
         marker = db.execute("SELECT value FROM meta WHERE key='format'").fetchone()
-        if not marker or marker[0] != "anna-gc-pilot-v16":
+        if not marker or marker[0] not in ("anna-gc-pilot-v16","anna-gc-pilot-v17"):
             raise ValueError("Somente a base-piloto Commerce compatível pode ser consultada.")
         rows = db.execute("""SELECT p.id,p.sku,p.name,p.price,p.revision,
             COALESCE(u.value,'un') unit, COALESCE(sum(m.delta),0) stock, count(m.id) stock_version

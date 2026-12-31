@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager, closing
 
-VERSION='0.2.52'
+VERSION='0.2.53'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -182,6 +182,13 @@ SCHEMA_V16="""
 CREATE TABLE IF NOT EXISTS return_lot_allocations(org TEXT NOT NULL,store TEXT NOT NULL,return_id TEXT NOT NULL,sale TEXT NOT NULL,line INTEGER NOT NULL,lot_seq INTEGER NOT NULL,qty INTEGER NOT NULL CHECK(qty>0),PRIMARY KEY(org,store,return_id,line,lot_seq),FOREIGN KEY(org,store,return_id,line) REFERENCES return_items(org,store,return_id,line),FOREIGN KEY(org,store,sale,line,lot_seq) REFERENCES sale_lot_allocations(org,store,sale,line,lot_seq));
 CREATE INDEX IF NOT EXISTS return_lot_original ON return_lot_allocations(org,store,sale,line,lot_seq);
 """
+SCHEMA_V17="""
+CREATE TABLE IF NOT EXISTS auto_material_settings(org TEXT NOT NULL,store TEXT NOT NULL,enabled INTEGER NOT NULL CHECK(enabled IN(0,1)),revision INTEGER NOT NULL CHECK(revision>0),PRIMARY KEY(org,store),FOREIGN KEY(org,store) REFERENCES stores(org,id));
+CREATE TABLE IF NOT EXISTS auto_material_batches(org TEXT NOT NULL,store TEXT NOT NULL,id TEXT NOT NULL,source_key TEXT NOT NULL,packet_hash TEXT NOT NULL,order_code TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(org,store,id),UNIQUE(org,store,source_key),UNIQUE(org,store,order_code),FOREIGN KEY(org,store) REFERENCES stores(org,id));
+CREATE TABLE IF NOT EXISTS auto_material_items(org TEXT NOT NULL,store TEXT NOT NULL,batch TEXT NOT NULL,product TEXT NOT NULL,sku TEXT NOT NULL,qty INTEGER NOT NULL CHECK(qty>0),price INTEGER NOT NULL,reference_id TEXT NOT NULL,PRIMARY KEY(org,store,batch,product),FOREIGN KEY(org,store,batch) REFERENCES auto_material_batches(org,store,id),FOREIGN KEY(org,store,product) REFERENCES products(org,store,id));
+CREATE INDEX IF NOT EXISTS auto_material_product ON auto_material_items(org,store,product);
+CREATE TABLE IF NOT EXISTS auto_material_closures(org TEXT NOT NULL,store TEXT NOT NULL,batch TEXT NOT NULL,id TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN('released','consumed')),actor TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(org,store,batch),UNIQUE(org,store,id),FOREIGN KEY(org,store,batch) REFERENCES auto_material_batches(org,store,id));
+"""
 def terminal_code(v):
     require(isinstance(v,str) and bool(re.fullmatch(r'[A-Z0-9_-]{3,24}',v)),'Código de terminal inválido. Use 3 a 24 letras maiúsculas, números, hífen ou sublinhado.')
     return v
@@ -220,14 +227,14 @@ class Database:
             found=c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()
             if not found:
                 c.execute('PRAGMA journal_mode=WAL')
-                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+SCHEMA_V12+SCHEMA_V13+SCHEMA_V14+SCHEMA_V15+SCHEMA_V16+"INSERT INTO meta VALUES('format','anna-gc-pilot-v16');COMMIT;")
+                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+SCHEMA_V12+SCHEMA_V13+SCHEMA_V14+SCHEMA_V15+SCHEMA_V16+SCHEMA_V17+"INSERT INTO meta VALUES('format','anna-gc-pilot-v17');COMMIT;")
             else:
                 try: marker=c.execute("SELECT value FROM meta WHERE key='format'").fetchone()
                 except sqlite3.Error: raise RuleError('Banco não pertence ao piloto AnnA; não foi alterado.')
-                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3','anna-gc-pilot-v4','anna-gc-pilot-v5','anna-gc-pilot-v6','anna-gc-pilot-v7','anna-gc-pilot-v8','anna-gc-pilot-v9','anna-gc-pilot-v10','anna-gc-pilot-v11','anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16'),'Banco incompatível; não foi alterado.')
-                if marker[0]!='anna-gc-pilot-v16':
+                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3','anna-gc-pilot-v4','anna-gc-pilot-v5','anna-gc-pilot-v6','anna-gc-pilot-v7','anna-gc-pilot-v8','anna-gc-pilot-v9','anna-gc-pilot-v10','anna-gc-pilot-v11','anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16','anna-gc-pilot-v17'),'Banco incompatível; não foi alterado.')
+                if marker[0]!='anna-gc-pilot-v17':
                     # SQLite backup API captures WAL-consistent snapshot. Unique name prevents overwriting prior backups.
-                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-' if marker[0]=='anna-gc-pilot-v2' else '.pre-v025-' if marker[0]=='anna-gc-pilot-v3' else '.pre-v026-' if marker[0]=='anna-gc-pilot-v4' else '.pre-v028-' if marker[0]=='anna-gc-pilot-v5' else '.pre-v029-' if marker[0]=='anna-gc-pilot-v6' else '.pre-v0210-' if marker[0]=='anna-gc-pilot-v7' else '.pre-v0212-' if marker[0]=='anna-gc-pilot-v8' else '.pre-v0213-' if marker[0]=='anna-gc-pilot-v9' else '.pre-v0224-' if marker[0]=='anna-gc-pilot-v10' else '.pre-v0225-' if marker[0]=='anna-gc-pilot-v11' else '.pre-v0226-' if marker[0]=='anna-gc-pilot-v12' else '.pre-v0227-' if marker[0]=='anna-gc-pilot-v13' else '.pre-v0228-' if marker[0]=='anna-gc-pilot-v14' else '.pre-v0229-')+new_id()+'.sqlite')
+                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-' if marker[0]=='anna-gc-pilot-v2' else '.pre-v025-' if marker[0]=='anna-gc-pilot-v3' else '.pre-v026-' if marker[0]=='anna-gc-pilot-v4' else '.pre-v028-' if marker[0]=='anna-gc-pilot-v5' else '.pre-v029-' if marker[0]=='anna-gc-pilot-v6' else '.pre-v0210-' if marker[0]=='anna-gc-pilot-v7' else '.pre-v0212-' if marker[0]=='anna-gc-pilot-v8' else '.pre-v0213-' if marker[0]=='anna-gc-pilot-v9' else '.pre-v0224-' if marker[0]=='anna-gc-pilot-v10' else '.pre-v0225-' if marker[0]=='anna-gc-pilot-v11' else '.pre-v0226-' if marker[0]=='anna-gc-pilot-v12' else '.pre-v0227-' if marker[0]=='anna-gc-pilot-v13' else '.pre-v0228-' if marker[0]=='anna-gc-pilot-v14' else '.pre-v0253-' if marker[0]=='anna-gc-pilot-v16' else '.pre-v0229-')+new_id()+'.sqlite')
                     tmp=backup.with_suffix('.tmp')
                     try:
                         target=sqlite3.connect(tmp)
@@ -236,7 +243,7 @@ class Database:
                             require(target.execute('PRAGMA integrity_check').fetchone()[0]=='ok','Cópia anterior à atualização inválida.')
                         finally:target.close()
                         os.replace(tmp,backup)
-                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+SCHEMA_V12+SCHEMA_V13+SCHEMA_V14+SCHEMA_V15+SCHEMA_V16+"UPDATE meta SET value='anna-gc-pilot-v16' WHERE key='format';COMMIT;")
+                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+SCHEMA_V12+SCHEMA_V13+SCHEMA_V14+SCHEMA_V15+SCHEMA_V16+SCHEMA_V17+"UPDATE meta SET value='anna-gc-pilot-v17' WHERE key='format';COMMIT;")
                     except Exception:
                         if c.in_transaction:c.rollback()
                         if tmp.exists():tmp.unlink()
@@ -269,24 +276,26 @@ class Database:
                 expected.executescript(SCHEMA_V14);signature14=self._schema_signature(expected)
                 expected.executescript(SCHEMA_V15);signature15=self._schema_signature(expected)
                 expected.executescript(SCHEMA_V16);signature16=self._schema_signature(expected)
+                expected.executescript(SCHEMA_V17);signature17=self._schema_signature(expected)
             c=sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro&immutable=1',uri=True)
             try:
                 c.execute('PRAGMA trusted_schema=OFF');c.execute('PRAGMA query_only=ON')
                 marker=c.execute("SELECT value FROM meta WHERE key='format'").fetchone()
-                require(marker in (('anna-gc-pilot-v8',),('anna-gc-pilot-v9',),('anna-gc-pilot-v10',),('anna-gc-pilot-v11',),('anna-gc-pilot-v12',),('anna-gc-pilot-v13',),('anna-gc-pilot-v14',),('anna-gc-pilot-v15',),('anna-gc-pilot-v16',)),'Versão da cópia incompatível.')
-                require(self._schema_signature(c)==(signature8 if marker[0]=='anna-gc-pilot-v8' else signature9 if marker[0]=='anna-gc-pilot-v9' else signature10 if marker[0]=='anna-gc-pilot-v10' else signature11 if marker[0]=='anna-gc-pilot-v11' else signature12 if marker[0]=='anna-gc-pilot-v12' else signature13 if marker[0]=='anna-gc-pilot-v13' else signature14 if marker[0]=='anna-gc-pilot-v14' else signature15 if marker[0]=='anna-gc-pilot-v15' else signature16),'Cópia com estrutura incompatível. Nenhum banco ativo foi alterado.')
+                require(marker in (('anna-gc-pilot-v8',),('anna-gc-pilot-v9',),('anna-gc-pilot-v10',),('anna-gc-pilot-v11',),('anna-gc-pilot-v12',),('anna-gc-pilot-v13',),('anna-gc-pilot-v14',),('anna-gc-pilot-v15',),('anna-gc-pilot-v16',),('anna-gc-pilot-v17',)),'Versão da cópia incompatível.')
+                require(self._schema_signature(c)==(signature8 if marker[0]=='anna-gc-pilot-v8' else signature9 if marker[0]=='anna-gc-pilot-v9' else signature10 if marker[0]=='anna-gc-pilot-v10' else signature11 if marker[0]=='anna-gc-pilot-v11' else signature12 if marker[0]=='anna-gc-pilot-v12' else signature13 if marker[0]=='anna-gc-pilot-v13' else signature14 if marker[0]=='anna-gc-pilot-v14' else signature15 if marker[0]=='anna-gc-pilot-v15' else signature16 if marker[0]=='anna-gc-pilot-v16' else signature17),'Cópia com estrutura incompatível. Nenhum banco ativo foi alterado.')
                 instance=c.execute("SELECT value FROM meta WHERE key='instance'").fetchone()
                 require(instance and isinstance(instance[0],str) and 1<=len(instance[0])<=128,'Identificação da cópia inválida.')
                 require(c.execute('SELECT 1 FROM stores WHERE org=? AND id=?',self.scope).fetchone(),'A cópia não contém esta loja.')
                 require(c.execute('PRAGMA integrity_check(1)').fetchone()==('ok',),'Cópia SQLite inconsistente.')
                 require(c.execute('PRAGMA foreign_key_check').fetchone() is None,'Cópia com registros relacionados inconsistentes.')
                 counts={name:c.execute('SELECT count(*) FROM '+name).fetchone()[0] for name in ('stores','products','sales','purchases','returns','quotes','customers','credits','credit_receipts','stock_counts')}
-                if marker[0] in ('anna-gc-pilot-v11','anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16'):counts['opening_credits']=c.execute('SELECT count(*) FROM opening_credits').fetchone()[0]
-                if marker[0] in ('anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16'):counts['opening_credit_reversals']=c.execute('SELECT count(*) FROM opening_credit_reversals').fetchone()[0]
-                if marker[0] in ('anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16'):counts['purchase_lots']=c.execute('SELECT count(*) FROM purchase_lots').fetchone()[0]
-                if marker[0] in ('anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16'):counts['lot_checks']=c.execute('SELECT count(*) FROM lot_checks').fetchone()[0]
-                if marker[0] in ('anna-gc-pilot-v15','anna-gc-pilot-v16'):counts['sale_lot_allocations']=c.execute('SELECT count(*) FROM sale_lot_allocations').fetchone()[0]
-                if marker[0]=='anna-gc-pilot-v16':counts['return_lot_allocations']=c.execute('SELECT count(*) FROM return_lot_allocations').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v11','anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16','anna-gc-pilot-v17'):counts['opening_credits']=c.execute('SELECT count(*) FROM opening_credits').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16','anna-gc-pilot-v17'):counts['opening_credit_reversals']=c.execute('SELECT count(*) FROM opening_credit_reversals').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16','anna-gc-pilot-v17'):counts['purchase_lots']=c.execute('SELECT count(*) FROM purchase_lots').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16','anna-gc-pilot-v17'):counts['lot_checks']=c.execute('SELECT count(*) FROM lot_checks').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v15','anna-gc-pilot-v16','anna-gc-pilot-v17'):counts['sale_lot_allocations']=c.execute('SELECT count(*) FROM sale_lot_allocations').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v16','anna-gc-pilot-v17'):counts['return_lot_allocations']=c.execute('SELECT count(*) FROM return_lot_allocations').fetchone()[0]
+                if marker[0]=='anna-gc-pilot-v17':counts['auto_material_batches']=c.execute('SELECT count(*) FROM auto_material_batches').fetchone()[0];counts['auto_material_closures']=c.execute('SELECT count(*) FROM auto_material_closures').fetchone()[0]
                 return {'counts':counts,'format':marker[0],'sameInstance':instance[0]==self.state()['instance'] if compare_active else None,'integrity':'ok'}
             finally:c.close()
         except sqlite3.Error:raise RuleError('Arquivo SQLite incompatível ou danificado. Nenhum banco ativo foi alterado.')
@@ -463,6 +472,8 @@ class Database:
         with self.connect() as c:
             rows=c.execute("SELECT p.id,p.sku,p.name,p.cost,p.price,p.revision,COALESCE(u.value,'un') unit,COALESCE((SELECT sum(delta) FROM movements m WHERE m.org=p.org AND m.store=p.store AND m.product=p.id),0) stock FROM products p LEFT JOIN meta u ON u.key='product-unit:'||p.org||':'||p.store||':'||p.id WHERE org=? AND store=? AND active=1 AND (sku LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\') ORDER BY CASE WHEN sku=? THEN 0 ELSE 1 END,name LIMIT 60",(*self.scope,*(['%'+q.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%']*2),q)).fetchall()
             result=[dict(r) for r in rows]
+            if self._auto_config(c)['enabled']:
+                for r in result:r['reserved']=self._auto_reserved(c,r['id']);r['available']=r['stock']-r['reserved']
             if c.execute("SELECT 1 FROM sqlite_master WHERE name='lot_checks'").fetchone():
                 for r in result:r['lotTracked']=bool(c.execute('SELECT 1 FROM lot_checks WHERE org=? AND store=? AND product=? LIMIT 1',(*self.scope,r['id'])).fetchone())
             return result
@@ -605,7 +616,7 @@ class Database:
     def stock_history(self,start,end,pid='',kind=''):
         a,b=day_range(start,end)
         if pid:ident(pid)
-        require(kind in ('','seed','purchase','sale','adjustment','count','return'),'Tipo de movimento inválido.')
+        require(kind in ('','seed','purchase','sale','adjustment','count','return','auto_os_consumption'),'Tipo de movimento inválido.')
         with self.connect() as c:
             if pid:self.product(c,pid)
             args=(*self.scope,a,b,pid,pid)
@@ -828,6 +839,102 @@ class Database:
             c.execute('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',('weight-label:'+':'.join(self.scope),canonical(profile)))
             return profile
         return self.command('weight-label',rid,d,op)
+    def _auto_scope(self):
+        return self.scope==(ORG,STORE)
+    def _auto_config(self,c):
+        if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='auto_material_settings'").fetchone():return {'enabled':False,'revision':0,'eligible':False}
+        x=c.execute('SELECT enabled,revision FROM auto_material_settings WHERE org=? AND store=?',self.scope).fetchone()
+        return {'enabled':bool(x['enabled']) if x else False,'revision':x['revision'] if x else 0,'eligible':self._auto_scope()}
+    def _auto_reserved(self,c,pid):
+        if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='auto_material_items'").fetchone():return 0
+        return c.execute("""SELECT COALESCE(sum(i.qty),0) FROM auto_material_items i
+            LEFT JOIN auto_material_closures x ON x.org=i.org AND x.store=i.store AND x.batch=i.batch
+            WHERE i.org=? AND i.store=? AND i.product=? AND x.batch IS NULL""",(*self.scope,pid)).fetchone()[0]
+    def _auto_product(self,c,pid,sku):
+        p=self.product(c,pid)
+        require(re.fullmatch(r'AUTO-DEMO-[0-9]{4}',sku) and p['sku']==sku and p['name']=='Peça fictícia '+sku[-4:] and p['unit']=='un','Peça não corresponde ao SKU fictício desta loja. Reexporte a consulta.')
+        require(not c.execute('SELECT 1 FROM lot_checks WHERE org=? AND store=? AND product=? LIMIT 1',(*self.scope,pid)).fetchone(),'Peça com controle de lote requer fluxo próprio; não reserve neste piloto.')
+        require(not c.execute('SELECT 1 FROM purchase_lots pl JOIN purchase_items pi ON pi.org=pl.org AND pi.store=pl.store AND pi.purchase=pl.purchase AND pi.line=pl.line WHERE pl.org=? AND pl.store=? AND pi.product=? LIMIT 1',(*self.scope,pid)).fetchone(),'Peça com lote recebido requer fluxo próprio.')
+        return p
+    def _auto_batch(self,c,bid):
+        r=c.execute("""SELECT b.id,b.source_key sourceKey,b.order_code orderCode,b.at,b.actor,
+            COALESCE(x.kind,'reserved') status,x.at closedAt FROM auto_material_batches b LEFT JOIN auto_material_closures x
+            ON x.org=b.org AND x.store=b.store AND x.batch=b.id WHERE b.org=? AND b.store=? AND b.id=?""",(*self.scope,bid)).fetchone()
+        require(r,'Reserva não encontrada nesta loja.')
+        items=[dict(x) for x in c.execute('SELECT product productId,sku,qty qtyMillis,price priceCents,reference_id referenceId FROM auto_material_items WHERE org=? AND store=? AND batch=? ORDER BY sku',(*self.scope,bid))]
+        return {**dict(r),'items':items,'paymentStatus':'not_registered','fiscalStatus':'not_issued'}
+    def auto_material_state(self):
+        with self.connect() as c:
+            c.execute('BEGIN')
+            cfg=self._auto_config(c)
+            rows=c.execute('SELECT id FROM auto_material_batches WHERE org=? AND store=? ORDER BY at DESC LIMIT 201',self.scope).fetchall()
+            require(len(rows)<=200,'Limite do piloto atingido.')
+            batches=[self._auto_batch(c,x['id']) for x in rows]
+            return {**cfg,'batches':batches,'activeCount':sum(x['status']=='reserved' for x in batches),'pilot':True}
+    def auto_material_enable(self,rid,d):
+        def op(c,rid,d):
+            require(self._auto_scope(),'Restrito à loja fictícia de homologação.')
+            require(set(d)=={'enabled','revision'} and type(d['enabled']) is bool and integer(d['revision'],0)==self._auto_config(c)['revision'],'Configuração alterada. Atualize.')
+            require(d['enabled'] or not c.execute('SELECT 1 FROM auto_material_batches b LEFT JOIN auto_material_closures x ON x.org=b.org AND x.store=b.store AND x.batch=b.id WHERE b.org=? AND b.store=? AND x.batch IS NULL LIMIT 1',self.scope).fetchone(),'Libere ou consuma as reservas antes de desativar.')
+            c.execute('INSERT INTO auto_material_settings VALUES(?,?,?,?) ON CONFLICT(org,store) DO UPDATE SET enabled=excluded.enabled,revision=excluded.revision',(*self.scope,int(d['enabled']),d['revision']+1))
+            return self._auto_config(c)
+        return self.command('auto-material-enable',rid,d,op)
+    def _auto_packet(self,c,d):
+        require(self._auto_scope(),'Restrito à loja fictícia de homologação.')
+        require(isinstance(d,dict) and set(d)=={'schema','source','organizationId','unitId','orderCode','idempotencyKey','status','stockReserved','stockConsumed','items'},'Rascunho de materiais inválido.')
+        require(d['schema']=='anna.auto.materials-draft.v1' and d['source']=='anna-auto' and (d['organizationId'],d['unitId'])==self.scope and d['status']=='draft_only' and d['stockReserved'] is False and d['stockConsumed'] is False,'Rascunho incompatível ou fora desta loja.')
+        require(isinstance(d['orderCode'],str) and re.fullmatch(r'OS-[A-F0-9]{8}',d['orderCode']) and isinstance(d['idempotencyKey'],str) and re.fullmatch(r'anna-auto:[0-9a-f-]{36}:[1-8]:materials',d['idempotencyKey']),'Identificação da OS inválida.')
+        request_id(d['idempotencyKey'].split(':')[1])
+        require(isinstance(d['items'],list) and 1<=len(d['items'])<=8,'Use de 1 a 8 peças de catálogo com produto Commerce vinculado.')
+        seen=set();rows=[]
+        for x in d['items']:
+            require(isinstance(x,dict) and set(x)=={'sku','title','qtyMillis','productId','referenceId','priceCents','availability'} and isinstance(x['sku'],str) and re.fullmatch(r'AUTO-DEMO-[0-9]{4}',x['sku']) and x['title']=='Peça fictícia '+x['sku'][-4:] and x['availability']=='confirm_in_stock','Material sem referência fictícia válida.')
+            require(isinstance(x['productId'],str) and isinstance(x['referenceId'],str),'Peça sem vínculo Commerce. Exporte consulta recente e faça novo orçamento.')
+            pid=request_id(x['productId']);request_id(x['referenceId']);require(pid not in seen,'Agrupe a mesma peça em uma linha.');seen.add(pid)
+            p=self._auto_product(c,pid,x['sku']);q=integer(x['qtyMillis'],1000,100000);require(q%1000==0,'Peças devem ser unidades inteiras.')
+            stock=self.stock(c,pid);held=self._auto_reserved(c,pid)
+            rows.append({**x,'priceCents':integer(x['priceCents']), 'stockMillis':stock,'reservedMillis':held,'availableMillis':stock-held,'canReserve':stock-held>=q})
+        return rows
+    def auto_material_preview(self,d):
+        with self.connect() as c:
+            c.execute('BEGIN');rows=self._auto_packet(c,d)
+            prior=c.execute('SELECT id,packet_hash FROM auto_material_batches WHERE org=? AND store=? AND source_key=?',(*self.scope,d['idempotencyKey'])).fetchone()
+            digest=hashlib.sha256(canonical(d).encode()).hexdigest()
+            if prior:require(hmac.compare_digest(prior['packet_hash'],digest),'Identificador de OS já utilizado com outro conteúdo.')
+            else:require(not c.execute('SELECT 1 FROM auto_material_batches WHERE org=? AND store=? AND (order_code=? OR substr(source_key,1,46)=?)',(*self.scope,d['orderCode'],d['idempotencyKey'][:46])).fetchone(),'Esta OS já possui histórico de reserva.')
+            return {'orderCode':d['orderCode'],'items':rows,'canReserve':not prior and self._auto_config(c)['enabled'] and all(x['canReserve'] for x in rows),'existing':self._auto_batch(c,prior['id']) if prior else None,'mode':'preview_only'}
+    def auto_material_reserve(self,rid,d):
+        def op(c,rid,d):
+            require(self._auto_scope(),'Restrito à loja fictícia de homologação.')
+            require(isinstance(d,dict) and isinstance(d.get('idempotencyKey'),str),'Rascunho inválido.')
+            digest=hashlib.sha256(canonical(d).encode()).hexdigest()
+            prior=c.execute('SELECT id,packet_hash FROM auto_material_batches WHERE org=? AND store=? AND source_key=?',(*self.scope,d['idempotencyKey'])).fetchone()
+            if prior:
+                require(hmac.compare_digest(prior['packet_hash'],digest),'Identificador de OS já utilizado com outro conteúdo.')
+                return self._auto_batch(c,prior['id'])
+            require(self._auto_config(c)['enabled'],'Ative a integração de oficina no piloto.')
+            rows=self._auto_packet(c,d)
+            require(not c.execute('SELECT 1 FROM auto_material_batches WHERE org=? AND store=? AND (order_code=? OR substr(source_key,1,46)=?)',(*self.scope,d['orderCode'],d['idempotencyKey'][:46])).fetchone(),'Esta OS já possui histórico de reserva.')
+            require(all(x['canReserve'] for x in rows),'Saldo disponível insuficiente para reservar; nenhuma peça reservada.')
+            require(c.execute('SELECT count(*) FROM auto_material_batches WHERE org=? AND store=?',self.scope).fetchone()[0]<200,'Limite do piloto atingido.')
+            c.execute('INSERT INTO auto_material_batches VALUES(?,?,?,?,?,?,?,?)',(*self.scope,rid,d['idempotencyKey'],digest,d['orderCode'],self.operator,now()))
+            for x in rows:c.execute('INSERT INTO auto_material_items VALUES(?,?,?,?,?,?,?,?)',(*self.scope,rid,x['productId'],x['sku'],x['qtyMillis'],x['priceCents'],x['referenceId']))
+            return self._auto_batch(c,rid)
+        return self.command('auto-material-reserve',rid,d,op)
+    def auto_material_close(self,rid,d):
+        def op(c,rid,d):
+            require(self._auto_scope() and self._auto_config(c)['enabled'],'Integração de oficina indisponível.')
+            require(set(d)=={'batch','action'} and d['action'] in ('released','consumed'),'Operação inválida.')
+            bid=request_id(d['batch']);b=self._auto_batch(c,bid)
+            require(b['status']=='reserved','Reserva já encerrada; consulte o histórico antes de repetir.')
+            if d['action']=='consumed':
+                for x in b['items']:
+                    p=self._auto_product(c,x['productId'],x['sku']);require(self.stock(c,p['id'])>=self._auto_reserved(c,p['id']),'Divergência no estoque. Confira fisicamente antes de confirmar consumo.')
+                for line,x in enumerate(b['items'],1):
+                    c.execute('INSERT INTO movements VALUES(?,?,?,?,?,?,?,?,?,?)',(*self.scope,new_id(),x['productId'],-x['qtyMillis'],'auto_os_consumption',rid,line,'Consumo OS fictícia '+b['orderCode'],now()))
+            c.execute('INSERT INTO auto_material_closures VALUES(?,?,?,?,?,?,?)',(*self.scope,bid,rid,d['action'],self.operator,now()))
+            return self._auto_batch(c,bid)
+        return self.command('auto-material-close',rid,d,op)
     def store_segment(self):
         with self.connect() as c:
             row=c.execute('SELECT value FROM meta WHERE key=?',('store-segment:'+':'.join(self.scope),)).fetchone()
@@ -991,6 +1098,7 @@ class Database:
             lines=[];total=0
             for i in items:
                 p=self.product(c,i['id']);qty=integer(i.get('qty'),1,MAX_QTY)
+                held=self._auto_reserved(c,p['id']);require(not held or self.stock(c,p['id'])-qty>=held,'Parte do estoque está reservada para oficina. Confira a disponibilidade; não prometa a mesma peça.')
                 require(type(i.get('revision')) is int and i['revision']==p['revision'],'Preço alterado; revise o carrinho.')
                 sub=amount(p['price'],qty);total=integer(total+sub)
                 lines.append((p,qty,sub))
@@ -1319,3 +1427,4 @@ class Database:
             require(isinstance(split,list) and 1<=len(split)<=20,'Divisão inválida.')
             require(sum(integer(n,1) for n in split)==total,'Divisão não confere com os pedidos.')
         return {'source':'anna-food','orderCount':len(drafts),'itemCount':count,'totalCents':total,'split':split,'status':'preview_only','paymentStatus':'not_registered','fiscalStatus':'not_issued','canPost':False}
+

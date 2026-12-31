@@ -265,3 +265,10 @@ Na área Loja, o administrador escolhe o tipo de estabelecimento: comércio gera
 ### v0.2.44 — Prévia do contrato de integração vertical
 
 Na área Loja, **Prévia de integração com outros módulos** confere exemplos fictícios ou arquivo JSON de demonstração. Reutiliza o contrato de comanda Beauty Pro e prepara contrato de rascunho para AnnA Food/Auto. Valida origem, organização, loja, moeda, estado não registrado, chave de origem, quantidade e total. Não grava pedidos, vendas, preços, estoque, caixa ou documentos; repetir a leitura é seguro. Os contratos Food/Auto são propostas para implementação futura dos módulos, não conexão ativa. A prévia online usa somente memória da sessão e não envia o arquivo; o piloto local usa apenas API loopback, sem upload externo. Nenhum encadeamento automático, cliente externo ou ativação de módulo.
+
+
+### v0.2.45 — Instalador candidato para Windows
+
+A compilação CI prepara um instalador NSIS x86 ou x64 com Python/SQLite/criptografia embutidos, sem dependência de instalação separada. Instala por usuário em pasta de versão separada; cria atalho e desinstalador, não abre portas ou instala serviço. Desinstalação remove somente arquivos conhecidos do aplicativo, preservando arquivos adicionais e o banco padrão em %USERPROFILE%/.anna-gc-piloto. O instalador é candidato de homologação, não assinado e sem validação física em máquinas da loja. A publicação do código e os testes automatizados não substituem aceitação de equipamentos ou autorização para operação comercial. A distribuição definitiva ocorrerá após conferência do pacote.
+
+Documentação do candidato: [manual operacional e fluxos](docs/MANUAL-OPERACIONAL.md) · [checklist de homologação](docs/HOMOLOGACAO.md).

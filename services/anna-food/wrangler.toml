@@ -1,0 +1,10 @@
+name = "anna-food"
+main = "src/worker.mjs"
+compatibility_date = "2026-12-31"
+workers_dev = true
+keep_vars = true
+[vars]
+PILOT_ORGANIZATION_ID = "2a17b944-5d32-426a-b73d-8ae2a870db86"
+[[services]]
+binding = "MASTER_AUTH"
+service = "anna-one-auditoria"

@@ -14,7 +14,7 @@ import {publicCatalog,availability,createBooking,manageBooking,publishUnit,admin
 import {professionalScope,writeLink,readJourney,writeJourney} from './journey.mjs';
 import {calendarRead,calendarWrite,holidayWrite} from './calendar.mjs';
 import {neon} from '@neondatabase/serverless';import {isUuid} from '../../../shared/commercial-core/appointment-quote.mjs';import {catalogRead,catalogWrite,applySharedHours,CatalogError} from './catalog.mjs';
-const ORIGIN='https://annaone.com.br',CENTRAL='https://anna-one-auditoria.elisonborg.workers.dev',VERSION='0.0.22';
+const ORIGIN='https://annaone.com.br',CENTRAL='https://anna-one-auditoria.elisonborg.workers.dev',VERSION='0.0.23';
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':ORIGIN,'Vary':'Origin','X-Content-Type-Options':'nosniff'};
 const send=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});const fail=(status,msg)=>{throw new CatalogError(status,msg)};
 export async function authorizePilot(request,env){

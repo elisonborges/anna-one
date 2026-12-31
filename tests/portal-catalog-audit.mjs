@@ -62,7 +62,7 @@ for(const [name,slug,status] of [['AnnA Beauty Pro','beauty-pro','Piloto técnic
  const card=hubFound[0];
  assert(card.includes('data-master-only="true"')&&/\bhidden>/.test(card),'somente Master confirmado: '+name);
  assert.equal(code(card),undefined,'sem concessão central automática');
- const entry=({'beauty-pro':'barber/admin/','commerce':'gestao-comercial/','food':'food/','auto':'auto-apresentacao.html'})[slug];
+ const entry=({'beauty-pro':'barber/admin/','commerce':'gestao-comercial/','food':'food/admin/','auto':'auto-apresentacao.html'})[slug];
  assert(card.includes('href="'+entry+'"'),name+' rota correta');
  assert(fs.existsSync('app/'+entry+(entry.endsWith('/')?'index.html':'')),name+' rota existe');
  assert(card.includes(status==='Planejamento'?'Em planejamento':status),name+' estado honesto');

@@ -1,0 +1,26 @@
+import {isUuid} from '../../../shared/commercial-core/appointment-quote.mjs';
+import {OrderError} from './pilot-orders.mjs';import {simulateIfood,scenarios,projectIfoodEvents} from './ifood-lab.mjs';
+const fail=(s,m)=>{throw new OrderError(s,m)},uuid=x=>typeof x==='string'&&isUuid(x);
+const scope=(sql,o)=>sql`SELECT set_config('anna_food.organization_id',${o},true)`,lock=(sql,o)=>sql`SELECT pg_advisory_xact_lock(hashtext(${o}))`;
+const exact=(x,k)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(',')===k;
+const check=(s,u)=>{if(s.role!=='master')fail(403,'Laboratório reservado ao Master.');if(!uuid(u))fail(400,'Selecione uma cozinha fictícia.');};
+const response={mode:'simulation_only',publicOrders:false,externalRequests:0,credentialsConfigured:false};
+export async function listIfoodRuns(sql,s,u){check(s,u);const o=s.organizationId;const [,r]=await sql.transaction([scope(sql,o),sql`SELECT r.id,r.scenario,r.created_at AS "createdAt",r.result->'project'->>'status' AS status,(r.result->>'uniqueEvents')::int AS "uniqueEvents" FROM anna_food.pilot_ifood_lab_runs r JOIN anna_food.units u ON u.organization_id=r.organization_id AND u.id=r.unit_id WHERE r.organization_id=${o}::uuid AND r.unit_id=${u}::uuid AND NOT u.public_enabled AND u.slug LIKE 'cozinha-ficticia-%' ORDER BY r.created_at DESC,r.id LIMIT 21`]);return {...response,runs:r.slice(0,20),truncated:r.length>20};}
+async function readRun(sql,s,u,id,missingOkay=false){check(s,u);if(!uuid(id))fail(400,'Selecione o teste.');const o=s.organizationId;const [,r,e]=await sql.transaction([scope(sql,o),sql`SELECT r.id,r.scenario,r.result,r.created_at AS "createdAt" FROM anna_food.pilot_ifood_lab_runs r JOIN anna_food.units u ON u.organization_id=r.organization_id AND u.id=r.unit_id WHERE r.organization_id=${o}::uuid AND r.unit_id=${u}::uuid AND r.id=${id}::uuid AND NOT u.public_enabled AND u.slug LIKE 'cozinha-ficticia-%'`,sql`SELECT id,order_id AS "orderId",merchant_id AS "merchantId",code,full_code AS "fullCode",provider_at AS "createdAt",received_at AS "receivedAt" FROM anna_food.pilot_ifood_lab_events e WHERE e.organization_id=${o}::uuid AND e.unit_id=${u}::uuid AND e.run_id=${id}::uuid ORDER BY provider_at,id LIMIT 51`]);if(!r.length){if(missingOkay)return null;fail(404,'Teste indisponível.');}const a=r[0],result=a.result;if(result?.simulationOnly!==true||e.length!==result.uniqueEvents||e.some(x=>x.orderId!==result.order.id||x.merchantId!==result.order.merchantId))fail(503,'Histórico fictício divergente.');
+ const rows=e.map(x=>({...x,createdAt:new Date(x.createdAt).toISOString()})),projection=projectIfoodEvents(rows,result.order.channel);if(projection.status!==result.project.status||projection.reviewRequired!==result.project.reviewRequired)fail(503,'Projeção divergente.');
+ // Only after persisted unique rows are verified can a simulated ACK list be offered.
+ return {...response,run:{id:a.id,scenario:a.scenario,createdAt:a.createdAt,...result,events:rows,acknowledgment:{mode:'simulated_after_persistence',count:rows.length,sentToProvider:false}}};
+}
+export const getIfoodRun=(sql,s,u,id)=>readRun(sql,s,u,id);
+export async function runIfoodLab(sql,s,p,clock=()=>new Date()){
+ if(!exact(p,'requestId,scenario,unitId')||!uuid(p.requestId)||!scenarios.includes(p.scenario))fail(400,'Cenário fictício inválido.');
+ const o=s.organizationId,u=p.unitId,id=p.requestId;check(s,u);const prior=await readRun(sql,s,u,id,true);if(prior){if(prior.run.scenario!==p.scenario)fail(409,'Tentativa já usada em outro cenário.');return {...prior,replayed:true};}
+ const sim=await simulateIfood(id,p.scenario,clock()),{rows,...rest}=sim,result={...rest,uniqueEvents:rows.length};
+ const [,,r]=await sql.transaction([scope(sql,o),lock(sql,o),sql`WITH eligible AS(SELECT u.id FROM anna_food.units u JOIN anna_food.menu_revisions m ON m.organization_id=u.organization_id AND m.unit_id=u.id AND m.revision=u.current_revision WHERE u.organization_id=${o}::uuid AND u.id=${u}::uuid AND NOT u.public_enabled AND u.slug LIKE 'cozinha-ficticia-%' AND m.document->>'name' ILIKE '%fictícia%' AND (SELECT count(*) FROM anna_food.pilot_ifood_lab_runs WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND created_at>clock_timestamp()-interval '24 hours')<20),
+ ins AS(INSERT INTO anna_food.pilot_ifood_lab_runs(organization_id,unit_id,id,scenario,result,created_by) SELECT ${o}::uuid,${u}::uuid,${id}::uuid,${p.scenario},${JSON.stringify(result)}::jsonb,${s.subject}::uuid FROM eligible ON CONFLICT DO NOTHING RETURNING id),
+ accepted AS(INSERT INTO anna_food.pilot_ifood_lab_events(organization_id,unit_id,id,run_id,order_id,merchant_id,code,full_code,provider_at,payload_hash)
+ SELECT ${o}::uuid,${u}::uuid,e.id,ins.id,e."orderId",e."merchantId",e.code,e."fullCode",e."createdAt",e.hash FROM ins CROSS JOIN jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS e(id uuid,"orderId" uuid,"merchantId" uuid,code text,"fullCode" text,"createdAt" timestamptz,hash text) RETURNING id)
+ SELECT (SELECT count(*)::int FROM ins) AS inserted,(SELECT count(*)::int FROM accepted) AS events`]);
+ if(r[0]?.inserted===1&&r[0].events!==rows.length)fail(503,'Histórico incompleto.');
+ const d=await readRun(sql,s,u,id,true);if(!d||d.run.scenario!==p.scenario)fail(409,'Unidade fictícia, limite ou identificador indisponível.');return {...d,replayed:r[0]?.inserted!==1};
+}

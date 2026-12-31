@@ -1,5 +1,6 @@
 // Side-effect-free Food rules shared by the preview and future server. Never post a sale.
 import {cents,isIdentifier,clockMinutes} from './appointment-quote.mjs';
+import {preparationFields} from '../food-kitchen.mjs';
 const invalid=m=>{throw new RangeError(m)};
 const str=(s,max=100)=>typeof s==='string'&&s.trim()&&s.trim().length<=max?s.trim():invalid('Texto inválido');
 const int=(x,a,b,m='Quantidade inválida')=>Number.isSafeInteger(x)&&x>=a&&x<=b?x:invalid(m);
@@ -22,7 +23,7 @@ export function validateMenu(input){
   if(!categories.some(c=>c.id===x.category))invalid('Categoria inválida');
   const variants=distinct(list(x.variants,12).map(v=>({id:id(v.id),title:str(v.title,60),priceCents:cents(v.priceCents)})));if(!variants.length)invalid('Cadastre um tamanho ou opção');
   const groups=distinct(list(x.groups??[],12).map(g=>{const options=distinct(list(g.options,30).map(o=>({id:id(o.id),title:str(o.title,60),extraCents:cents(o.extraCents)})));const min=int(g.min,0,options.length),max=int(g.max,min,options.length);return {id:id(g.id),title:str(g.title,60),min,max,options}}));
-  return {id:id(x.id),category:x.category,title:str(x.title,80),...(x.photo?{photo:picture(x.photo)}:{}),description:typeof x.description==='string'&&x.description.length<=160?x.description:invalid('Descrição inválida'),available:x.available===true,quantity:int(x.quantity,0,9999),variants,groups};
+  return {id:id(x.id),category:x.category,...preparationFields(x),title:str(x.title,80),...(x.photo?{photo:picture(x.photo)}:{}),description:typeof x.description==='string'&&x.description.length<=160?x.description:invalid('Descrição inválida'),available:x.available===true,quantity:int(x.quantity,0,9999),variants,groups};
  }));
  const logo=picture(input.logo),instagram=optionalText(input.instagram,30),phone=optionalText(input.phone,16),hours=schedule(input.schedule);if(instagram&&!/^[A-Za-z0-9._]{1,30}$/.test(instagram))invalid('Informe somente o usuário do Instagram.');if(phone&&!/^\+?[0-9]{10,15}$/.test(phone))invalid('Telefone inválido. Use DDD e número, somente dígitos.');const fulfillment=input.fulfillment==null?undefined:(()=>{const f=input.fulfillment;if(!f||typeof f.pickup!=='boolean'||typeof f.delivery!=='boolean'||!f.pickup&&!f.delivery)invalid('Selecione uma modalidade.');return {pickup:f.pickup,delivery:f.delivery,deliveryFeeCents:cents(f.deliveryFeeCents),...(f.scheduled===true?{scheduled:true}:{})};})();return freeze({revision,name,...(logo?{logo}:{}),...(instagram?{instagram}:{}),...(phone?{phone}:{}),...(hours?{schedule:hours}:{}),...(fulfillment?{fulfillment}:{}),primary:color(input.primary),secondary:color(input.secondary),open:input.open,close:input.close,accepting:input.accepting===true,categories,items});
 }
@@ -50,7 +51,7 @@ export function quoteFood(menu,request){
   const variant=item.variants.find(x=>x.id===line.variantId);if(!variant)invalid('Opção indisponível.');
   const chosen=line.choices??{};if(typeof chosen!=='object'||Array.isArray(chosen)||Object.keys(chosen).some(k=>!item.groups.some(g=>g.id===k)))invalid('Adicional inválido.');
   const extras=item.groups.flatMap(group=>{const selected=list(chosen[group.id]??[],group.max);if(new Set(selected).size!==selected.length||selected.length<group.min||selected.length>group.max)invalid('Confira '+group.title+'.');return selected.map(k=>{const o=group.options.find(x=>x.id===k);if(!o)invalid('Adicional indisponível.');return {group:group.title,id:o.id,title:o.title,extraCents:o.extraCents}})});
-  const unitPriceCents=cents(variant.priceCents+extras.reduce((a,b)=>a+b.extraCents,0));return {itemId:item.id,title:item.title,variant:variant.title,extras,quantity,unitPriceCents,lineCents:cents(unitPriceCents*quantity),note:typeof line.note==='string'&&line.note.length<=160?line.note:invalid('Observação inválida')};
+  const unitPriceCents=cents(variant.priceCents+extras.reduce((a,b)=>a+b.extraCents,0));return {itemId:item.id,...preparationFields(item),title:item.title,variant:variant.title,extras,quantity,unitPriceCents,lineCents:cents(unitPriceCents*quantity),note:typeof line.note==='string'&&line.note.length<=160?line.note:invalid('Observação inválida')};
  });
  const subtotalCents=cents(items.reduce((n,x)=>n+x.lineCents,0));return freeze({revision:m.revision,channel:request.channel,items,subtotalCents,deliveryFeeCents:shipping,totalCents:cents(subtotalCents+shipping)});
 }

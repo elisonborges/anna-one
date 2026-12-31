@@ -1,0 +1,44 @@
+import {neon} from '@neondatabase/serverless';
+import {isUuid} from '../../../shared/commercial-core/appointment-quote.mjs';
+import {validateMenu} from '../../../shared/commercial-core/food-order.mjs';
+const ORIGIN='https://annaone.com.br',CENTRAL='https://anna-one-auditoria.elisonborg.workers.dev',VERSION='0.0.2';
+const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':ORIGIN,'Vary':'Origin','X-Content-Type-Options':'nosniff'};
+class HttpError extends Error{constructor(status,message){super(message);this.status=status}}
+const fail=(s,m)=>{throw new HttpError(s,m)},send=(d,s=200)=>new Response(JSON.stringify(d),{status:s,headers});
+const scope=(sql,org)=>sql`SELECT set_config('anna_food.organization_id',${org},true)`;
+export async function authorizeMaster(request,env){
+ const token=request.headers.get('Authorization'),org=env.PILOT_ORGANIZATION_ID;if(!token||token.length>8192||!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/i.test(token))fail(401,'Entre pelo Portal AnnA One.');
+ if(!isUuid(org)||!env.MASTER_AUTH?.fetch)fail(503,'Piloto ainda não configurado.');
+ const get=async path=>{try{const r=await env.MASTER_AUTH.fetch(new Request(CENTRAL+path,{headers:{Authorization:token,Origin:ORIGIN},redirect:'manual',signal:AbortSignal.timeout(8000)}));if(!r.ok)fail([401,403].includes(r.status)?r.status:503,'Acesso não confirmado pelo Portal.');return await r.json()}catch(e){if(e instanceof HttpError)throw e;fail(503,'Autorização indisponível.')}};
+ const v=await get('/v1/auth/verify');if(v?.authenticated!==true||!isUuid(v.user_id))fail(401,'Sessão inválida.');
+ const a=await get('/v1/admin/authorize');if(a?.authenticated!==true)fail(401,'Sessão inválida.');if(a.admin_authorized!==true)fail(403,'Piloto reservado à Administração Master.');
+ const institutions=await get('/v1/admin/institutions');if(!Array.isArray(institutions?.items)||institutions.items.filter(i=>i.id===org&&i.status==='active'&&!i.parent_institution_id).length!==1)fail(403,'Organização piloto indisponível.');
+ return {organizationId:org,subject:v.user_id,role:'master'};
+}
+async function body(req){if(!/^application\/json(?:;|$)/i.test(req.headers.get('Content-Type')||''))fail(415,'Envie JSON.');const rd=req.body?.getReader();if(!rd)fail(400,'Dados obrigatórios.');let bytes=0,text='';const decoder=new TextDecoder('utf-8',{fatal:true});try{while(true){const {done,value}=await rd.read();if(done)break;bytes+=value.length;if(bytes>120000){await rd.cancel();fail(413,'Cardápio excede o limite.')}text+=decoder.decode(value,{stream:true})}return JSON.parse(text+decoder.decode())}catch(e){if(e instanceof HttpError)throw e;fail(400,'Dados inválidos.')}}
+const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(',')===keys;
+export function checkedCommand(p){
+ if(!exact(p,'active,id,menu,revision,slug')||!isUuid(p.id)||typeof p.active!=='boolean'||!Number.isInteger(p.revision)||p.revision<0||p.revision>=2147483646||typeof p.slug!=='string'||!/^[a-z0-9][a-z0-9-]{2,62}$/.test(p.slug))fail(400,'Confira os dados do estabelecimento.');
+ let menu;try{menu=validateMenu(p.menu);if(menu.revision!==p.revision+1)fail(400,'Revisão incompatível.')}catch(e){if(e instanceof HttpError)throw e;fail(400,e instanceof RangeError?e.message:'Cardápio inválido.')}
+ const serialized=JSON.stringify(menu);if(new TextEncoder().encode(serialized).length>100000)fail(413,'Cardápio excede o limite.');
+ return {id:p.id.toLowerCase(),slug:p.slug,revision:p.revision,active:p.active,menu,serialized};
+}
+async function getCatalog(sql,s){const [,rows]=await sql.transaction([scope(sql,s.organizationId),sql`SELECT u.id,u.slug,u.active,u.public_enabled AS "publicEnabled",u.current_revision AS revision,m.document AS menu,u.updated_at AS "updatedAt" FROM anna_food.units u JOIN anna_food.menu_revisions m ON m.organization_id=u.organization_id AND m.unit_id=u.id AND m.revision=u.current_revision WHERE u.organization_id=${s.organizationId}::uuid ORDER BY m.document->>'name',u.id LIMIT 50`]);return{role:s.role,organizationId:s.organizationId,units:rows,publicOrders:false}}
+async function saveCatalog(sql,s,p){
+ const c=checkedCommand(p),o=s.organizationId;
+ try{
+ const query=c.revision===0?sql`WITH ins AS(INSERT INTO anna_food.units(organization_id,id,slug,active,current_revision,created_by) SELECT ${o}::uuid,${c.id}::uuid,${c.slug},${c.active},1,${s.subject}::uuid WHERE (SELECT count(*) FROM anna_food.units WHERE organization_id=${o}::uuid)<50 ON CONFLICT DO NOTHING RETURNING organization_id,id,current_revision), rev AS(INSERT INTO anna_food.menu_revisions(organization_id,unit_id,revision,document,changed_by) SELECT organization_id,id,current_revision,${c.serialized}::jsonb,${s.subject}::uuid FROM ins RETURNING unit_id,revision) SELECT unit_id AS id,revision FROM rev`:sql`WITH changed AS(UPDATE anna_food.units SET active=${c.active},slug=${c.slug},current_revision=current_revision+1,updated_at=clock_timestamp() WHERE organization_id=${o}::uuid AND id=${c.id}::uuid AND current_revision=${c.revision} AND NOT public_enabled RETURNING organization_id,id,current_revision),rev AS(INSERT INTO anna_food.menu_revisions(organization_id,unit_id,revision,document,changed_by) SELECT organization_id,id,current_revision,${c.serialized}::jsonb,${s.subject}::uuid FROM changed RETURNING unit_id,revision) SELECT unit_id AS id,revision FROM rev`;
+ const [,,rows]=await sql.transaction([scope(sql,o),sql`SELECT pg_advisory_xact_lock(hashtext(${o}))`,query]);if(rows.length!==1)fail(409,'Atualize o catálogo: registro ou revisão já existe.');return {saved:true,id:rows[0].id,revision:rows[0].revision,publicEnabled:false};
+ }catch(e){if(e instanceof HttpError)throw e;if(e?.code==='23505'||e?.code==='40001')fail(409,'Identificador já existe ou edição concorrente. Atualize o catálogo.');throw e;}
+}
+export function makeWorker({createSql=neon,authorize=authorizeMaster}={}){return{async fetch(request,env){try{const url=new URL(request.url),origin=request.headers.get('Origin');if(origin&&origin!==ORIGIN)fail(403,'Origem não autorizada.');if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Max-Age':'600'}});
+ if(url.pathname==='/health'&&request.method==='GET')return send({service:'anna-food',version:VERSION,access:'master-pilot',publicOrders:'disabled',status:env.DATABASE_URL&&env.MASTER_AUTH?'configured':'setup'});
+ if(url.pathname==='/health/db'&&request.method==='GET'){if(!env.DATABASE_URL)fail(503,'Banco ainda não configurado.');const sql=createSql(env.DATABASE_URL);const r=await sql`SELECT count(*)::int n FROM information_schema.tables WHERE table_schema='anna_food' AND table_name IN('units','menu_revisions')`;if(r[0]?.n!==2)fail(503,'Banco não preparado.');return send({service:'anna-food',version:VERSION,database:'ok',publicOrders:'disabled'})}
+ if(!['/v1/admin/catalog','/v1/admin/catalog/save'].includes(url.pathname))fail(404,'Rota indisponível.');
+ const s=await authorize(request,env);if(s.role!=='master'||!isUuid(s.organizationId)||!isUuid(s.subject)||s.organizationId!==env.PILOT_ORGANIZATION_ID)fail(403,'Organização não autorizada.');
+ if(!env.DATABASE_URL)fail(503,'Banco ainda não configurado.');const sql=createSql(env.DATABASE_URL);
+ if(url.pathname==='/v1/admin/catalog'&&request.method==='GET')return send(await getCatalog(sql,s));
+ if(url.pathname==='/v1/admin/catalog/save'&&request.method==='POST')return send(await saveCatalog(sql,s,await body(request)));
+ fail(405,'Método não autorizado.');
+ }catch(e){return send({error:e instanceof HttpError?e.message:'Operação indisponível. Nenhuma confirmação emitida.'},e instanceof HttpError?e.status:503)}}}}
+export default makeWorker();

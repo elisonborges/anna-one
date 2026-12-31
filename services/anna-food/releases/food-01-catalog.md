@@ -1,0 +1,5 @@
+# AnnA Food v0.0.2 — catálogo persistente do Master
+- Projeto Neon AnnA Food isolado, infraestrutura free, região São Paulo. Migração cria unidade e revisão imutável com RLS forçada. Piloto exclusivo AnnA One: RLS separa por organização e não permite pedidos públicos; o runtime não pode apagar unidades nem editar histórico.
+- Worker usa a autorização oficial Portal/Master (sessão autenticada, Master, organização independente e ativa). Sem cadastro de conta duplicado; administrador institucional não tem liberação ainda. API não possui endpoint público de pedidos.
+- Cadastro de estabelecimento (nome, slug, cores, abertura/fechamento, situação) e cardápio: categorias, items, tamanhos, preços e grupos/limites de adicionais. Histórico é uma nova revisão, conflito rejeitado; edição e releitura confirmadas. Preços em centavos, registros fictícios apenas.
+- A demonstração 0.0.1 permanece separada. Próximo: identidade visual completa, horários por dia, piloto de cardápio publicado, área anônima e pedido transacional.

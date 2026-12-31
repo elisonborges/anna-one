@@ -1,0 +1,2 @@
+# AnnA Food 0.0.6 — link privado e pedido sem cadastro
+31/12/2026. Homologação fictícia e exclusiva: link Master de 30 minutos, uma compra simulada, hash, revogação, limite de emissão e de requisições, cozinha fictícia ativa, autorização para consulta do próprio pedido sem login. Preço, capacidade, horário e taxa validados no servidor. Sem dados pessoais reais, sem cobrança, sem nota fiscal, sem envio de mensagem, sem alteração do bloqueio público. Migração 003 testada antes da aplicação. Testes 20 automatizados e Chromium mobile/desktop.

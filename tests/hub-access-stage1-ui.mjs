@@ -20,8 +20,11 @@ try{
    return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify(d)});
   });
   await page.goto(base+'/app/');const retry=page.locator('#hub-access-retry');await retry.waitFor({state:'visible'});
+  const commercialNames=['AnnA Beauty Pro','AnnA Commerce','AnnA Food','AnnA Auto'];
+  const commercialVisible=async()=>Promise.all(commercialNames.map(n=>page.locator('[data-module="'+n+'"]').isVisible()));
   const visible=code=>page.locator('[data-module-code="'+code+'"]').isVisible();
   assert.equal(await visible('inventario'),true);assert.equal(await visible('service-desk'),false);assert.equal(await visible('anna-analytics'),false);assert.equal(await visible('anna-meet'),false);
+  assert.deepEqual(await commercialVisible(),[false,false,false,false]);
   assert.match(await page.locator('#anna-account-role').innerText(),/2 instituições vinculadas.*Administração em 1/);
   const orgVisible=()=>page.locator('#organization-users-nav').evaluate(e=>getComputedStyle(e).display!=='none');
   assert.equal(await orgVisible(),true);
@@ -35,10 +38,18 @@ try{
   mode='malformed';hold=false;failSd=true;analytics=false;await retry.click();await retry.waitFor({state:'visible'});assert.equal(await visible('inventario'),false);assert.equal(await visible('service-desk'),false);assert.equal(await visible('anna-analytics'),false);assert.match(await page.locator('#anna-account-role').innerText(),/indisponível/);
   // Master gets complete catalog, exactly one Analytics card, including master-only components.
   mode='master';await retry.click();await retry.waitFor({state:'visible'});assert.equal(await visible('anna-analytics'),true);assert.equal(await visible('anna-meet'),true);assert.equal(await page.locator('[data-module="AnnA Business"]').isVisible(),true);assert.equal(await orgVisible(),true);
+  assert.deepEqual(await commercialVisible(),[true,true,true,true]);
+  await page.locator('#hub-area').selectOption('negocios-comercio');
+  assert.equal(await page.locator('.dash-tile:not([hidden])').count(),4);
+  await page.locator('#module-search').fill('Commerce');
+  assert.deepEqual(await commercialVisible(),[false,true,false,false]);
+  await page.locator('#module-search').fill('');
+  await page.locator('#hub-area').selectOption('');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
   // Browser restoration revalidates and revokes Master display without any write.
   mode='revoked';await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));await retry.waitFor({state:'visible'});
   assert.equal(await page.locator('[data-module="AnnA Business"]').isVisible(),false);assert.equal(await visible('inventario'),false);assert.equal(await orgVisible(),false);assert.equal(await page.locator('#master-nav').evaluate(e=>getComputedStyle(e).display!=='none'),false);
+  assert.deepEqual(await commercialVisible(),[false,false,false,false]);
   assert.ok(requestCount>=5);assert.deepEqual(errors,[]);
   // A confirmed logout invalidates the UI immediately and returns to the central login.
   if(width===1363){

@@ -57,7 +57,15 @@ for(const [name,slug,status] of [['AnnA Beauty Pro','beauty-pro','Piloto técnic
  assert.equal(found.length,1,name+' única na Home');assert(found[0].includes(status)&&found[0].includes('app/'+slug+'-apresentacao.html'));
  const page=fs.readFileSync('app/'+slug+'-apresentacao.html','utf8');
  assert(page.includes('<title>'+name+' | AnnA One')&&page.includes('anna-institutional-header')&&page.includes('anna-institutional-footer'));
- assert.equal(hubCards.filter(c=>title(c)===name).length,0,'public presentation must not grant Hub access');
+ const hubFound=hubCards.filter(c=>title(c)===name);
+ assert.equal(hubFound.length,1,name+' única no Hub');
+ const card=hubFound[0];
+ assert(card.includes('data-master-only="true"')&&/\bhidden>/.test(card),'somente Master confirmado: '+name);
+ assert.equal(code(card),undefined,'sem concessão central automática');
+ const entry=({'beauty-pro':'barber/admin/','commerce':'gestao-comercial/','food':'food-apresentacao.html','auto':'auto-apresentacao.html'})[slug];
+ assert(card.includes('href="'+entry+'"'),name+' rota correta');
+ assert(fs.existsSync('app/'+entry+(entry.endsWith('/')?'index.html':'')),name+' rota existe');
+ assert(card.includes(status==='Planejamento'?'Em planejamento':'Piloto técnico'),name+' estado honesto');
 }
 assert.equal(homeCards.length,30);
 console.log('Portal catalog: '+homeCards.length+' Home cards, '+hubCards.length+' Hub cards, '+codes.length+' canonical codes; all regression assertions passed.');

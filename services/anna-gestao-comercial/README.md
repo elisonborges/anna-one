@@ -223,3 +223,9 @@ Somente em demonstração, `RECUPERAR-DADOS.cmd --reconcile-demo "copia-selada.s
 ### v0.2.36 — Conferir uma operação interrompida
 
 Se a comunicação falhar durante uma operação, o botão **Salvar código para conferência** gera um JSON contendo apenas identificador do banco, operação, operador e caixa; não contém cliente, produtos, valores ou formas de pagamento. Guarde em pasta protegida. Na cópia selada, use `RECUPERAR-DADOS.cmd --review "copia-selada.sqlite" --operation-evidence "anna-operacao-xxxxxxxx.json"`. O resultado distingue operação registrada, não localizada e identificação divergente, sem reexecutá-la, alterar dados ou confirmar liquidação. A ausência em backup não autoriza reenviar; operações posteriores e comprovantes externos devem ser conferidos.
+
+
+### v0.2.37 — Extrato particular protegido do Caderninho Digital
+
+Administração do piloto: selecione o cliente, toque em **Extrato protegido** e confira a confirmação. O sistema consulta o saldo atual, gera um arquivo cifrado AES-GCM com chave aleatória e exibe código separado apenas nessa sessão. A entrega do arquivo e código por canais distintos deve ser exclusivamente ao titular. O visualizador gratuito abre localmente, sem enviar dados à rede. O extrato contém loja, cliente, saldo, datas e parcelas em aberto; não inclui telefone, código interno, produtos, operador ou forma de pagamento.
+É uma fotografia do saldo na emissão, não uma página de consulta em tempo real, não pode ser revogada após entrega e deve ser substituída por extrato novo após a quitação. Não houve envio a clientes reais ou habilitação de dados na nuvem. A consulta dinâmica continua dependente de identidade do titular e sincronização segregada/autorizada.

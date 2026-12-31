@@ -1,0 +1,17 @@
+# AnnA Commerce v0.2.48 — laboratório de sincronização entre lojas
+
+Cada unidade mantém seu próprio servidor SQLite, PDVs e operações offline. A central recebe resumos **somente para consulta**. Não compartilhar SQLite pela internet, não criar DBs ativos duplicados, nem usar a central para autorizar pagamentos, vendas ou estoque. O módulo ainda não está conectado a lojas reais.
+
+## Fluxo técnico implementado no laboratório
+1. A unidade fictícia elabora, em transação somente de leitura, um resumo diário consistente: quantidade de vendas, faturamento, devoluções e total líquido em centavos. Não inclui identificação de cliente/operador/produto, comprovante, meio de pagamento, credencial, conteúdo do outbox operacional ou arquivo do banco.
+2. A fila local é um SQLite **separado**, vinculado à instalação e às chaves públicas. Cada revisão possui assinatura Ed25519; o sistema preserva o resumo original até receber confirmação assinada pela central. Falta de internet ou perda da confirmação mantém o mesmo envio pendente. Nenhuma alteração de estoque/caixa é feita pela fila.
+3. A central laboratorial valida assinatura, escopo de organização/loja/instalação e registro ativo. Uma instalação por unidade; mudança de servidor exige processo de recuperação/novo vínculo. A revisão mais recente substitui o resumo anterior na visão consolidada, nunca soma ambos. Revisões atrasadas e duplicadas preservam histórico sem inflar indicadores; conflito de conteúdo na mesma revisão é recusado.
+4. O painel demonstra unidades offline/online, resumo pendente e totais por empresa. Dados de outra organização são bloqueados no laboratório. O horário do resumo permite identificar defasagem, não indica pagamento ou emissão fiscal.
+
+## Implementações e validação
+- `sync_lab.py` e `tests/test_sync_lab.py`: duas lojas da empresa A, uma da empresa B; falha de rede, ACK perdido por HTTPS, assinatura/ACK inválido, revogação, conflito, revisão fora de ordem, retorno, leitura consistente, fila persistente e isolamento. Somente nomes `lab-*` e dados fictícios permitidos; não há endpoint público, chave persistida de produção ou configuração automática nos PDVs.
+- `sync/db/001-lab-summary-inbox.sql` e `sync/registry.test.mjs`: modelo PostgreSQL aditivo com roles NOLOGIN separados para ingestão e consulta, bloqueio de acesso direto, recibos idempotentes, projeção mais recente, registro por instalação ativo. Testado em PGlite isolado; **não aplicado ao Neon**. A função `ingest_verified` é exclusivamente para serviço confiável que valida assinatura; `daily_for_authorized_service` é chamada após autorização de organização pelo Portal. Não dar credenciais SQL a terminais/usuários. Não se trata de autenticação Portal já integrada.
+- Prévia didática: https://annaone.com.br/services/anna-gestao-comercial/web/sync-lab.html — simula conexão, confirmação e reenvio, sem transmitir dados ou operar banco real.
+
+## Próxima etapa da integração
+Conectar um endpoint HTTPS de teste a um branch isolado do projeto Neon existente, validar o serviço receptor e autenticação Portal/Master por organização/loja, provisionar chaves independentes somente com autorização explícita, limitar frequência/tamanho/retentativas conforme cota gratuita e monitorar sincronização/defasagem. Testar contexto de duas ou mais instalações fictícias, sem dados reais. Somente então considerar sincronização de lojas; catálogo/estoque bi-direcional, transferências entre filiais, conciliação financeira e fiscal têm contratos separados, não são habilitados por este laboratório.

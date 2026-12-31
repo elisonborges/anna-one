@@ -278,3 +278,6 @@ Na primeira abertura escolha **Computador único**, **Servidor + caixa** ou **So
 
 ## Contingência de reinício (v0.2.47)
 Sessão invalidada após reinício do servidor: o carrinho sem envio é guardado no escopo de banco/operador/PDV antes de solicitar novo acesso; operação incerta permanece com o identificador original. Se a gravação falhar, preservar a aba e não recarregar até conseguir salvar. Consulte [roteiro de contingência](docs/CONTINGENCIA-INTERRUPCAO.md). Testes exercitam interrupção abrupta antes e depois do COMMIT e retorno de clientes; rede/energia/hardware reais ainda pendentes.
+
+## Laboratório de sincronização entre lojas (v0.2.48)
+Primeira etapa: projeção diária de vendas/devoluções minimizada, fila persistente independente, assinatura, confirmação, reenvio sem duplicação e consolidação por organização. Testes locais sintéticos e schema PostgreSQL ensaiado em PGlite; não há conexão de produção, alterações no Neon, autorização Master ou sincronização de estoques reais. [Roteiro técnico](docs/SINCRONIZACAO-LOJAS.md) e [prévia visual](https://annaone.com.br/services/anna-gestao-comercial/web/sync-lab.html).

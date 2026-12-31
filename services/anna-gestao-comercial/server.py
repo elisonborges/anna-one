@@ -1,5 +1,5 @@
 """AnnA Commerce PDV piloto localhost: sem servidor na Internet, sem acesso real."""
-import argparse, hashlib, hmac, json, secrets, webbrowser, threading, time, ipaddress, ssl
+import argparse, hashlib, hmac, json, secrets, webbrowser, threading, time, ipaddress, ssl, re
 from collections import deque
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
@@ -15,6 +15,40 @@ def validate_lan(bind,network):
     if not any(net.subnet_of(x) for x in PRIVATE_LANS) or address not in net or address in (net.network_address,net.broadcast_address) or not 16<=net.prefixlen<=30:
         raise ValueError('Informe IP e sub-rede local privada RFC1918 (prefixo /16 a /30); não use endereço público ou curinga.')
     return net
+class PrivateBalanceAccess:
+    """Synthetic, loopback demonstration only; hash-only in RAM, no synchronization."""
+    def __init__(self,db,clock=time.monotonic,wall=time.time):
+        self.db=db;self.clock=clock;self.wall=wall;self.records={};self.attempts=deque()
+    def prune(self):
+        stamp=self.clock()
+        for digest,r in list(self.records.items()):
+            if r['until']<=stamp:self.records.pop(digest,None)
+        while self.attempts and stamp-self.attempts[0]>=60:self.attempts.popleft()
+    def revoke(self,customer):
+        for digest,r in list(self.records.items()):
+            if r['customer']==customer:self.records.pop(digest,None)
+    def issue(self,customer,minutes,confirmed):
+        if confirmed is not True or type(minutes) is not int or minutes not in (15,60):raise RuleError('Confirme a entrega exclusiva ao titular e escolha 15 ou 60 minutos.')
+        account=self.db.credit_account(customer)
+        if account['truncatedOpen']:raise RuleError('Conta incompleta; faça a conferência administrativa.')
+        self.prune();self.revoke(customer)
+        if len(self.records)>=100:raise RuleError('Limite de acessos temporários atingido.')
+        secret=secrets.token_urlsafe(32);digest=hashlib.sha256(secret.encode()).digest()
+        self.records[digest]={'customer':customer,'until':self.clock()+minutes*60}
+        return {'code':secret,'expiresAt':int(self.wall())+minutes*60}
+    def inspect(self,secret):
+        self.prune()
+        if len(self.attempts)>=60:return None,429
+        self.attempts.append(self.clock())
+        if not isinstance(secret,str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}',secret):return None,401
+        r=self.records.get(hashlib.sha256(secret.encode()).digest())
+        if r is None:return None,401
+        account=self.db.credit_account(r['customer'])
+        if account['truncatedOpen']:return None,409
+        rows=[{'origin':x['origin'],'date':x.get('cutoff') or x['at'][:10],'due':x.get('due_on'),'balance':x['balance']} for x in account['outstanding']]
+        if sum(x['balance'] for x in rows)!=account['balance']:return None,409
+        return {'store':self.db.state()['store'],'customer':account['customer']['name'],'balance':account['balance'],'items':rows,'checkedAt':int(self.wall()),'expiresIn':max(0,int(r['until']-self.clock()))},200
+
 def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=None,grant_guard=None,trust_anchor=None):
     lan_mode=lan_network is not None
     if bind!='127.0.0.1':
@@ -28,7 +62,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
 
     # Only the bootstrap administrator and short-lived, local pilot cashier sessions.
     # Protect permission checks and commands against concurrent revocation on this local server.
-    gate=threading.RLock();sessions={};attempts=deque();by_code={}
+    gate=threading.RLock();sessions={};attempts=deque();by_code={};private_access=PrivateBalanceAccess(db)
     cashier_get={'/api/shift-history','/api/shift-detail','/api/receipt','/api/state','/api/catalog','/api/contingency-catalog','/api/draft-status','/api/lot-projection','/api/weight-label','/api/customers','/api/credit-account','/api/quotes','/api/quote-detail'}
     cashier_post={'/api/open','/api/close','/api/cash','/api/sale','/api/customer','/api/quote','/api/credit-receipt','/api/logout'}
     class Handler(BaseHTTPRequestHandler):
@@ -109,7 +143,8 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
         def get_impl(self):
             if not self.trusted_host():return self.send(403,{'error':'Origem não autorizada.'})
             u=urlparse(self.path)
-            assets={'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8'),'/logo.svg':('logo.svg','image/svg+xml'),'/backup.mjs':('backup.mjs','text/javascript; charset=utf-8'),'/weighted-label.mjs':('weighted-label.mjs','text/javascript; charset=utf-8'),'/continuity.mjs':('continuity.mjs','text/javascript; charset=utf-8'),'/private-statement.mjs':('private-statement.mjs','text/javascript; charset=utf-8'),'/pdv-offline-sw.js':('pdv-offline-sw.js','text/javascript; charset=utf-8')}
+            assets={'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8'),'/logo.svg':('logo.svg','image/svg+xml'),'/backup.mjs':('backup.mjs','text/javascript; charset=utf-8'),'/weighted-label.mjs':('weighted-label.mjs','text/javascript; charset=utf-8'),'/continuity.mjs':('continuity.mjs','text/javascript; charset=utf-8'),'/private-statement.mjs':('private-statement.mjs','text/javascript; charset=utf-8'),'/consulta-particular.html':('consulta-particular.html','text/html; charset=utf-8'),'/private-balance.mjs':('private-balance.mjs','text/javascript; charset=utf-8'),'/pdv-offline-sw.js':('pdv-offline-sw.js','text/javascript; charset=utf-8')}
+            if u.path in ('/consulta-particular.html','/private-balance.mjs') and (lan_mode or grant_guard):return self.send(404,{'error':'Consulta particular indisponível.'})
             if u.path in assets:
                 name,mime=assets[u.path];return self.send(200,(ROOT/'web'/name).read_bytes(),mime)
             if u.path=='/api/login-config':return self.send(200,{'lanMode':lan_mode,'pairingRequired':lan_mode,'managedPilot':grant_guard is not None})
@@ -181,6 +216,15 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
         def post_impl(self):
             nonlocal grant_guard
             if not self.trusted_host():return self.send(403,{'error':'Origem não autorizada.'})
+            if self.path=='/api/private-balance':
+                if lan_mode or grant_guard:return self.send(404,{'error':'Consulta particular indisponível.'})
+                if not self.json_origin():return self.send(403,{'error':'Origem ou formato inválido.'})
+                try:
+                    d=self.read_json(1024)
+                    if set(d)!={'code'}:return self.send(400,{'error':'Informe somente o código.'})
+                    result,status=private_access.inspect(d['code'])
+                    return self.send(status,result or {'error':'Consulta indisponível. Solicite novo acesso ao responsável.'})
+                except (RuleError,ValueError,TypeError,UnicodeError,sqlite3.Error):return self.send(400,{'error':'Consulta indisponível. Solicite novo acesso ao responsável.'})
             if self.path=='/api/login':
                 if not self.json_origin():return self.send(403,{'error':'Origem ou formato inválido.'})
                 try:return self.login()
@@ -188,6 +232,17 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
             who=self.identity()
             if not who:return self.send(401,{'error':'Acesso não autorizado.'})
             if who['role']!='admin' and self.path not in cashier_post:return self.send(403,{'error':'Seu perfil não permite esta operação.'})
+            if self.path in ('/api/private-access-issue','/api/private-access-revoke'):
+                if who['role']!='admin' or lan_mode or grant_guard:return self.send(403,{'error':'Disponível somente para administrador da demonstração local.'})
+                if not self.json_origin():return self.send(403,{'error':'Origem ou formato inválido.'})
+                try:
+                    d=self.read_json(1024)
+                    if self.path=='/api/private-access-issue':
+                        if set(d)!={'customer','minutes','confirmed'}:raise RuleError('Dados inválidos.')
+                        return self.send(200,private_access.issue(d['customer'],d['minutes'],d['confirmed']))
+                    if set(d)!={'customer'}:raise RuleError('Dados inválidos.')
+                    db.credit_account(d['customer']);private_access.revoke(d['customer']);return self.send(200,{'revoked':True})
+                except (RuleError,ValueError,TypeError,UnicodeError,sqlite3.Error):return self.send(400,{'error':'Não foi possível configurar a consulta. Confira o cliente e a autorização.'})
             if self.path in ('/api/entitlement-renew','/api/entitlement-suspend'):
                 if who['role']!='admin':return self.send(403,{'error':'Somente administrador do piloto.'})
                 if not grant_guard or trust_anchor is None:return self.send(403,{'error':'Autorização gerenciada não configurada.'})
@@ -214,6 +269,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
                     d=self.read_json(4096)
                     if self.path=='/api/logout':
                         if who['role']!='admin':sessions.pop(self.bearer(),None)
+                        else:private_access.records.clear()
                         return self.send(200,{'success':True})
                     if who['role']!='admin':return self.send(403,{'error':'Somente administrador do piloto.'})
                     result={'/api/operator-create':db.operator_create,'/api/operator-update':db.operator_update,'/api/terminal-create':db.terminal_create,'/api/terminal-update':db.terminal_update}[self.path](d)

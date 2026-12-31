@@ -1,5 +1,6 @@
 import {isUuid} from '../../../shared/commercial-core/appointment-quote.mjs';
 import {exact,int,fail} from './model.mjs';
+import {publicQuoteItems} from './materials.mjs';
 const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const digest=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),b=>b.toString(16).padStart(2,'0')).join('');
 const scope=(sql,o)=>sql`SELECT set_config('anna_auto.organization_id',${o},true)`;
@@ -41,7 +42,7 @@ export async function privateQuoteView(sql,o,p){
  const [,r]=await sql.transaction([scope(sql,o),sql`SELECT g.expires_at AS "expiresAt",e.snapshot->'quote' AS quote FROM anna_auto.pilot_quote_links g JOIN anna_auto.units u ON u.organization_id=g.organization_id AND u.id=g.unit_id JOIN anna_auto.pilot_workshop_events e ON e.organization_id=g.organization_id AND e.unit_id=g.unit_id AND e.intake_id=g.intake_id AND e.revision=g.revision
  WHERE g.organization_id=${o}::uuid AND g.token_hash=${h} AND g.revoked_at IS NULL AND g.consumed_at IS NULL AND g.expires_at>clock_timestamp() AND u.active AND NOT u.public_enabled AND u.version=g.unit_version AND e.action='quote' AND e.snapshot->'quote'->>'status'='awaiting' AND NOT EXISTS(SELECT 1 FROM anna_auto.pilot_workshop_events newer WHERE newer.organization_id=e.organization_id AND newer.unit_id=e.unit_id AND newer.intake_id=e.intake_id AND newer.revision>e.revision)`]);
  if(r.length!==1)unavailable();
- const {quote,expiresAt}=r[0];return {pilot:true,quote:{number:quote.number,items:quote.items,totalCents:quote.totalCents},expiresAt};
+ const {quote,expiresAt}=r[0];return {pilot:true,quote:{number:quote.number,items:publicQuoteItems(quote.items),totalCents:quote.totalCents},expiresAt};
 }
 export async function privateQuoteDecision(sql,o,p){
  if(!exact(p,'decision,token')||!hex(p.token)||!['approve','reject'].includes(p.decision))unavailable();

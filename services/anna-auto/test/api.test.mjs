@@ -1,4 +1,4 @@
-import {test,after} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';import {PGlite} from '@electric-sql/pglite';import {makeWorker} from '../src/worker.mjs';
+import {test,after} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';import {PGlite} from '@electric-sql/pglite';import {makeWorker} from '../src/worker.mjs';import {inspectDraft} from '../../anna-gestao-comercial/web/commercial-draft.mjs';
 const db=await PGlite.create();await db.exec(await fs.readFile(new URL('../db/migrations/001_foundation.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/002_workshop.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/003_quote_links.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/004_parts.sql',import.meta.url),'utf8'));await db.exec("CREATE ROLE runtime NOLOGIN NOBYPASSRLS; GRANT USAGE ON SCHEMA anna_auto TO runtime; GRANT SELECT,INSERT ON ALL TABLES IN SCHEMA anna_auto TO runtime; GRANT UPDATE(active,version) ON anna_auto.units TO runtime; GRANT UPDATE(status,version) ON anna_auto.pilot_appointments TO runtime; GRANT UPDATE(revoked_at,consumed_at,decision,decision_event_id) ON anna_auto.pilot_quote_links TO runtime; SET ROLE runtime");
 const sql=(strings,...values)=>{const text=strings.reduce((s,x,i)=>s+(i?'$'+i:'')+x,'');return {text,values,then:(ok,no)=>db.query(text,values).then(r=>ok(r.rows),no)}};sql.transaction=queries=>db.transaction(async tx=>{const rows=[];for(const q of queries)rows.push((await tx.query(q.text,q.values)).rows);return rows});
 const org='10000000-0000-4000-8000-000000000001',actor='10000000-0000-4000-8000-000000000002',other='10000000-0000-4000-8000-000000000003',unit=crypto.randomUUID(),customer=crypto.randomUUID(),fleet=crypto.randomUUID(),vehicle=crypto.randomUUID(),appointment=crypto.randomUUID();let principal='master',touches=0,rateOk=true;
@@ -105,6 +105,32 @@ test('catálogo de peças, compatibilidade cadastrada e consulta Commerce sem re
  const priv=(await db.query("SELECT has_table_privilege(current_user,'anna_auto.pilot_stock_references','DELETE') d,has_table_privilege(current_user,'anna_auto.pilot_part_revisions','UPDATE') u")).rows[0];assert.deepEqual(priv,{d:false,u:false});
 });
 
-test('inativação preserva histórico e RLS sem alteração de registros',async()=>{await j('activate',{unitId:unit,id:unit,active:false,version:4});assert.equal((await api('customer',{...c,id:crypto.randomUUID(),label:'Cliente fictício 002'})).status,409);const s=await j('state?unit='+unit);assert.equal(s.customers.length,1);assert.equal(s.intakes.length,3);const [,r]=await sql.transaction([sql`SELECT set_config('anna_auto.organization_id',${other},true)`,sql`SELECT count(*)::int n FROM anna_auto.pilot_intakes`]);assert.equal(r[0].n,0);const priv=(await db.query("SELECT has_table_privilege(current_user,'anna_auto.pilot_intakes','DELETE') del,has_table_privilege(current_user,'anna_auto.pilot_intakes','UPDATE') upd")).rows[0];assert.deepEqual(priv,{del:false,upd:false});});
+
+test('peça vinculada à revisão, aceite privado sem dados de estoque e rascunho Commerce',async()=>{
+ const data=await j('parts?unit='+unit),part=data.parts.find(x=>x.sku==='AUTO-DEMO-0001'),ref=data.reference;
+ const intakeId=crypto.randomUUID();await j('intake',{unitId:unit,id:intakeId,vehicleId:vehicle,appointmentId:null,category:'evaluation',odometer:1102,checklist:{identificationChecked:true,conditionRecorded:false,accessoriesDeclared:false}});
+ const make=(action,revision,extra={})=>({id:crypto.randomUUID(),unitId:unit,intakeId,action,revision,...extra});
+ const item={code:'catalog_part',partId:part.partId,partRevision:part.revision,qty:1,unitCents:4500},service={code:'service',qty:1,unitCents:3000};
+ assert.equal((await api('workshop',make('quote',0,{items:[{...item,partRevision:1}]}))).status,409);
+ assert.equal((await api('workshop',make('quote',0,{items:[item,item]}))).status,400);
+ assert.equal((await api('workshop',make('quote',0,{items:[{...item,catalog:{title:'untrusted'}}]}))).status,400);
+ const req=make('quote',0,{items:[item,service]});await j('workshop',req);assert.equal((await j('workshop',req)).replayed,true);
+ const ev=(await j('workshop-events?unit='+unit)).events.find(x=>x.intakeId===intakeId);
+ assert.equal(ev.snapshot.quote.items[0].catalog.sku,part.sku);assert.equal(ev.snapshot.quote.items[0].catalog.reference.stockMillis,0);assert.equal(ev.snapshot.quote.items[0].catalog.stockReserved,false);
+ // The old price/revision are frozen, even if the catalogue metadata is changed.
+ await j('part-toggle',{id:crypto.randomUUID(),unitId:unit,partId:part.partId,revision:part.revision,enabled:false});
+ const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join(''),tokenHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))),b=>b.toString(16).padStart(2,'0')).join('');
+ await j('quote-link-issue',{id:crypto.randomUUID(),unitId:unit,intakeId,revision:1,tokenHash});
+ const publicView=await call('/v1/quote/view',{token},{Authorization:''});assert.equal(publicView.status,200);const pv=await publicView.json();assert.deepEqual(pv.quote.items[0],{code:'catalog_part',qty:1,unitCents:4500,title:'Peça fictícia 0001'});assert.equal(pv.quote.totalCents,7500);
+ assert.equal((await call('/v1/quote/decide',{token,decision:'approve'},{Authorization:''})).status,200);
+ await j('workshop',make('open',2));
+ const handoff=()=>j('commerce-draft?unit='+unit+'&intake='+intakeId);
+ const waiting=await handoff();assert.equal(waiting.orderDraft,null);assert.equal(waiting.materialDraft.stockReserved,false);assert.equal(waiting.materialDraft.stockConsumed,false);assert.equal(waiting.materialDraft.items[0].productId,ref.packet.products[0].productId);assert.equal(waiting.materialDraft.items[0].qtyMillis,1000);
+ await j('workshop',make('start',3,{box:2}));await j('workshop',make('task',4,{index:0}));await j('workshop',make('task',5,{index:1}));await j('workshop',make('review',6));const done=await handoff();const preview=inspectDraft(done.orderDraft);assert.equal(preview.totalCents,7500);assert.equal(preview.canPost,false);assert.equal(done.materialDraft.stockConsumed,false);
+ await j('workshop',make('deliver',7));assert.deepEqual((await handoff()).orderDraft,done.orderDraft);assert.equal((await j('parts?unit='+unit)).reference.packet.products[0].stockMillis,0);
+ assert.equal((await call('/v1/admin/commerce-draft?unit='+unit+'&intake='+intakeId,null,{Authorization:''})).status,401);
+});
+
+test('inativação preserva histórico e RLS sem alteração de registros',async()=>{await j('activate',{unitId:unit,id:unit,active:false,version:4});assert.equal((await api('customer',{...c,id:crypto.randomUUID(),label:'Cliente fictício 002'})).status,409);const s=await j('state?unit='+unit);assert.equal(s.customers.length,1);assert.equal(s.intakes.length,4);const [,r]=await sql.transaction([sql`SELECT set_config('anna_auto.organization_id',${other},true)`,sql`SELECT count(*)::int n FROM anna_auto.pilot_intakes`]);assert.equal(r[0].n,0);const priv=(await db.query("SELECT has_table_privilege(current_user,'anna_auto.pilot_intakes','DELETE') del,has_table_privilege(current_user,'anna_auto.pilot_intakes','UPDATE') upd")).rows[0];assert.deepEqual(priv,{del:false,upd:false});});
 after(()=>db.close());
 

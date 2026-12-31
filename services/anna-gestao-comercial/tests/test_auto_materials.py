@@ -1,5 +1,6 @@
 import tempfile, pathlib, sys, sqlite3, uuid, unittest, json
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 import core
 from core import Database, RuleError, ORG, STORE
@@ -60,14 +61,14 @@ class AutoMaterials(unittest.TestCase):
         copy=d.recovery_copy(d.backup_snapshot());self.assertEqual(copy['counts']['auto_material_batches'],2);self.assertEqual(copy['counts']['auto_material_closures'],2)
     def test_v16_migration_backup_preserves_history(self):
         path=pathlib.Path(self.tmp.name)/'old.sqlite'
-        with sqlite3.connect(path) as c:
+        with closing(sqlite3.connect(path)) as c:
             c.executescript(''.join(getattr(core,n) for n in ['SCHEMA','SCHEMA_V2','SCHEMA_V3','SCHEMA_V5','SCHEMA_V6','SCHEMA_V7','SCHEMA_V8','SCHEMA_V9','SCHEMA_V10','SCHEMA_V11','SCHEMA_V12','SCHEMA_V13','SCHEMA_V14','SCHEMA_V15','SCHEMA_V16']))
             c.execute("INSERT INTO meta VALUES('format','anna-gc-pilot-v16')");c.execute("INSERT INTO meta VALUES('instance','legacy-auto-fixture')");c.execute("INSERT INTO stores VALUES(?,?,?)",(ORG,STORE,'Loja fictícia anterior'))
             c.execute("INSERT INTO products VALUES(?,?,?,?,?,?,?,?,1)",(ORG,STORE,'legacy','LEG','Produto legado',100,200,1));c.commit()
         db=Database(path);db.adjust(rid(),{'id':'legacy','delta':2000,'reason':'Antes da migração'});db.initialize()
         self.assertEqual(db.stock_snapshot('legacy')['stock'],2000);self.assertFalse(db.auto_material_state()['enabled'])
         copies=list(path.parent.glob('old.sqlite.pre-v0253-*.sqlite'));self.assertEqual(len(copies),1)
-        with sqlite3.connect(copies[0]) as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v16')
+        with closing(sqlite3.connect(copies[0])) as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v16')
         db.initialize();self.assertEqual(len(list(path.parent.glob('old.sqlite.pre-v0253-*.sqlite'))),1)
         self.assertEqual(db.recovery_copy(copies[0].read_bytes())['format'],'anna-gc-pilot-v16')
 if __name__=='__main__':unittest.main()

@@ -1,0 +1,2 @@
+# AnnA Food 0.0.18 — QR de mesa
+Convite de um único pedido, 30 minutos, somente mesa fictícia aberta. Master ou garçom autorizado gera QR local, com confirmação explícita do garçom ou envio automático. Proposta e valor ficam guardados, pedido é criado mediante validação de capacidade, preço, vínculo e comanda. Repetição idempotente e rejeição auditada, sem cobrança. Migração aditiva 009, RLS forçada, runtime mínimo; backup histórico inclui propostas sem token/ator. Uso real indisponível.

@@ -133,4 +133,11 @@ test('Produção: ficha por tamanho, custo de embalagem, plano imutável e concl
  const [,isolated]=await sql.transaction([sql`SELECT set_config('anna_food.organization_id',${other},true)`,sql`SELECT count(*)::int n FROM anna_food.pilot_production_plans`]);assert.equal(isolated[0].n,0);
  await assert.rejects(sql.transaction([sql`SELECT set_config('anna_food.organization_id',${org},true)`,sql`UPDATE anna_food.pilot_production_plans SET projection='{}'::jsonb`]));await assert.rejects(sql.transaction([sql`SELECT set_config('anna_food.organization_id',${org},true)`,sql`DELETE FROM anna_food.pilot_recipe_revisions`]));
 });
+test('Indicadores diários: planejamento e produção no dia local, descarte e custo da ficha original',async()=>{
+ const u='60000000-0000-4000-8000-000000000001',d=new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'America/Fortaleza'}).format(new Date()),path='/v1/admin/production/indicators?unit='+u+'&day='+d;
+ const r=await call(path);assert.equal(r.status,200);const a=(await r.json()).indicator;assert.equal(a.plannedPortions,10);assert.equal(a.plannedCostCents,1800);assert.equal(a.producedPortions,9);assert.equal(a.discardedPortions,1);assert.equal(a.availablePortions,8);assert.equal(a.productionCostCents,1620);assert.equal(a.wasteCostCents,180);assert.equal(a.wasteRateBasisPoints,1111);assert.equal(a.stockMovement,false);
+ assert.equal((await call('/v1/admin/production/indicators?unit='+u+'&day=2027-02-30')).status,400);
+ assert.equal((await guestCall(path)).status,401);principal='staff';assert.equal((await call(path)).status,403);principal='master';
+ const otherDay=await(await call('/v1/admin/production/indicators?unit='+u+'&day=2020-01-01')).json();assert.equal(otherDay.indicator.finishedLots,0);
+});
 test.after(()=>db.close());

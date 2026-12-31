@@ -1,0 +1,56 @@
+name: AnnA Commerce — sincronização piloto protegida
+on:
+  pull_request:
+    paths: ['services/anna-gestao-comercial/sync/**','app/gestao-comercial/sincronizacao/**','.github/workflows/commerce-sync-pilot.yml']
+  push:
+    branches: [main]
+    paths: ['services/anna-gestao-comercial/sync/**','app/gestao-comercial/sincronizacao/**','.github/workflows/commerce-sync-pilot.yml']
+permissions:
+  contents: read
+concurrency:
+  group: anna-commerce-sync-pilot
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '24'}
+      - run: npm ci --prefix services/anna-gestao-comercial --ignore-scripts
+      - run: node --test services/anna-gestao-comercial/sync/portal-worker.test.mjs
+      - run: npm ci --prefix services/anna-barber
+      - run: services/anna-barber/node_modules/.bin/wrangler deploy --config services/anna-gestao-comercial/sync/wrangler.toml --dry-run --outdir /tmp/anna-commerce-sync-pilot
+  publish-disabled-pilot:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '24'}
+      - run: npm ci --prefix services/anna-gestao-comercial --ignore-scripts
+      - run: npm ci --prefix services/anna-barber
+      - name: Enforce disabled synthetic deployment
+        run: |
+          grep -Fx 'name = "anna-commerce-sync-pilot"' services/anna-gestao-comercial/sync/wrangler.toml
+          grep -Fx 'PILOT_ENABLED = "false"' services/anna-gestao-comercial/sync/wrangler.toml
+          grep -Fx 'LAB_ORGANIZATION = "lab-anna-one"' services/anna-gestao-comercial/sync/wrangler.toml
+          grep -Fx 'PILOT_ORGANIZATION_ID = "2a17b944-5d32-426a-b73d-8ae2a870db86"' services/anna-gestao-comercial/sync/wrangler.toml
+      - run: services/anna-barber/node_modules/.bin/wrangler deploy --config services/anna-gestao-comercial/sync/wrangler.toml
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Verify endpoint and fail-closed authorization
+        run: |
+          BASE=https://anna-commerce-sync-pilot.elisonborg.workers.dev
+          for i in $(seq 1 10); do
+            if curl -fsS "$BASE/health" | python -c 'import json,sys; d=json.load(sys.stdin); assert d["service"]=="anna-commerce-sync-pilot" and d["version"]=="0.2.50" and d["syntheticOnly"] and d["transportConfigured"] is False'; then break; fi
+            if [[ $i == 10 ]]; then exit 1; fi
+            sleep 6
+          done
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Origin: https://annaone.com.br' "$BASE/v1/pilot/context")" = 401
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Origin: https://example.invalid' "$BASE/v1/pilot/context")" = 403
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "$BASE/v1/lab/summary")" = 503

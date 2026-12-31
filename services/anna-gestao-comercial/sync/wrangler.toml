@@ -1,0 +1,13 @@
+# Protected synthetic endpoint; no live ingestion or real customer scopes.
+name = "anna-commerce-sync-pilot"
+main = "portal-worker.mjs"
+compatibility_date = "2026-12-31"
+workers_dev = true
+keep_vars = true
+[vars]
+PILOT_ENABLED = "false"
+PILOT_ORGANIZATION_ID = "2a17b944-5d32-426a-b73d-8ae2a870db86"
+LAB_ORGANIZATION = "lab-anna-one"
+[[services]]
+binding = "MASTER_AUTH"
+service = "anna-one-auditoria"

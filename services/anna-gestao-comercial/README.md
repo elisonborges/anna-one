@@ -284,3 +284,6 @@ Primeira etapa: projeção diária de vendas/devoluções minimizada, fila persi
 
 ## Piloto de banco central na nuvem (v0.2.49)
 O handler de recebimento validou resumos Python-assinados contra PostgreSQL real no Neon, somente na branch de homologação. Três instalações sintéticas, confirmação assinada e idempotência, acesso SQL restrito; desativados os vínculos/role temporários após teste. Produção intacta. Worker público ainda desabilitado/não implantado. [Relatório de evidências e roteiro](docs/PILOTO-NUVEM.md).
+
+## Controle Master de sincronização (v0.2.50)
+Endpoint HTTPS dedicado e página Portal Master com restrições de origem, identidade e organização, controlo explícito/auditado do piloto fictício e segunda barreira SQL para ingestão. O deploy preserva `PILOT_ENABLED=false` até preparação/validação de credenciais restritas. Migração de controle apenas na branch Neon de homologação. [Roteiro](docs/CONTROLE-MASTER-SYNC.md). Nenhum cliente real habilitado.

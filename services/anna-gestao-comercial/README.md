@@ -245,3 +245,8 @@ No menu Loja, abra o **Laboratório de pagamentos**. O simulador isolado oferece
 ### v0.2.40 — Estorno e conciliação de pagamentos simulados
 
 Após confirmar uma aprovação fictícia no laboratório, teste estorno parcial/total, recusa e perda de comunicação. Durante resultado incerto, outro estorno ou nova simulação fica bloqueado até consultar o mesmo identificador. A quantia disponível nunca excede o pagamento original menos os estornos confirmados. Repetir um código não cria outra tentativa; mudar montante/identidade com mesmo código é recusado. O simulador não faz movimentação financeira, não grava vendas, não recompõe estoque e não chama provedor.
+
+
+### v0.2.41 — Cadastro fiscal preparatório (GC08)
+
+O administrador pode cadastrar, por produto, códigos NCM, CEST, GTIN e origem fornecidos pelo responsável fiscal. Todos opcionais, com validação de formato e dígito do GTIN, concorrência por revisão, escopo da loja, histórico e idempotência. Alterações na identidade comercial do produto sinalizam revisão. Custo, preço e estoque não são modificados; venda gerencial continua mesmo sem cadastro fiscal. O estado “informado” não certifica enquadramento tributário e não autoriza emissão. Não foram incluídos XML fiscal, chave de acesso, certificado digital, CSC, QR fiscal ou integração SEFAZ. Referência técnica: Portal Nacional NF-e/NFC-e, MOC e manuais vigentes (https://www.nfe.fazenda.gov.br/portal/consulta.aspx/listaConteudo.aspx?AspxAutoDetectCookieSupport=1&tipoConteudo=ndIjl+iEFdE%3D). Classificações, regimes e operações dependem de profissional qualificado e requisitos atuais do contribuinte.

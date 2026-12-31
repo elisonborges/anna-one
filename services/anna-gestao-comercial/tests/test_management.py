@@ -14,6 +14,22 @@ class Management(unittest.TestCase):
     def sale(self,db=None,product=None,method='dinheiro'):
         db=db or self.db;product=product or db.catalog('7890003')[0];s=db.state()['current'] or db.open(rid(),{'opening':0})
         return db.sale(rid(),{'shift':s['shift'],'items':[{'id':product['id'],'qty':1000,'revision':product['revision']}],'payments':[{'method':method,'amount':product['price']}],'cashReceived':product['price'] if method=='dinheiro' else 0})
+    def test_fiscal_profile_is_optional_scoped_audited_and_not_issuance(self):
+        pid=self.p['id'];before=self.db.fiscal_profile(pid);self.assertEqual(before['status'],'pendente');self.assertFalse(before['canIssue'])
+        data={'product':pid,'revision':0,'ncm':'12345678','cest':'','gtin':'12345670','origin':'0'}
+        key=rid();saved=self.db.save_fiscal_profile(key,data);self.assertEqual(saved['status'],'informado');self.assertFalse(saved['fiscalValidated']);self.assertFalse(saved['canIssue'])
+        self.assertEqual(self.db.save_fiscal_profile(key,data),saved);self.assertEqual(Database(self.path).fiscal_profile(pid),saved)
+        for bad in ({'revision':0},{'revision':1,'ncm':'123'},{'revision':1,'cest':'1234'},{'revision':1,'gtin':'12345671'},{'revision':1,'origin':'9'}):
+            with self.assertRaises(RuleError):self.db.save_fiscal_profile(rid(),{**data,**bad})
+        self.assertEqual(self.db.fiscal_profile(pid),saved)
+        self.assertEqual(self.db.catalog('7890003')[0],self.p)
+        result=self.sale();self.assertEqual(result['total'],self.p['price'])
+        other=Database(self.path,org='other',store='other');other.initialize()
+        with self.assertRaises(RuleError):other.fiscal_profile(pid)
+        p=self.db.catalog('7890003')[0];self.db.save_product(rid(),{'id':pid,'revision':p['revision'],'sku':p['sku'],'name':'Água fictícia alterada','cost':p['cost'],'price':p['price'],'unit':'un'})
+        self.assertTrue(self.db.fiscal_profile(pid)['stale']);self.assertEqual(self.db.fiscal_profile(pid)['status'],'pendente')
+        self.assertEqual(self.db.save_fiscal_profile(rid(),{**data,'revision':1})['status'],'informado')
+        with closing(sqlite3.connect(self.path)) as c:self.assertEqual(c.execute("SELECT count(*) FROM audit WHERE kind='fiscal-profile'").fetchone()[0],2)
     def test_weight_label_profile_is_scoped_validated_and_persistent(self):
         self.assertFalse(self.db.weight_label_profile()['enabled'])
         p={'enabled':True,'prefix':'23','pluLength':6,'gramsPerUnit':1};key=rid()

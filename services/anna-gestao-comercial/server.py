@@ -165,6 +165,9 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
                 if result['occupied']:result['current']=None
                 if result['last'] and result['last']['operator']!=who['actor']:result['last']=None
                 return self.send(200,result)
+            if u.path=='/api/fiscal-profile':
+                try:return self.send(200,active_db.fiscal_profile(parse_qs(u.query).get('id',[''])[0]))
+                except RuleError as e:return self.send(400,{'error':str(e)})
             if u.path=='/api/weight-label':return self.send(200,active_db.weight_label_profile())
             if u.path=='/api/contingency-catalog':
                 try:return self.send(200,active_db.contingency_catalog())
@@ -293,7 +296,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
                 except (RuleError,ValueError) as e:return self.send(400,{'error':str(e)[:180]})
                 except (sqlite3.Error,OSError):return self.send(503,{'error':'Não foi possível preparar uma recuperação separada.'})
             if self.headers.get('Origin')!=f'{scheme}://{bind}:{self.server.server_port}' or self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.send(403,{'error':'Origem ou formato inválido.'})
-            commands={'/api/open':active_db.open,'/api/close':active_db.close,'/api/cash':active_db.cash,'/api/sale':active_db.sale,'/api/product':active_db.save_product,'/api/adjust':active_db.adjust,'/api/customer':active_db.save_customer,'/api/purchase':active_db.purchase,'/api/brand':active_db.save_brand,'/api/weight-label':active_db.save_weight_label,'/api/stock-count':active_db.count_stock,'/api/lot-count':active_db.count_lots,'/api/return':active_db.return_sale,'/api/quote':active_db.save_quote,'/api/quote-cancel':active_db.cancel_quote,'/api/opening-credit':active_db.save_opening_credit,'/api/opening-credit-adjust':active_db.adjust_opening_credit,'/api/opening-credit-reverse':active_db.reverse_opening_receipt,'/api/credit-receipt':active_db.settle_credit}
+            commands={'/api/open':active_db.open,'/api/close':active_db.close,'/api/cash':active_db.cash,'/api/sale':active_db.sale,'/api/product':active_db.save_product,'/api/fiscal-profile':active_db.save_fiscal_profile,'/api/adjust':active_db.adjust,'/api/customer':active_db.save_customer,'/api/purchase':active_db.purchase,'/api/brand':active_db.save_brand,'/api/weight-label':active_db.save_weight_label,'/api/stock-count':active_db.count_stock,'/api/lot-count':active_db.count_lots,'/api/return':active_db.return_sale,'/api/quote':active_db.save_quote,'/api/quote-cancel':active_db.cancel_quote,'/api/opening-credit':active_db.save_opening_credit,'/api/opening-credit-adjust':active_db.adjust_opening_credit,'/api/opening-credit-reverse':active_db.reverse_opening_receipt,'/api/credit-receipt':active_db.settle_credit}
             if self.path not in commands:return self.send(404,{'error':'Rota indisponível.'})
             try:
                 size=int(self.headers.get('Content-Length','0')); 

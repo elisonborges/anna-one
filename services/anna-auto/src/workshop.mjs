@@ -1,0 +1,75 @@
+import {isUuid} from '../../../shared/commercial-core/appointment-quote.mjs';
+import {exact,int,fail} from './model.mjs';
+export const ITEMS={evaluation:'Avaliação administrativa',service:'Mão de obra (simulação)',part:'Peça fictícia',tire:'Pneu fictício',other:'Outro item fictício'};
+export const actions=['quote','approve','reject','open','start','task','review','deliver'];
+const scope=(sql,o)=>sql`SELECT set_config('anna_auto.organization_id',${o},true)`;
+const lock=(sql,o)=>sql`SELECT pg_advisory_xact_lock(hashtext(${o}))`;
+const base='action,id,intakeId,revision,unitId';
+const keys=(extra=[])=>[...base.split(','),...extra].sort().join(',');
+export function validateWorkshop(p){
+ if(!isUuid(p?.id)||!isUuid(p?.unitId)||!isUuid(p?.intakeId)||!int(p?.revision,0,49)||!actions.includes(p?.action))fail(400,'Confira a entrada e a revisão.');
+ const extra=p.action==='quote'?['items']:p.action==='task'?['index']:p.action==='start'?['box']:[];
+ if(!exact(p,keys(extra)))fail(400,'Dados não reconhecidos.');
+ if(p.action==='quote'){
+  if(!Array.isArray(p.items)||p.items.length<1||p.items.length>8||p.items.some(x=>!exact(x,'code,qty,unitCents')||!Object.hasOwn(ITEMS,x.code)||!int(x.qty,1,100)||!int(x.unitCents,1,1000000)))fail(400,'Use 1 a 8 itens fictícios, quantidades e valores válidos.');
+  if(p.items.reduce((n,x)=>n+x.qty*x.unitCents,0)>100000000)fail(400,'Total do piloto acima do limite.');
+ }
+ if(p.action==='task'&&!int(p.index,0,7))fail(400,'Item inexistente.');
+ if(p.action==='start'&&!int(p.box,1,8))fail(400,'Selecione um box válido.');
+ return p;
+}
+export function transition(prev,p){
+ const s=prev?structuredClone(prev):{quote:null,order:null};
+ const q=s.quote,o=s.order;const conflict=()=>fail(409,'Etapa não disponível para esta revisão.');
+ switch(p.action){
+ case 'quote':
+  if(o||q?.status==='approved'||(q?.number||0)>=8)conflict();
+  s.quote={number:(q?.number||0)+1,status:'awaiting',items:p.items,totalCents:p.items.reduce((n,x)=>n+x.qty*x.unitCents,0)};break;
+ case 'approve':case 'reject':
+  if(o||q?.status!=='awaiting')conflict();q.status=p.action==='approve'?'approved':'rejected';q.decision='simulated_master';break;
+ case 'open':
+  if(o||q?.status!=='approved')conflict();
+  s.order={code:'OS-'+p.id.replaceAll('-','').slice(0,8).toUpperCase(),status:'waiting',box:null,done:q.items.map(()=>false),quoteNumber:q.number};break;
+ case 'start':
+  if(o?.status!=='waiting')conflict();o.status='working';o.box=p.box;break;
+ case 'task':
+  if(o?.status!=='working'||p.index>=o.done.length||o.done[p.index])conflict();o.done[p.index]=true;break;
+ case 'review':
+  if(o?.status!=='working'||!o.done.every(Boolean))conflict();o.status='ready';o.box=null;break;
+ case 'deliver':
+  if(o?.status!=='ready')conflict();o.status='delivered';break;
+ default:conflict();
+ }
+ return s;
+}
+export async function listWorkshop(sql,s,unitId){
+ if(!isUuid(unitId))fail(400,'Selecione estabelecimento.');
+ const o=s.organizationId;
+ const [,u,r]=await sql.transaction([scope(sql,o),sql`SELECT 1 FROM anna_auto.units WHERE organization_id=${o}::uuid AND id=${unitId}::uuid AND NOT public_enabled`,sql`SELECT intake_id AS "intakeId",revision,id,action,snapshot,created_at AS "createdAt" FROM anna_auto.pilot_workshop_events WHERE organization_id=${o}::uuid AND unit_id=${unitId}::uuid ORDER BY intake_id,revision LIMIT 1001`]);
+ if(!u.length)fail(404,'Estabelecimento indisponível.');
+ if(r.length>1000)fail(409,'Limite do histórico fictício atingido.');
+ return r;
+}
+export async function mutateWorkshop(sql,s,raw){
+ const p=validateWorkshop(raw),o=s.organizationId,u=p.unitId,i=p.intakeId,id=p.id,req=JSON.stringify(p);
+ const inspect=()=>sql.transaction([scope(sql,o),sql`SELECT id,request=${req}::jsonb same FROM anna_auto.pilot_workshop_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND id=${id}::uuid`,sql`SELECT revision,snapshot FROM anna_auto.pilot_workshop_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND intake_id=${i}::uuid ORDER BY revision DESC LIMIT 1`]);
+ const [,seen,latest]=await inspect();
+ if(seen.length){if(!seen[0].same)fail(409,'Identificador já utilizado.');return {saved:true,id,replayed:true}}
+ if((latest[0]?.revision||0)!==p.revision)fail(409,'Revisão desatualizada. Atualize o atendimento.');
+ const next=transition(latest[0]?.snapshot,p),snapshot=JSON.stringify(next),box=p.action==='start'?p.box:null;
+ // Serialize all writes by organization; recheck version and box after acquiring lock.
+ try{
+ const [,,inserted,replayed]=await sql.transaction([scope(sql,o),lock(sql,o),
+ sql`INSERT INTO anna_auto.pilot_workshop_events(organization_id,unit_id,intake_id,revision,id,action,request,snapshot,actor)
+ SELECT ${o}::uuid,${u}::uuid,${i}::uuid,${p.revision+1},${id}::uuid,${p.action},${req}::jsonb,${snapshot}::jsonb,${s.subject}::uuid
+ WHERE EXISTS(SELECT 1 FROM anna_auto.units WHERE organization_id=${o}::uuid AND id=${u}::uuid AND active AND NOT public_enabled AND (${box}::int IS NULL OR boxes>=${box}::int))
+ AND EXISTS(SELECT 1 FROM anna_auto.pilot_intakes WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND id=${i}::uuid)
+ AND COALESCE((SELECT max(revision) FROM anna_auto.pilot_workshop_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND intake_id=${i}::uuid),0)=${p.revision}
+ AND (SELECT count(*) FROM anna_auto.pilot_workshop_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid)<1000
+ AND (${box}::int IS NULL OR NOT EXISTS(SELECT 1 FROM (SELECT DISTINCT ON(intake_id) snapshot FROM anna_auto.pilot_workshop_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND intake_id<>${i}::uuid ORDER BY intake_id,revision DESC) AS latest WHERE snapshot->'order'->>'status'='working' AND snapshot->'order'->>'box'=${box}::text))
+ ON CONFLICT DO NOTHING RETURNING id`,
+ sql`SELECT id,request=${req}::jsonb same FROM anna_auto.pilot_workshop_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND id=${id}::uuid`]);
+ if(replayed.length!==1||!replayed[0].same)fail(409,'Revisão conflitante, box ocupado, entrada inexistente ou unidade inativa.');
+ return {saved:true,id,replayed:!inserted.length};
+ }catch(e){if(['23503','23505','23514','40001'].includes(e?.code))fail(409,'Registro conflitante. Atualize a oficina.');throw e;}
+}

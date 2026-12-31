@@ -61,6 +61,14 @@ class HTTP(unittest.TestCase):
             self.assertEqual(self.get('/api/private-access-issue',data={'customer':'fake','minutes':15,'confirmed':True})[0],403)
         finally:
             self.base=old;managed.shutdown();managed.server_close();thread.join()
+    def test_fiscal_profile_admin_only(self):
+        product=self.db.catalog('7890003')[0]['id'];path='/api/fiscal-profile?id='+product
+        self.assertEqual(self.get(path,False)[0],401);self.assertEqual(self.get(path)[0],200)
+        data={'id':str(uuid.uuid4()),'data':{'product':product,'revision':0,'ncm':'12345678','cest':'','gtin':'12345670','origin':'0'}}
+        self.assertEqual(self.get('/api/operator-create',data={'code':'fiscalcash','name':'Caixa fictício','pin':'123456'})[0],200)
+        _,raw=self.get('/api/login',False,data={'code':'fiscalcash','pin':'123456'});cashier=json.loads(raw)['token']
+        self.assertEqual(self.get(path,cashier)[0],403);self.assertEqual(self.get('/api/fiscal-profile',cashier,data=data)[0],403)
+        status,raw=self.get('/api/fiscal-profile',data=data);self.assertEqual(status,200);self.assertFalse(json.loads(raw)['canIssue'])
     def test_contingency_catalog_is_scoped_minimized_readonly(self):
         self.assertEqual(self.get('/api/contingency-catalog',False)[0],401)
         before=self.db.state();status,raw=self.get('/api/contingency-catalog');self.assertEqual(status,200);d=json.loads(raw)

@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager, closing
 
-VERSION='0.2.40'
+VERSION='0.2.41'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -465,6 +465,32 @@ class Database:
             if c.execute("SELECT 1 FROM sqlite_master WHERE name='lot_checks'").fetchone():
                 for r in result:r['lotTracked']=bool(c.execute('SELECT 1 FROM lot_checks WHERE org=? AND store=? AND product=? LIMIT 1',(*self.scope,r['id'])).fetchone())
             return result
+    def _fiscal_profile(self,c,p):
+        key='fiscal-profile:'+':'.join((*self.scope,p['id']))
+        raw=c.execute('SELECT value FROM meta WHERE key=?',(key,)).fetchone()
+        identity={'name':p['name'],'sku':p['sku'],'unit':p['unit']}
+        profile=json.loads(raw[0]) if raw else {'revision':0,'ncm':'','cest':'','gtin':'','origin':'','identity':identity,'updatedAt':None}
+        stale=profile['identity']!=identity
+        return {**profile,'product':p['id'],'stale':stale,'status':'informado' if profile['ncm'] and profile['origin'] and not stale else 'pendente','fiscalValidated':False,'canIssue':False}
+    def fiscal_profile(self,pid):
+        with self.connect() as c:return self._fiscal_profile(c,self.product(c,pid))
+    def save_fiscal_profile(self,rid,d):
+        def op(c,rid,d):
+            require(set(d)=={'product','revision','ncm','cest','gtin','origin'},'Dados da preparação fiscal inválidos.')
+            p=self.product(c,d['product']);old=self._fiscal_profile(c,p)
+            require(integer(d['revision'],0)==old['revision'],'Dados fiscais alterados. Atualize antes de salvar.')
+            ncm,cest,gtin,origin=(d[k] for k in ('ncm','cest','gtin','origin'))
+            require(all(isinstance(x,str) for x in (ncm,cest,gtin,origin)),'Informe códigos como texto.')
+            require(not ncm or bool(re.fullmatch(r'[0-9]{8}',ncm)),'NCM deve ter 8 dígitos ou ficar em branco.')
+            require(not cest or bool(re.fullmatch(r'[0-9]{7}',cest)),'CEST deve ter 7 dígitos ou ficar em branco.')
+            require(not origin or bool(re.fullmatch(r'[0-8]',origin)),'Origem deve ser código de 0 a 8 ou ficar em branco.')
+            if gtin:
+                require(bool(re.fullmatch(r'[0-9]{8}|[0-9]{12}|[0-9]{13}|[0-9]{14}',gtin)),'GTIN deve ter 8, 12, 13 ou 14 dígitos.')
+                require((10-sum(int(x)*(3 if i%2==0 else 1) for i,x in enumerate(reversed(gtin[:-1])))%10)%10==int(gtin[-1]),'Dígito verificador do GTIN divergente.')
+            profile={'revision':old['revision']+1,'ncm':ncm,'cest':cest,'gtin':gtin,'origin':origin,'identity':{'name':p['name'],'sku':p['sku'],'unit':p['unit']},'updatedAt':now()}
+            c.execute('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',('fiscal-profile:'+':'.join((*self.scope,p['id'])),canonical(profile)))
+            return self._fiscal_profile(c,p)
+        return self.command('fiscal-profile',rid,d,op)
     def save_product(self,rid,d):
         def op(c,rid,d):
             sku=txt(d.get('sku'),'Código',64);name=txt(d.get('name'),'Nome');cost=integer(d.get('cost'));price=integer(d.get('price'))

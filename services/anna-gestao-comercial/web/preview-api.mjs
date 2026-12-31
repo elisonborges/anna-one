@@ -85,7 +85,22 @@ function registerReturn(s,rid,d){
 function quoteStatus(q){return q.closure?.kind||(q.expiresOn<localDay(ts())?'expired':'open')}
 function quoteDetail(s,id){const q=s.quotes.find(x=>x.id===id);check(q,'Orçamento não encontrado.');const items=q.items.map(x=>{let p=product(s,x.id);return {...x,stock:p.stock,current:p.revision===x.revision&&p.price===x.price&&(p.unit||'un')===x.unit}}),status=quoteStatus(q);return {...q,items,status,sale:q.closure?.sale||null,reason:q.closure?.reason||null,convertible:status==='open'&&items.every(x=>x.current),operator:q.operator||'operador-demo',terminal:q.terminal||'PDV-DEMO'}}
 function quoteSave(s,rid,d){let customer=d.customer??'';check(typeof customer==='string'&&customer.trim().length<=100,'Nome inválido.');let days=int(d.days,1,30),expires=new Date(localDay(ts())+'T00:00:00Z');expires.setUTCDate(expires.getUTCDate()+days);let items=lines(s,d.items,'sale').map(x=>({id:x.p.id,sku:x.p.sku,name:x.p.name,qty:x.q,price:x.unit,revision:x.p.revision,unit:x.p.unit||'un',total:x.total})),total=items.reduce((a,x)=>a+x.total,0);check(total>0&&total<=100000000,'Valor inválido.');let q={id:rid,operator:actorOf(s),terminal:terminalOf(s),customer:customer.trim(),at:ts(),expiresOn:expires.toISOString().slice(0,10),total,items,closure:null};s.quotes.push(q);return {id:rid,customer:q.customer,expiresOn:q.expiresOn,total,status:'open'}}
+function fiscalProfile(s,p){
+ const identity={name:p.name,sku:p.sku,unit:p.unit||'un'},r=(s.fiscalProfiles||{})[p.id]||{revision:0,ncm:'',cest:'',gtin:'',origin:'',identity,updatedAt:null};
+ const stale=JSON.stringify(r.identity)!==JSON.stringify(identity);return {...r,product:p.id,stale,status:r.ncm&&r.origin&&!stale?'informado':'pendente',fiscalValidated:false,canIssue:false}
+}
+function saveFiscalProfile(s,d){
+ check(Object.keys(d).sort().join(',')==='cest,gtin,ncm,origin,product,revision','Dados da preparação fiscal inválidos.');
+ const p=product(s,d.product),old=fiscalProfile(s,p);check(Number.isSafeInteger(d.revision)&&d.revision===old.revision,'Dados fiscais alterados. Atualize antes de salvar.');
+ const {ncm,cest,gtin,origin}=d;check([ncm,cest,gtin,origin].every(x=>typeof x==='string'),'Informe códigos como texto.');
+ check(!ncm||/^[0-9]{8}$/.test(ncm),'NCM deve ter 8 dígitos ou ficar em branco.');
+ check(!cest||/^[0-9]{7}$/.test(cest),'CEST deve ter 7 dígitos ou ficar em branco.');
+ check(!origin||/^[0-8]$/.test(origin),'Origem deve ser código de 0 a 8 ou ficar em branco.');
+ if(gtin){check(/^(?:[0-9]{8}|[0-9]{12}|[0-9]{13}|[0-9]{14})$/.test(gtin),'GTIN inválido.');check((10-[...gtin.slice(0,-1)].reverse().reduce((a,x,i)=>a+Number(x)*(i%2===0?3:1),0)%10)%10===Number(gtin.at(-1)),'Dígito verificador do GTIN divergente.')}
+ s.fiscalProfiles??={};s.fiscalProfiles[p.id]={revision:old.revision+1,ncm,cest,gtin,origin,identity:{name:p.name,sku:p.sku,unit:p.unit||'un'},updatedAt:ts()};return fiscalProfile(s,p)
+}
 function mutate(s,route,rid,d){
+ if(route==='fiscal-profile')return saveFiscalProfile(s,d);
  switch(route){
   case 'quote':return quoteSave(s,rid,d);
   case 'quote-cancel':{let q=s.quotes.find(x=>x.id===d.quote);check(q&&['open','expired'].includes(quoteStatus(q)),'Orçamento encerrado.');let reason=txt(d.reason,'Motivo');q.closure={kind:'cancelled',reason,at:ts()};return {id:q.id,status:'cancelled',reason}}
@@ -136,7 +151,8 @@ export async function request(path,body){
  if(route==='operator-create'&&body){const code=validCode(body.code),name=txt(body.name,'Nome',80);check(!s.operators.some(x=>x.code===code),'Código de operador já cadastrado.');let salt=uid(),digest=await demoPin(body.pin,salt),o={code,name,actor:'pdv-user-'+code,active:1,revision:1,salt,digest};s.operators.push(o);save(s);return operatorPublic(o)}
  if(route==='operator-update'&&body){const x=s.operators.find(o=>o.code===body.code);check(x&&x.revision===body.revision,'Cadastro alterado.');check(!s.shifts.some(z=>!z.closedAt&&(z.operator||'operador-demo')===x.actor),'Encerre o turno antes de alterar o acesso.');if(body.action==='reset-pin'){x.salt=uid();x.digest=await demoPin(body.pin,x.salt)}else{check(['enable','disable'].includes(body.action),'Ação inválida.');let active=body.action==='enable'?1:0;check(active!==x.active,'Operador já está neste estado.');x.active=active}x.revision++;save(s);return operatorPublic(x)}
  if(!body){
-   if(route==='state'){let sh=current(s),occupied=!!sh&&(sh.operator||'operador-demo')!==who.actor;return {version:'0.2.40',instance:s.instance,store:s.brand?.name||'Loja demonstração',storeLogo:s.brand?.logo||null,terminal:who.terminal,operator:who.actor,operatorName:who.name,role:who.role,occupied,lanMode:false,pilot:true,preview:true,current:occupied?null:reportShift(s,sh),last:reportShift(s,[...s.shifts].reverse().find(x=>x.closedAt&&(x.operator||'operador-demo')===who.actor&&shiftTerminal(x)===who.terminal))}}
+   if(route==='state'){let sh=current(s),occupied=!!sh&&(sh.operator||'operador-demo')!==who.actor;return {version:'0.2.41',instance:s.instance,store:s.brand?.name||'Loja demonstração',storeLogo:s.brand?.logo||null,terminal:who.terminal,operator:who.actor,operatorName:who.name,role:who.role,occupied,lanMode:false,pilot:true,preview:true,current:occupied?null:reportShift(s,sh),last:reportShift(s,[...s.shifts].reverse().find(x=>x.closedAt&&(x.operator||'operador-demo')===who.actor&&shiftTerminal(x)===who.terminal))}}
+   if(route==='fiscal-profile')return fiscalProfile(s,product(s,q.get('id')));
    if(route==='weight-label')return s.weightLabel||defaultWeightLabel();
    if(route==='contingency-catalog'){check(s.products.length<=20000,'Catálogo extenso demais.');return {version:1,instance:s.instance,operator:who.actor,terminal:who.terminal,at:ts(),products:s.products.map(({id,sku,name,price,revision,unit='un'})=>({id,sku,name,price,revision,unit})),weightLabel:s.weightLabel||defaultWeightLabel()}}
    if(route==='draft-status'){const id=q.get('id');check(/^[a-f0-9-]{36}$/i.test(id||''),'Código inválido.');const r=s.sales.find(x=>x.id===id);if(r&&r.operator===who.actor&&r.terminal===who.terminal)return {state:'confirmed',id,total:r.total};return {state:r||s.commands[id]?'conflict':'unrecorded'}}

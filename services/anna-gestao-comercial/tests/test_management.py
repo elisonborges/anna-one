@@ -30,6 +30,15 @@ class Management(unittest.TestCase):
         self.assertTrue(self.db.fiscal_profile(pid)['stale']);self.assertEqual(self.db.fiscal_profile(pid)['status'],'pendente')
         self.assertEqual(self.db.save_fiscal_profile(rid(),{**data,'revision':1})['status'],'informado')
         with closing(sqlite3.connect(self.path)) as c:self.assertEqual(c.execute("SELECT count(*) FROM audit WHERE kind='fiscal-profile'").fetchone()[0],2)
+    def test_fiscal_overview_counts_filter_scope_and_limit(self):
+        pid=self.p['id'];r=self.db.fiscal_overview();self.assertEqual(r['counts'],{'total':3,'pendente':3,'informado':0,'revisao':0})
+        self.db.save_fiscal_profile(rid(),{'product':pid,'revision':0,'ncm':'12345678','cest':'','gtin':'','origin':'0'})
+        informed=self.db.fiscal_overview(status='informado');self.assertEqual(informed['matched'],1);self.assertEqual(informed['rows'][0]['id'],pid);self.assertFalse(informed['canIssue'])
+        p=self.db.catalog('7890003')[0];self.db.save_product(rid(),{'id':pid,'revision':p['revision'],'sku':p['sku'],'name':'Água alterada','cost':p['cost'],'price':p['price'],'unit':'un'})
+        review=self.db.fiscal_overview('7890003','revisao');self.assertEqual(review['matched'],1);self.assertEqual(review['counts']['revisao'],1)
+        other=Database(self.path,org='other',store='other');other.initialize(seed=True);self.assertEqual(other.fiscal_overview()['counts']['informado'],0)
+        for i in range(201):self.db.save_product(rid(),{'sku':'S'+str(i),'name':'Sintético '+str(i),'cost':100,'price':150,'unit':'un'})
+        large=self.db.fiscal_overview('sintético');self.assertEqual(large['matched'],201);self.assertEqual(len(large['rows']),200);self.assertTrue(large['truncated']);self.assertEqual(large['counts']['total'],204)
     def test_weight_label_profile_is_scoped_validated_and_persistent(self):
         self.assertFalse(self.db.weight_label_profile()['enabled'])
         p={'enabled':True,'prefix':'23','pluLength':6,'gramsPerUnit':1};key=rid()

@@ -89,6 +89,13 @@ function fiscalProfile(s,p){
  const identity={name:p.name,sku:p.sku,unit:p.unit||'un'},r=(s.fiscalProfiles||{})[p.id]||{revision:0,ncm:'',cest:'',gtin:'',origin:'',identity,updatedAt:null};
  const stale=JSON.stringify(r.identity)!==JSON.stringify(identity);return {...r,product:p.id,stale,status:r.ncm&&r.origin&&!stale?'informado':'pendente',fiscalValidated:false,canIssue:false}
 }
+function fiscalOverview(s,q,status){
+ check(['all','pendente','informado','revisao'].includes(status),'Filtro fiscal inválido.');q=(q||'').trim().toLowerCase().slice(0,120);
+ const counts={total:0,pendente:0,informado:0,revisao:0},rows=[];let matched=0;
+ for(const p of [...s.products].sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id))){if(p.active===false)continue;const r=fiscalProfile(s,p),state=r.stale?'revisao':r.status;counts.total++;counts[state]++;
+  if((status==='all'||status===state)&&(!q||(p.sku+' '+p.name).toLowerCase().includes(q))){matched++;if(rows.length<200)rows.push({id:p.id,sku:p.sku,name:p.name,status:state,fiscalValidated:false})}}
+ return {counts,rows,matched,truncated:matched>200,fiscalValidated:false,canIssue:false}
+}
 function saveFiscalProfile(s,d){
  check(Object.keys(d).sort().join(',')==='cest,gtin,ncm,origin,product,revision','Dados da preparação fiscal inválidos.');
  const p=product(s,d.product),old=fiscalProfile(s,p);check(Number.isSafeInteger(d.revision)&&d.revision===old.revision,'Dados fiscais alterados. Atualize antes de salvar.');
@@ -151,7 +158,8 @@ export async function request(path,body){
  if(route==='operator-create'&&body){const code=validCode(body.code),name=txt(body.name,'Nome',80);check(!s.operators.some(x=>x.code===code),'Código de operador já cadastrado.');let salt=uid(),digest=await demoPin(body.pin,salt),o={code,name,actor:'pdv-user-'+code,active:1,revision:1,salt,digest};s.operators.push(o);save(s);return operatorPublic(o)}
  if(route==='operator-update'&&body){const x=s.operators.find(o=>o.code===body.code);check(x&&x.revision===body.revision,'Cadastro alterado.');check(!s.shifts.some(z=>!z.closedAt&&(z.operator||'operador-demo')===x.actor),'Encerre o turno antes de alterar o acesso.');if(body.action==='reset-pin'){x.salt=uid();x.digest=await demoPin(body.pin,x.salt)}else{check(['enable','disable'].includes(body.action),'Ação inválida.');let active=body.action==='enable'?1:0;check(active!==x.active,'Operador já está neste estado.');x.active=active}x.revision++;save(s);return operatorPublic(x)}
  if(!body){
-   if(route==='state'){let sh=current(s),occupied=!!sh&&(sh.operator||'operador-demo')!==who.actor;return {version:'0.2.41',instance:s.instance,store:s.brand?.name||'Loja demonstração',storeLogo:s.brand?.logo||null,terminal:who.terminal,operator:who.actor,operatorName:who.name,role:who.role,occupied,lanMode:false,pilot:true,preview:true,current:occupied?null:reportShift(s,sh),last:reportShift(s,[...s.shifts].reverse().find(x=>x.closedAt&&(x.operator||'operador-demo')===who.actor&&shiftTerminal(x)===who.terminal))}}
+   if(route==='state'){let sh=current(s),occupied=!!sh&&(sh.operator||'operador-demo')!==who.actor;return {version:'0.2.42',instance:s.instance,store:s.brand?.name||'Loja demonstração',storeLogo:s.brand?.logo||null,terminal:who.terminal,operator:who.actor,operatorName:who.name,role:who.role,occupied,lanMode:false,pilot:true,preview:true,current:occupied?null:reportShift(s,sh),last:reportShift(s,[...s.shifts].reverse().find(x=>x.closedAt&&(x.operator||'operador-demo')===who.actor&&shiftTerminal(x)===who.terminal))}}
+   if(route==='fiscal-overview')return fiscalOverview(s,q.get('q'),q.get('status')||'all');
    if(route==='fiscal-profile')return fiscalProfile(s,product(s,q.get('id')));
    if(route==='weight-label')return s.weightLabel||defaultWeightLabel();
    if(route==='contingency-catalog'){check(s.products.length<=20000,'Catálogo extenso demais.');return {version:1,instance:s.instance,operator:who.actor,terminal:who.terminal,at:ts(),products:s.products.map(({id,sku,name,price,revision,unit='un'})=>({id,sku,name,price,revision,unit})),weightLabel:s.weightLabel||defaultWeightLabel()}}

@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager, closing
 
-VERSION='0.2.41'
+VERSION='0.2.42'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -474,6 +474,28 @@ class Database:
         return {**profile,'product':p['id'],'stale':stale,'status':'informado' if profile['ncm'] and profile['origin'] and not stale else 'pendente','fiscalValidated':False,'canIssue':False}
     def fiscal_profile(self,pid):
         with self.connect() as c:return self._fiscal_profile(c,self.product(c,pid))
+    def fiscal_overview(self,q='',status='all'):
+        require(status in ('all','pendente','informado','revisao'),'Filtro fiscal inválido.')
+        q=str(q).strip().casefold()[:120];counts={'total':0,'pendente':0,'informado':0,'revisao':0};rows=[];matches=0
+        with self.connect() as c:
+            c.execute('BEGIN')
+            for p in c.execute("""SELECT p.id,p.sku,p.name,COALESCE(u.value,'un') unit,f.value fiscal
+                  FROM products p LEFT JOIN meta u ON u.key='product-unit:'||p.org||':'||p.store||':'||p.id
+                  LEFT JOIN meta f ON f.key='fiscal-profile:'||p.org||':'||p.store||':'||p.id
+                  WHERE p.org=? AND p.store=? AND p.active=1 ORDER BY p.name,p.id""",self.scope):
+                identity={'name':p['name'],'sku':p['sku'],'unit':p['unit']};entry=None
+                if p['fiscal']:
+                    try:entry=json.loads(p['fiscal'])
+                    except (ValueError,TypeError):entry=None
+                if not isinstance(entry,dict):entry={}
+                ncm,origin=entry.get('ncm',''),entry.get('origin','')
+                stale=bool(entry) and entry.get('identity')!=identity
+                state='revisao' if stale else 'informado' if isinstance(ncm,str) and re.fullmatch(r'[0-9]{8}',ncm) and isinstance(origin,str) and re.fullmatch(r'[0-8]',origin) else 'pendente'
+                counts['total']+=1;counts[state]+=1
+                if (status=='all' or status==state) and (not q or q in (p['sku']+' '+p['name']).casefold()):
+                    matches+=1
+                    if len(rows)<200:rows.append({'id':p['id'],'sku':p['sku'],'name':p['name'],'status':state,'fiscalValidated':False})
+        return {'counts':counts,'rows':rows,'matched':matches,'truncated':matches>200,'fiscalValidated':False,'canIssue':False}
     def save_fiscal_profile(self,rid,d):
         def op(c,rid,d):
             require(set(d)=={'product','revision','ncm','cest','gtin','origin'},'Dados da preparação fiscal inválidos.')

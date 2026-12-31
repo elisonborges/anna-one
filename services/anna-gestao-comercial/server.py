@@ -165,6 +165,10 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
                 if result['occupied']:result['current']=None
                 if result['last'] and result['last']['operator']!=who['actor']:result['last']=None
                 return self.send(200,result)
+            if u.path=='/api/fiscal-overview':
+                try:
+                    q=parse_qs(u.query);return self.send(200,active_db.fiscal_overview(q.get('q',[''])[0],q.get('status',['all'])[0]))
+                except RuleError as e:return self.send(400,{'error':str(e)})
             if u.path=='/api/fiscal-profile':
                 try:return self.send(200,active_db.fiscal_profile(parse_qs(u.query).get('id',[''])[0]))
                 except RuleError as e:return self.send(400,{'error':str(e)})

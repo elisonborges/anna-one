@@ -67,8 +67,8 @@ class HTTP(unittest.TestCase):
         data={'id':str(uuid.uuid4()),'data':{'product':product,'revision':0,'ncm':'12345678','cest':'','gtin':'12345670','origin':'0'}}
         self.assertEqual(self.get('/api/operator-create',data={'code':'fiscalcash','name':'Caixa fictício','pin':'123456'})[0],200)
         _,raw=self.get('/api/login',False,data={'code':'fiscalcash','pin':'123456'});cashier=json.loads(raw)['token']
-        self.assertEqual(self.get(path,cashier)[0],403);self.assertEqual(self.get('/api/fiscal-profile',cashier,data=data)[0],403)
-        status,raw=self.get('/api/fiscal-profile',data=data);self.assertEqual(status,200);self.assertFalse(json.loads(raw)['canIssue'])
+        self.assertEqual(self.get(path,cashier)[0],403);self.assertEqual(self.get('/api/fiscal-profile',cashier,data=data)[0],403);self.assertEqual(self.get('/api/fiscal-overview',cashier)[0],403);self.assertEqual(self.get('/api/fiscal-overview',False)[0],401)
+        status,raw=self.get('/api/fiscal-profile',data=data);self.assertEqual(status,200);self.assertFalse(json.loads(raw)['canIssue']);overview=json.loads(self.get('/api/fiscal-overview?status=informado')[1]);self.assertEqual(overview['matched'],1);self.assertFalse(overview['canIssue'])
     def test_contingency_catalog_is_scoped_minimized_readonly(self):
         self.assertEqual(self.get('/api/contingency-catalog',False)[0],401)
         before=self.db.state();status,raw=self.get('/api/contingency-catalog');self.assertEqual(status,200);d=json.loads(raw)

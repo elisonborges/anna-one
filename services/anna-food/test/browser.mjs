@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+const url=process.env.BASE_URL||'http://127.0.0.1:8080';
+const browser=await chromium.launch({headless:true,args:['--no-sandbox'],...(process.env.ANNA_CHROMIUM_PATH?{executablePath:process.env.ANNA_CHROMIUM_PATH}:{})});
+try{for(const width of [360,390,768,1024,1440]){const p=await browser.newPage({viewport:{width,height:900}});const errors=[];p.on('pageerror',e=>errors.push(e.message));await p.route('**/*',r=>r.request().url().startsWith(url)?r.continue():r.abort());
+ const resp=await p.goto(url+'/app/food/');assert.equal(resp.status(),200);await p.locator('#menu-editor .editor-item').first().waitFor();
+ assert.equal(await p.getByRole('heading',{name:'AnnA Food',exact:true}).isVisible(),true);
+ assert.equal(await p.locator('.anna-brand').isVisible(),true);assert.equal(await p.locator('.anna-institutional-footer').isVisible(),true);
+ await p.locator('#store').fill('Marmitaria fictícia');await p.getByRole('button',{name:'Salvar configuração'}).click();await p.getByRole('button',{name:'Cardápio do cliente'}).click();assert.equal(await p.locator('#store-title').textContent(),'Marmitaria fictícia');
+ await p.getByRole('button',{name:'Adicionar',exact:true}).click();assert.match(await p.locator('#notice').textContent(),/proteína/i);await p.getByRole('radio',{name:/Frango/}).check();
+ await p.getByRole('checkbox',{name:/Ovo/}).check();await p.getByRole('button',{name:'Adicionar',exact:true}).click();assert.match(await p.locator('#total').textContent(),/17,00/);
+ await p.locator('#channel').selectOption('delivery');assert.match(await p.locator('#total').textContent(),/22,00/);
+ await p.getByRole('button',{name:'Enviar pedido fictício'}).click();assert(await p.getByRole('heading',{name:'#001 · Entrega'}).isVisible());assert(await p.getByText('Pendente',{exact:true}).isVisible());
+ await p.getByRole('button',{name:'Aceitar pedido'}).click();await p.getByRole('button',{name:'Iniciar preparo'}).click();await p.getByRole('button',{name:'Marcar pronto'}).click();assert(await p.getByText('Pronto',{exact:true}).isVisible());
+ await p.getByLabel('Recebimento simulado (R$)').fill('10');await p.getByRole('button',{name:'Registrar simulação'}).click();assert(await p.getByText('Parcial',{exact:true}).isVisible());
+ await p.getByRole('button',{name:'Saiu para entrega'}).click();await p.getByRole('button',{name:'Confirmar entrega'}).click();assert(await p.getByText('Entregue / retirado',{exact:true}).isVisible());assert(await p.getByText('Parcial',{exact:true}).isVisible());
+ await p.getByRole('button',{name:'Registrar simulação'}).click();assert(await p.getByText('Pago',{exact:true}).isVisible());
+ await p.locator('#filter').selectOption('pending');assert(await p.getByText('Nenhum pedido nesta visualização.').isVisible());
+ await p.getByRole('button',{name:'Estabelecimento',exact:true}).click();await p.locator('#accepting').uncheck();await p.getByRole('button',{name:'Salvar configuração'}).click();await p.getByRole('button',{name:'Cardápio do cliente'}).click();assert(await p.getByRole('button',{name:'Adicionar',exact:true}).isDisabled());
+ assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'sem rolagem horizontal '+width);assert.deepEqual(errors,[]);console.log(width+'px: operação fictícia responsiva, adicional obrigatório, frete, preparo e pagamento independente OK');await p.close();
+}}finally{await browser.close()}

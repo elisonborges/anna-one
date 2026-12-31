@@ -21,3 +21,17 @@ export function inspectDraft(d,scope=DEMO_SCOPE){
  check(money(d.totalCents)&&total===d.totalCents,'Total divergente.');
  return {source:d.source,itemCount:d.items.length,totalCents:total,status:'preview_only',paymentStatus:'not_registered',fiscalStatus:'not_issued',canPost:false};
 }
+
+/** Read-only Food handoff: scope must originate from an authorized catalogue, never the uploaded bundle. */
+export function inspectFoodBatch(drafts,scope){
+ check(scope&&typeof scope.organizationId==='string'&&typeof scope.unitId==='string'&&scope.organizationId.length>0&&scope.unitId.length>0,'Selecione uma origem confirmada.');
+ check(Array.isArray(drafts)&&drafts.length>=1&&drafts.length<=100,'Quantidade de pedidos inválida.');
+ const seen=new Set(),orders=[];let total=0,itemCount=0;
+ for(const d of drafts){
+  check(d?.source==='anna-food','Origem não é AnnA Food.');
+  const r=inspectDraft(d,scope);check(/^anna-food:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(d.idempotencyKey)&&!seen.has(d.idempotencyKey.toLowerCase()),'Pedido duplicado ou identificador inválido.');
+  seen.add(d.idempotencyKey.toLowerCase());total+=r.totalCents;itemCount+=r.itemCount;check(money(total),'Total acima do limite.');
+  orders.push({idempotencyKey:d.idempotencyKey,totalCents:r.totalCents,itemCount:r.itemCount,items:d.items.map(x=>({title:x.title,quantityMillis:x.quantityMillis,unitPriceCents:x.unitPriceCents}))});
+ }
+ return {source:'anna-food',orderCount:orders.length,itemCount,totalCents:total,orders,status:'preview_only',paymentStatus:'not_registered',fiscalStatus:'not_issued',canPost:false};
+}

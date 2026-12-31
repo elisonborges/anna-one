@@ -1,10 +1,10 @@
 name: AnnA Food — Catálogo Master e persistência
 on:
   pull_request:
-    paths: ['app/food/admin/**','app/food/cozinha/**','app/food/pedido/**','app/food/mesas/**','app/food/equipe/**','services/anna-food/**','shared/commercial-core/food-order.mjs','.github/workflows/food-admin.yml']
+    paths: ['app/food/admin/**','app/food/cozinha/**','app/food/pedido/**','app/food/mesas/**','app/food/equipe/**','app/food/producao/**','app/gestao-comercial/food-preview/**','services/anna-gestao-comercial/web/commercial-draft.mjs','services/anna-food/**','shared/commercial-core/food-order.mjs','.github/workflows/food-admin.yml']
   push:
     branches: [main]
-    paths: ['services/anna-food/releases/food-01-catalog.md','services/anna-food/releases/food-01-branding.md','services/anna-food/releases/food-02-pilot-orders.md','services/anna-food/releases/food-03-kitchen.md','services/anna-food/releases/food-02-private-guest.md','services/anna-food/releases/food-04-comandas.md','services/anna-food/releases/food-04-team-checkout.md']
+    paths: ['services/anna-food/releases/food-01-catalog.md','services/anna-food/releases/food-01-branding.md','services/anna-food/releases/food-02-pilot-orders.md','services/anna-food/releases/food-03-kitchen.md','services/anna-food/releases/food-02-private-guest.md','services/anna-food/releases/food-04-comandas.md','services/anna-food/releases/food-04-team-checkout.md','services/anna-food/releases/food-05-production-bridge.md']
 permissions:
   contents: read
 concurrency:
@@ -27,6 +27,7 @@ jobs:
           node services/anna-food/test/kitchen-browser.mjs
           node services/anna-food/test/guest-browser.mjs
           node services/anna-food/test/comanda-browser.mjs
+          node services/anna-food/test/production-bridge-browser.mjs
       - working-directory: services/anna-food
         run: npx wrangler deploy --dry-run --outdir /tmp/anna-food-build
   deploy:

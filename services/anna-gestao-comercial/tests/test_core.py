@@ -19,6 +19,19 @@ class GC(unittest.TestCase):
                 with self.assertRaises(RuleError):self.db.commercial_draft_preview({**d,**bad})
         self.assertEqual(self.db.state(),before)
         with closing(sqlite3.connect(self.path)) as c:self.assertEqual(c.execute('SELECT count(*) FROM commands').fetchone()[0],commands)
+    def test_food_batch_preview_offline_target_and_no_side_effects(self):
+        before=self.db.state();target=self.db.food_preview_destination()
+        source={'organizationId':'2a17b944-5d32-426a-b73d-8ae2a870db86','unitId':rid()}
+        a={'schema':'anna.commercial.order-draft.v1','source':'anna-food',**source,'status':'draft_only','currency':'BRL','paymentStatus':'not_registered','fiscalStatus':'not_issued','idempotencyKey':'anna-food:'+rid(),'items':[{'title':'Quentinha fictícia','unitPriceCents':2350,'quantityMillis':1000}],'totalCents':2350}
+        b={**a,'idempotencyKey':'anna-food:'+rid(),'items':[{'title':'Quentinha fictícia','unitPriceCents':2150,'quantityMillis':1000}],'totalCents':2150}
+        envelope={'schema':'anna.food.pdv-preview.v1','target':target,'source':source,'drafts':[a,b],'split':[2000,2500],'status':'preview_only'}
+        r=self.db.food_batch_preview(envelope);self.assertEqual(r['totalCents'],4500);self.assertEqual(r['orderCount'],2);self.assertEqual(r['split'],[2000,2500]);self.assertFalse(r['canPost'])
+        self.assertEqual(self.db.food_batch_preview(envelope),r)
+        for bad in ({'target':{**target,'instance':rid()}},{'target':{**target,'unitId':'other'}},{'source':{**source,'unitId':rid()}},{'drafts':[a,a]},{'drafts':[a,{**b,'totalCents':1}]},{'split':[2000,2499]},{'drafts':[a,{**b,'paymentStatus':'paid'}]},{'status':'sale'}):
+            with self.assertRaises(RuleError):self.db.food_batch_preview({**envelope,**bad})
+        self.assertEqual(self.db.state(),before)
+        with closing(sqlite3.connect(self.path)) as conn:
+            self.assertEqual(conn.execute('SELECT count(*) FROM sales').fetchone()[0],0);self.assertEqual(conn.execute('SELECT count(*) FROM commands').fetchone()[0],0)
     def open(self,db=None,n=0):
         db=db or self.db;return db.open(rid(),{'opening':n})['shift']
     def sale_data(self,shift,qty=1000,p=None,cash=None):

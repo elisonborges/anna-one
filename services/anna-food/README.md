@@ -1,0 +1,11 @@
+# AnnA Food 0.0.1 — FOOD-00/01, laboratório
+Plano Diretor AO-FOOD-PD-001 v1.0 e complementos 01–02. A prévia usa apenas memória da página, dados fictícios, sem login de cliente, sem dados pessoais, sem transações externas e sem armazenamento compartilhado. Os botões de perfis são simulações, não controle de autorização. Não é aceito uso comercial.
+## Fontes únicas
+- Portal/Master: identidade e organização, concessões e perfis reais ainda não integrados; não acrescentar autorização implícita ao catálogo. Futuro API revalida sessão e escopo.
+- Commerce PDV: contrato existente em services/anna-gestao-comercial/core.py (commercial_draft_preview) para anna.commercial.order-draft.v1. Rascunho Food somente, preço inteiro em centavos, quantidade em milésimos, moeda BRL, chave anna-food:; não registrar venda, estoque, recebimento, fiscal ou duplicar razão.
+- Beauty Pro: reutiliza primitivas de comercial-core (isIdentifier, cents, clockMinutes) e identidade institucional. Não reutiliza agenda nem dados de clientes. Notificações futuras opt-in por Connect, sem compartilhar segredos ou ativação.
+- Business/Pay: fiscal, liquidação e licenças reservadas aos contratos oficiais; sem integração real.
+## Entrega
+Núcleo de cardápio versionado, categorias e variantes, quantidades, disponibilidade e horários, modificadores obrigatórios/opcionais, preços e frete fictício; administração e preview mobile; aceite/preparo/pronto/entrega fictícios separados do recebimento simulado. Rascunho Commerce calculado e identificado, sem envio. Reedição não altera orçamento gravado. Dados não saem do navegador.
+## Pendências sem mascarar
+FOOD-00: inventário e homologação física de hardware/rede, definição de contrato por unidade. FOOD-01: autenticação e perfis reais, persistência isolada/tenant, logo/fotos e múltiplas jornadas/segmentos. FOOD-02: pedido online real sem login, link privado expirável, frete por zona, idempotência/concorrência transacional no servidor, capacidade e cardápio publicado. FOOD-03: KDS multiestação, tickets e expedição. Pizza multifração, açaí por peso, mesas/comandas e divisão de conta, estoque/produção e integração financeira em etapas posteriores. Não confundir simulação com piloto.

@@ -20,7 +20,7 @@ jobs:
         with: {node-version: '24'}
       - run: npm ci --prefix services/anna-auto
       - run: npm test --prefix services/anna-auto
-      - run: python3 -m unittest discover -s services/anna-auto/test -p test_reference.py -v
+      - run: python3 -m unittest discover -s services/anna-auto/test -p 'test_*.py' -v
       - run: npx --prefix services/anna-auto playwright-core install --with-deps chromium
       - run: |
           python3 -m http.server 8080 --bind 127.0.0.1 > /tmp/anna-auto.log 2>&1 &

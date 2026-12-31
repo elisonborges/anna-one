@@ -1,4 +1,7 @@
 const L={evaluation:'Avaliação administrativa',service:'Mão de obra (simulação)',part:'Peça fictícia',tire:'Pneu fictício',other:'Outro item fictício'};
+const catalogTitle=i=>i.code==='catalog_part'?i.catalog?.sku+' · '+i.catalog?.title:L[i.code];
+const norm=v=>String(v||'').trim().toLocaleLowerCase('pt-BR');
+const fits=(f,v)=>!!v&&f.vehicleType===v.vehicleType&&norm(f.brand)===norm(v.brand)&&norm(f.model)===norm(v.model)&&v.modelYear>=f.yearFrom&&v.modelYear<=f.yearTo;
 const Q={awaiting:'Aguardando decisão',approved:'Aceite simulado',rejected:'Recusado'};
 const quoteLabel=q=>q?.decision==='private_link_pilot'?(q.status==='approved'?'Aceito pelo link privado':'Recusado pelo link privado'):Q[q?.status];
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
@@ -8,13 +11,13 @@ const $=id=>document.getElementById(id),e=(tag,t)=>{const x=document.createEleme
 function label(t,x){const l=e('label',t);l.append(x);return l}
 function select(entries){const s=e('select');for(const [k,v] of entries)s.append(new Option(v,k));return s}
 function button(t,fn,secondary=false){const b=e('button',t);b.type='button';if(secondary)b.className='secondary';b.onclick=fn;return b}
-export function workshopUi({getUnit,submit,submitLink,canWrite}){
- let state=null,events=[],links=null,current=null,generated=null;
+export function workshopUi({getUnit,submit,submitLink,getHandoff,canWrite}){
+ let state=null,events=[],links=null,catalogData=null,current=null,generated=null;
  const root=$('workshop-detail'),yard=$('workshop-yard'),choice=$('workshop-intake');
- function clear(){state=null;events=[];links=null;generated=null;current=null;choice.replaceChildren();root.replaceChildren();yard.replaceChildren()}
+ function clear(){state=null;events=[];links=null;catalogData=null;generated=null;current=null;choice.replaceChildren();root.replaceChildren();yard.replaceChildren()}
  function latest(i){return events.filter(x=>x.intakeId===i).at(-1)}
- function render(s,es,ls=null){
-  state=s;events=es||[];links=Array.isArray(ls)?ls:null;if(generated&&(!s?.unit?.active||!links?.some(g=>g.id===generated.id&&g.status==='active')))generated=null;
+ function render(s,es,ls=null,cd=null){
+  state=s;events=es||[];catalogData=cd;links=Array.isArray(ls)?ls:null;if(generated&&(!s?.unit?.active||!links?.some(g=>g.id===generated.id&&g.status==='active')))generated=null;
   const old=current,arr=s?.intakes||[];choice.replaceChildren(...arr.map(i=>new Option(i.code+' · '+(s.vehicles.find(v=>v.id===i.vehicleId)?.plate||'Veículo'),i.id)));
   current=arr.some(x=>x.id===old)?old:(arr[0]?.id||null);if(current)choice.value=current;paint();
  }
@@ -25,12 +28,18 @@ export function workshopUi({getUnit,submit,submitLink,canWrite}){
   if(!yard.childNodes.length)yard.append(e('p','Nenhuma entrada.'));
   const v=latest(current)?.snapshot||{},q=v.quote,o=v.order;
   if(!current){root.append(e('p','Registre a entrada na Recepção para começar.'));return}
-  if(q){const h=e('h3','Orçamento nº '+q.number+' · '+quoteLabel(q));root.append(h);const list=e('ul');for(const i of q.items)list.append(e('li',L[i.code]+' · '+i.qty+' × '+money(i.unitCents)));root.append(list,e('p','Total estimado: '+money(q.totalCents)));}
+  if(q){const h=e('h3','Orçamento nº '+q.number+' · '+quoteLabel(q));root.append(h);const list=e('ul');for(const i of q.items){const li=e('li',catalogTitle(i)+' · '+i.qty+' × '+money(i.unitCents));if(i.code==='catalog_part')li.append(e('small',' · A confirmar no estoque; nenhuma reserva.'));list.append(li)}root.append(list,e('p','Total estimado: '+money(q.totalCents)));}
   if(!o&&q?.status!=='approved'&&(q?.number||0)<8){
    const f=e('form');f.className='auto-quote-form';const fieldset=e('fieldset');fieldset.append(e('legend','Itens do orçamento fictício'));const rows=e('div');fieldset.append(rows);
-   function add(item={code:'service',qty:1,unitCents:5000}){if(rows.children.length>=8)return;const r=e('div');r.className='auto-quote-line';const code=select(Object.entries(L));code.value=item.code;const qty=e('input');qty.type='number';qty.min=1;qty.max=100;qty.value=item.qty;qty.required=true;const val=e('input');val.type='number';val.min='0.01';val.max='10000';val.step='0.01';val.value=(item.unitCents/100).toFixed(2);val.required=true;const rm=button('Remover item',()=>{if(rows.children.length>1)r.remove()},true);r.append(label('Item',code),label('Qtd.',qty),label('Valor unitário (R$)',val),rm);rows.append(r)}
+   function add(item={code:'service',qty:1,unitCents:5000}){if(rows.children.length>=8)return;const r=e('div');r.className='auto-quote-line';
+    const intake=state.intakes.find(x=>x.id===current),v=state.vehicles.find(x=>x.id===intake?.vehicleId),eligible=(catalogData?.parts||[]).filter(x=>x.enabled&&fits(x.fitment,v)),refs=new Map((catalogData?.reference?.packet?.products||[]).map(x=>[x.sku,x]));
+    const code=select([...Object.entries(L),...eligible.map(x=>['cat:'+x.partId+':'+x.revision,x.sku+' · Peça fictícia '+x.sku.slice(-4)])]);
+    const previous=item.code==='catalog_part'?'cat:'+item.partId+':'+item.partRevision:item.code;if(![...code.options].some(o=>o.value===previous))code.append(new Option(catalogTitle(item)+' (revisão antiga; selecione novamente)',previous));code.value=previous;
+    const qty=e('input');qty.type='number';qty.min=1;qty.max=100;qty.value=item.qty;qty.required=true;const val=e('input');val.type='number';val.min='0.01';val.max='10000';val.step='0.01';val.value=(item.unitCents/100).toFixed(2);val.required=true;
+    const note=e('small','');note.className='auto-quote-stock';function advisory(updatePrice){const p=eligible.find(x=>code.value==='cat:'+x.partId+':'+x.revision),ref=p?refs.get(p.sku):null;if(code.value.startsWith('cat:')){note.textContent=p?(ref?'Saldo de referência: '+ref.stockMillis/1000+' un. Confira no estoque; sem reserva.':'Sem referência de saldo; confira no estoque.'):'Revisão antiga; selecione peça compatível atual.';if(updatePrice&&ref&&ref.priceCents>=1&&ref.priceCents<=1000000)val.value=(ref.priceCents/100).toFixed(2)}else note.textContent=''}
+    code.onchange=()=>advisory(true);advisory(false);const rm=button('Remover item',()=>{if(rows.children.length>1)r.remove()},true);r.append(label('Item',code),label('Qtd.',qty),label('Valor unitário (R$)',val),rm,note);rows.append(r)}
    for(const item of q?.items||[{code:'service',qty:1,unitCents:5000}])add(item);
-   fieldset.append(button('Adicionar item',()=>add(),true));f.append(fieldset);const save=e('button',q?'Salvar nova revisão':'Criar orçamento');save.type='submit';f.append(save);f.onsubmit=ev=>{ev.preventDefault();let items=[...rows.children].map(r=>{const [qty,val]=r.querySelectorAll('input');return {code:r.querySelector('select').value,qty:Number(qty.value),unitCents:Math.round(Number(val.value)*100)}});void action('quote',{items})};root.append(f);
+   fieldset.append(button('Adicionar item',()=>add(),true));f.append(fieldset);const save=e('button',q?'Salvar nova revisão':'Criar orçamento');save.type='submit';f.append(save);f.onsubmit=ev=>{ev.preventDefault();let items=[...rows.children].map(r=>{const [qty,val]=r.querySelectorAll('input');const value=r.querySelector('select').value,amount={qty:Number(qty.value),unitCents:Math.round(Number(val.value)*100)};if(value.startsWith('cat:')){const [,partId,rev]=value.split(':');return {code:'catalog_part',partId,partRevision:Number(rev),...amount}}return {code:value,...amount}});void action('quote',{items})};root.append(f);
   }
   if(q?.status==='awaiting'&&!o){
    const a=e('div');a.className='auto-actions';a.append(button('Simular aceite do cliente',()=>{if(confirm('Registrar apenas um aceite fictício, sem contato com cliente real?'))void action('approve')}),button('Simular recusa',()=>{if(confirm('Registrar recusa fictícia?'))void action('reject')},true));root.append(e('p','A decisão pode ser simulada pelo Master ou registrada por um link privado de teste, sem envio real.'),a);
@@ -50,8 +59,8 @@ export function workshopUi({getUnit,submit,submitLink,canWrite}){
    }
   }
   if(q?.status==='approved'&&!o)root.append(button('Abrir ordem de serviço',()=>void action('open')));
-  if(o){root.append(e('h3',o.code+' · '+O[o.status]));if(o.status==='waiting'){const box=select(Array.from({length:u.boxes},(_,i)=>[String(i+1),'Box '+(i+1)]));root.append(label('Box de execução',box),button('Iniciar execução',()=>void action('start',{box:Number(box.value)})))}
-   if(o.status==='working'){const tasks=e('ul');tasks.className='auto-task-list';q.items.forEach((i,n)=>{const li=e('li');li.append(e('span',L[i.code]+' × '+i.qty+(o.done[n]?' — concluído':' — pendente')));if(!o.done[n])li.append(button('Concluir item '+(n+1),()=>void action('task',{index:n}),true));tasks.append(li)});root.append(e('p','Box '+o.box),tasks);const b=button('Registrar conferência e liberar retirada',()=>{if(confirm('Confirmar conferência administrativa fictícia?'))void action('review')});b.dataset.requiresComplete=String(!o.done.every(Boolean));root.append(b)}
+  if(o){root.append(e('h3',o.code+' · '+O[o.status]));if(q.items.some(x=>x.code==='catalog_part'))root.append(e('p','Materiais vinculados ao orçamento. Nenhuma peça foi reservada ou baixada no Commerce.'),button('Exportar materiais da OS (rascunho)',()=>void getHandoff(current,'materialDraft'),true));if(['ready','delivered'].includes(o.status))root.append(button('Exportar prévia para Commerce',()=>void getHandoff(current,'orderDraft'),true),e('p','Prévia não fiscal. Não registra venda ou pagamento.'));if(o.status==='waiting'){const box=select(Array.from({length:u.boxes},(_,i)=>[String(i+1),'Box '+(i+1)]));root.append(label('Box de execução',box),button('Iniciar execução',()=>void action('start',{box:Number(box.value)})))}
+   if(o.status==='working'){const tasks=e('ul');tasks.className='auto-task-list';q.items.forEach((i,n)=>{const li=e('li');li.append(e('span',catalogTitle(i)+' × '+i.qty+(o.done[n]?' — concluído':' — pendente')));if(!o.done[n])li.append(button('Concluir item '+(n+1),()=>void action('task',{index:n}),true));tasks.append(li)});root.append(e('p','Box '+o.box),tasks);const b=button('Registrar conferência e liberar retirada',()=>{if(confirm('Confirmar conferência administrativa fictícia?'))void action('review')});b.dataset.requiresComplete=String(!o.done.every(Boolean));root.append(b)}
    if(o.status==='ready')root.append(button('Confirmar entrega',()=>{if(confirm('Registrar entrega fictícia sem pagamento?'))void action('deliver')}));
   }
   const hist=e('details');hist.append(e('summary','Histórico de revisões e etapas'));for(const event of events.filter(x=>x.intakeId===current)){const line=e('p','Rev. '+event.revision+' · '+(event.action==='quote'?'Orçamento nº '+event.snapshot.quote.number+' · '+money(event.snapshot.quote.totalCents):(['approve','reject'].includes(event.action)&&event.snapshot.quote.decision==='private_link_pilot'?quoteLabel(event.snapshot.quote):({approve:'Aceite simulado',reject:'Recusa simulada',open:'OS aberta',start:'Execução iniciada',task:'Item concluído',review:'Conferência administrativa',deliver:'Entrega registrada'}[event.action])))+' · '+new Date(event.createdAt).toLocaleString('pt-BR',{timeZone:'America/Fortaleza'}));hist.append(line)}root.append(hist);

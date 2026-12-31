@@ -8,3 +8,4 @@
 @media(max-width:720px){.auto-quote-line{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.auto-quote-line label:first-child{grid-column:1/-1}.auto-quote-line button{grid-column:1/-1;justify-self:end}}
 .auto-private-link{margin:12px 0;padding:12px;border:1px solid #dbe5ef;border-radius:10px}.auto-private-link button{margin:4px 8px 4px 0}.quote-private{max-width:760px;margin-inline:auto}.quote-total{font-size:1.35rem;font-weight:750;color:#0c2646}.quote-private .auto-actions button{flex:1;min-width:120px}
 #stock-json{width:100%;min-height:68px;resize:vertical;border:1px solid #c9d5e2;border-radius:8px;padding:8px;font:inherit;box-sizing:border-box}#part-list .auto-row span{font-size:.9rem}#part-list .auto-actions{margin:3px 0}
+.auto-quote-stock{grid-column:1/-1;color:#536b7c;margin-top:0}.auto-quote-stock:empty{display:none}

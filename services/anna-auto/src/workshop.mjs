@@ -1,5 +1,6 @@
 import {isUuid} from '../../../shared/commercial-core/appointment-quote.mjs';
 import {exact,int,fail} from './model.mjs';
+import {CATALOG_CODE,resolveCatalogItems} from './materials.mjs';
 export const ITEMS={evaluation:'Avaliação administrativa',service:'Mão de obra (simulação)',part:'Peça fictícia',tire:'Pneu fictício',other:'Outro item fictício'};
 export const actions=['quote','approve','reject','open','start','task','review','deliver'];
 const scope=(sql,o)=>sql`SELECT set_config('anna_auto.organization_id',${o},true)`;
@@ -11,7 +12,8 @@ export function validateWorkshop(p){
  const extra=p.action==='quote'?['items']:p.action==='task'?['index']:p.action==='start'?['box']:[];
  if(!exact(p,keys(extra)))fail(400,'Dados não reconhecidos.');
  if(p.action==='quote'){
-  if(!Array.isArray(p.items)||p.items.length<1||p.items.length>8||p.items.some(x=>!exact(x,'code,qty,unitCents')||!Object.hasOwn(ITEMS,x.code)||!int(x.qty,1,100)||!int(x.unitCents,1,1000000)))fail(400,'Use 1 a 8 itens fictícios, quantidades e valores válidos.');
+  if(!Array.isArray(p.items)||p.items.length<1||p.items.length>8||p.items.some(x=>!x||!int(x.qty,1,100)||!int(x.unitCents,1,1000000)||(x.code===CATALOG_CODE?(!exact(x,'code,partId,partRevision,qty,unitCents')||!isUuid(x.partId)||!int(x.partRevision,1,99)):(!exact(x,'code,qty,unitCents')||!Object.hasOwn(ITEMS,x.code)))))fail(400,'Use 1 a 8 itens fictícios, quantidades e valores válidos.');
+  const linked=p.items.filter(x=>x.code===CATALOG_CODE);if(new Set(linked.map(x=>x.partId)).size!==linked.length)fail(400,'Agrupe a mesma peça em uma linha.');
   if(p.items.reduce((n,x)=>n+x.qty*x.unitCents,0)>100000000)fail(400,'Total do piloto acima do limite.');
  }
  if(p.action==='task'&&!int(p.index,0,7))fail(400,'Item inexistente.');
@@ -56,7 +58,9 @@ export async function mutateWorkshop(sql,s,raw){
  const [,seen,latest]=await inspect();
  if(seen.length){if(!seen[0].same)fail(409,'Identificador já utilizado.');return {saved:true,id,replayed:true}}
  if((latest[0]?.revision||0)!==p.revision)fail(409,'Revisão desatualizada. Atualize o atendimento.');
- const next=transition(latest[0]?.snapshot,p),snapshot=JSON.stringify(next),box=p.action==='start'?p.box:null;
+ const resolved=p.action==='quote'?{...p,items:await resolveCatalogItems(sql,s,p)}:p;
+ const linked=JSON.stringify(p.action==='quote'?p.items.filter(x=>x.code===CATALOG_CODE):[]);
+ const next=transition(latest[0]?.snapshot,resolved),snapshot=JSON.stringify(next),box=p.action==='start'?p.box:null;
  // Serialize all writes by organization; recheck version and box after acquiring lock.
  try{
  const [,,inserted,replayed]=await sql.transaction([scope(sql,o),lock(sql,o),
@@ -66,6 +70,7 @@ export async function mutateWorkshop(sql,s,raw){
  AND EXISTS(SELECT 1 FROM anna_auto.pilot_intakes WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND id=${i}::uuid)
  AND COALESCE((SELECT max(revision) FROM anna_auto.pilot_workshop_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND intake_id=${i}::uuid),0)=${p.revision}
  AND (SELECT count(*) FROM anna_auto.pilot_workshop_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid)<1000
+ AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(${linked}::jsonb) x WHERE NOT EXISTS(SELECT 1 FROM anna_auto.pilot_part_revisions g WHERE g.organization_id=${o}::uuid AND g.unit_id=${u}::uuid AND g.part_id=(x->>'partId')::uuid AND g.revision=(x->>'partRevision')::int AND g.enabled AND NOT EXISTS(SELECT 1 FROM anna_auto.pilot_part_revisions newer WHERE newer.organization_id=g.organization_id AND newer.unit_id=g.unit_id AND newer.part_id=g.part_id AND newer.revision>g.revision)))
  AND (${box}::int IS NULL OR NOT EXISTS(SELECT 1 FROM (SELECT DISTINCT ON(intake_id) snapshot FROM anna_auto.pilot_workshop_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND intake_id<>${i}::uuid ORDER BY intake_id,revision DESC) AS latest WHERE snapshot->'order'->>'status'='working' AND snapshot->'order'->>'box'=${box}::text))
  ON CONFLICT DO NOTHING RETURNING id`,
  sql`SELECT id,request=${req}::jsonb same FROM anna_auto.pilot_workshop_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND id=${id}::uuid`]);

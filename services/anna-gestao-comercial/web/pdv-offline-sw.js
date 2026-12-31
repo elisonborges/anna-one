@@ -1,5 +1,5 @@
 // Only the local PDV's static app shell. API calls, customer records, auth and payment data are never cached.
-const CACHE='anna-commerce-local-shell-v0.2.49',PREFIX='anna-commerce-local-shell-';
+const CACHE='anna-commerce-local-shell-v0.2.50',PREFIX='anna-commerce-local-shell-';
 const ASSETS=['/','/app.js','/style.css','/logo.svg','/backup.mjs','/weighted-label.mjs','/continuity.mjs'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{const cache=await caches.open(CACHE);await cache.addAll(ASSETS.map(path=>new Request(path,{cache:'reload'})));})()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{for(const key of await caches.keys())if(key.startsWith(PREFIX)&&key!==CACHE)await caches.delete(key);await self.clients.claim();})()));

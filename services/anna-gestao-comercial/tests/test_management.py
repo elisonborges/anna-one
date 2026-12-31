@@ -176,7 +176,7 @@ class Management(unittest.TestCase):
             self.assertEqual(c.execute('SELECT count(*) FROM movements').fetchone()[0],2)
             self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
         db.initialize();self.assertEqual(len(list(f.parent.glob('v2.sqlite.pre-v024-*.sqlite'))),1)
-        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v17')
+        with db.connect() as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v18')
     def test_weighted_product_sale_purchase_stock_report_and_unit_lock(self):
         p=self.db.save_product(rid(),{'sku':'PESO','name':'Banana a granel','cost':450,'price':1990,'unit':'kg'})
         self.assertEqual(p['unit'],'kg');self.assertEqual(self.db.catalog('PESO')[0]['unit'],'kg')

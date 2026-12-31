@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager, closing
 
-VERSION='0.2.53'
+VERSION='0.2.54'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -189,6 +189,12 @@ CREATE TABLE IF NOT EXISTS auto_material_items(org TEXT NOT NULL,store TEXT NOT 
 CREATE INDEX IF NOT EXISTS auto_material_product ON auto_material_items(org,store,product);
 CREATE TABLE IF NOT EXISTS auto_material_closures(org TEXT NOT NULL,store TEXT NOT NULL,batch TEXT NOT NULL,id TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN('released','consumed')),actor TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(org,store,batch),UNIQUE(org,store,id),FOREIGN KEY(org,store,batch) REFERENCES auto_material_batches(org,store,id));
 """
+SCHEMA_V18 = """
+CREATE TABLE IF NOT EXISTS auto_financial_receipts(org TEXT NOT NULL,store TEXT NOT NULL,id TEXT NOT NULL,source_key TEXT NOT NULL,intake TEXT NOT NULL,order_code TEXT NOT NULL,packet_hash TEXT NOT NULL,packet TEXT NOT NULL,batch TEXT,shift TEXT NOT NULL,terminal TEXT NOT NULL,operator TEXT NOT NULL,at TEXT NOT NULL,total INTEGER NOT NULL CHECK(total>0),payments TEXT NOT NULL,cash_received INTEGER NOT NULL CHECK(cash_received>=0),PRIMARY KEY(org,store,id),UNIQUE(org,store,source_key),UNIQUE(org,store,intake),UNIQUE(org,store,order_code),UNIQUE(org,store,batch),FOREIGN KEY(org,store,batch) REFERENCES auto_material_batches(org,store,id),FOREIGN KEY(org,store,shift) REFERENCES shifts(org,store,id));
+CREATE TABLE IF NOT EXISTS auto_financial_reversals(org TEXT NOT NULL,store TEXT NOT NULL,receipt TEXT NOT NULL,id TEXT NOT NULL,shift TEXT NOT NULL,terminal TEXT NOT NULL,operator TEXT NOT NULL,at TEXT NOT NULL,reason TEXT NOT NULL,PRIMARY KEY(org,store,receipt),UNIQUE(org,store,id),FOREIGN KEY(org,store,receipt) REFERENCES auto_financial_receipts(org,store,id),FOREIGN KEY(org,store,shift) REFERENCES shifts(org,store,id));
+CREATE INDEX IF NOT EXISTS auto_financial_shift ON auto_financial_receipts(org,store,shift,at);
+CREATE INDEX IF NOT EXISTS auto_financial_reversal_shift ON auto_financial_reversals(org,store,shift,at);
+"""
 def terminal_code(v):
     require(isinstance(v,str) and bool(re.fullmatch(r'[A-Z0-9_-]{3,24}',v)),'Código de terminal inválido. Use 3 a 24 letras maiúsculas, números, hífen ou sublinhado.')
     return v
@@ -227,14 +233,14 @@ class Database:
             found=c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()
             if not found:
                 c.execute('PRAGMA journal_mode=WAL')
-                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+SCHEMA_V12+SCHEMA_V13+SCHEMA_V14+SCHEMA_V15+SCHEMA_V16+SCHEMA_V17+"INSERT INTO meta VALUES('format','anna-gc-pilot-v17');COMMIT;")
+                c.executescript('BEGIN IMMEDIATE;'+SCHEMA+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+SCHEMA_V12+SCHEMA_V13+SCHEMA_V14+SCHEMA_V15+SCHEMA_V16+SCHEMA_V17+SCHEMA_V18+"INSERT INTO meta VALUES('format','anna-gc-pilot-v18');COMMIT;")
             else:
                 try: marker=c.execute("SELECT value FROM meta WHERE key='format'").fetchone()
                 except sqlite3.Error: raise RuleError('Banco não pertence ao piloto AnnA; não foi alterado.')
-                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3','anna-gc-pilot-v4','anna-gc-pilot-v5','anna-gc-pilot-v6','anna-gc-pilot-v7','anna-gc-pilot-v8','anna-gc-pilot-v9','anna-gc-pilot-v10','anna-gc-pilot-v11','anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16','anna-gc-pilot-v17'),'Banco incompatível; não foi alterado.')
-                if marker[0]!='anna-gc-pilot-v17':
+                require(marker and marker[0] in ('anna-gc-pilot-v1','anna-gc-pilot-v2','anna-gc-pilot-v3','anna-gc-pilot-v4','anna-gc-pilot-v5','anna-gc-pilot-v6','anna-gc-pilot-v7','anna-gc-pilot-v8','anna-gc-pilot-v9','anna-gc-pilot-v10','anna-gc-pilot-v11','anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16','anna-gc-pilot-v17','anna-gc-pilot-v18'),'Banco incompatível; não foi alterado.')
+                if marker[0]!='anna-gc-pilot-v18':
                     # SQLite backup API captures WAL-consistent snapshot. Unique name prevents overwriting prior backups.
-                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-' if marker[0]=='anna-gc-pilot-v2' else '.pre-v025-' if marker[0]=='anna-gc-pilot-v3' else '.pre-v026-' if marker[0]=='anna-gc-pilot-v4' else '.pre-v028-' if marker[0]=='anna-gc-pilot-v5' else '.pre-v029-' if marker[0]=='anna-gc-pilot-v6' else '.pre-v0210-' if marker[0]=='anna-gc-pilot-v7' else '.pre-v0212-' if marker[0]=='anna-gc-pilot-v8' else '.pre-v0213-' if marker[0]=='anna-gc-pilot-v9' else '.pre-v0224-' if marker[0]=='anna-gc-pilot-v10' else '.pre-v0225-' if marker[0]=='anna-gc-pilot-v11' else '.pre-v0226-' if marker[0]=='anna-gc-pilot-v12' else '.pre-v0227-' if marker[0]=='anna-gc-pilot-v13' else '.pre-v0228-' if marker[0]=='anna-gc-pilot-v14' else '.pre-v0253-' if marker[0]=='anna-gc-pilot-v16' else '.pre-v0229-')+new_id()+'.sqlite')
+                    path=Path(self.path);backup=path.with_name(path.name+('.pre-v020-' if marker[0]=='anna-gc-pilot-v1' else '.pre-v024-' if marker[0]=='anna-gc-pilot-v2' else '.pre-v025-' if marker[0]=='anna-gc-pilot-v3' else '.pre-v026-' if marker[0]=='anna-gc-pilot-v4' else '.pre-v028-' if marker[0]=='anna-gc-pilot-v5' else '.pre-v029-' if marker[0]=='anna-gc-pilot-v6' else '.pre-v0210-' if marker[0]=='anna-gc-pilot-v7' else '.pre-v0212-' if marker[0]=='anna-gc-pilot-v8' else '.pre-v0213-' if marker[0]=='anna-gc-pilot-v9' else '.pre-v0224-' if marker[0]=='anna-gc-pilot-v10' else '.pre-v0225-' if marker[0]=='anna-gc-pilot-v11' else '.pre-v0226-' if marker[0]=='anna-gc-pilot-v12' else '.pre-v0227-' if marker[0]=='anna-gc-pilot-v13' else '.pre-v0228-' if marker[0]=='anna-gc-pilot-v14' else '.pre-v0254-' if marker[0]=='anna-gc-pilot-v17' else '.pre-v0253-' if marker[0]=='anna-gc-pilot-v16' else '.pre-v0229-')+new_id()+'.sqlite')
                     tmp=backup.with_suffix('.tmp')
                     try:
                         target=sqlite3.connect(tmp)
@@ -243,7 +249,7 @@ class Database:
                             require(target.execute('PRAGMA integrity_check').fetchone()[0]=='ok','Cópia anterior à atualização inválida.')
                         finally:target.close()
                         os.replace(tmp,backup)
-                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+SCHEMA_V12+SCHEMA_V13+SCHEMA_V14+SCHEMA_V15+SCHEMA_V16+SCHEMA_V17+"UPDATE meta SET value='anna-gc-pilot-v17' WHERE key='format';COMMIT;")
+                        c.executescript('BEGIN IMMEDIATE;'+SCHEMA_V2+SCHEMA_V3+SCHEMA_V5+SCHEMA_V6+SCHEMA_V7+SCHEMA_V8+SCHEMA_V9+SCHEMA_V10+SCHEMA_V11+SCHEMA_V12+SCHEMA_V13+SCHEMA_V14+SCHEMA_V15+SCHEMA_V16+SCHEMA_V17+SCHEMA_V18+"UPDATE meta SET value='anna-gc-pilot-v18' WHERE key='format';COMMIT;")
                     except Exception:
                         if c.in_transaction:c.rollback()
                         if tmp.exists():tmp.unlink()
@@ -277,25 +283,27 @@ class Database:
                 expected.executescript(SCHEMA_V15);signature15=self._schema_signature(expected)
                 expected.executescript(SCHEMA_V16);signature16=self._schema_signature(expected)
                 expected.executescript(SCHEMA_V17);signature17=self._schema_signature(expected)
+                expected.executescript(SCHEMA_V18);signature18=self._schema_signature(expected)
             c=sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro&immutable=1',uri=True)
             try:
                 c.execute('PRAGMA trusted_schema=OFF');c.execute('PRAGMA query_only=ON')
                 marker=c.execute("SELECT value FROM meta WHERE key='format'").fetchone()
-                require(marker in (('anna-gc-pilot-v8',),('anna-gc-pilot-v9',),('anna-gc-pilot-v10',),('anna-gc-pilot-v11',),('anna-gc-pilot-v12',),('anna-gc-pilot-v13',),('anna-gc-pilot-v14',),('anna-gc-pilot-v15',),('anna-gc-pilot-v16',),('anna-gc-pilot-v17',)),'Versão da cópia incompatível.')
-                require(self._schema_signature(c)==(signature8 if marker[0]=='anna-gc-pilot-v8' else signature9 if marker[0]=='anna-gc-pilot-v9' else signature10 if marker[0]=='anna-gc-pilot-v10' else signature11 if marker[0]=='anna-gc-pilot-v11' else signature12 if marker[0]=='anna-gc-pilot-v12' else signature13 if marker[0]=='anna-gc-pilot-v13' else signature14 if marker[0]=='anna-gc-pilot-v14' else signature15 if marker[0]=='anna-gc-pilot-v15' else signature16 if marker[0]=='anna-gc-pilot-v16' else signature17),'Cópia com estrutura incompatível. Nenhum banco ativo foi alterado.')
+                require(marker in (('anna-gc-pilot-v8',),('anna-gc-pilot-v9',),('anna-gc-pilot-v10',),('anna-gc-pilot-v11',),('anna-gc-pilot-v12',),('anna-gc-pilot-v13',),('anna-gc-pilot-v14',),('anna-gc-pilot-v15',),('anna-gc-pilot-v16',),('anna-gc-pilot-v17',),('anna-gc-pilot-v18',)),'Versão da cópia incompatível.')
+                require(self._schema_signature(c)==(signature8 if marker[0]=='anna-gc-pilot-v8' else signature9 if marker[0]=='anna-gc-pilot-v9' else signature10 if marker[0]=='anna-gc-pilot-v10' else signature11 if marker[0]=='anna-gc-pilot-v11' else signature12 if marker[0]=='anna-gc-pilot-v12' else signature13 if marker[0]=='anna-gc-pilot-v13' else signature14 if marker[0]=='anna-gc-pilot-v14' else signature15 if marker[0]=='anna-gc-pilot-v15' else signature16 if marker[0]=='anna-gc-pilot-v16' else signature17 if marker[0]=='anna-gc-pilot-v17' else signature18),'Cópia com estrutura incompatível. Nenhum banco ativo foi alterado.')
                 instance=c.execute("SELECT value FROM meta WHERE key='instance'").fetchone()
                 require(instance and isinstance(instance[0],str) and 1<=len(instance[0])<=128,'Identificação da cópia inválida.')
                 require(c.execute('SELECT 1 FROM stores WHERE org=? AND id=?',self.scope).fetchone(),'A cópia não contém esta loja.')
                 require(c.execute('PRAGMA integrity_check(1)').fetchone()==('ok',),'Cópia SQLite inconsistente.')
                 require(c.execute('PRAGMA foreign_key_check').fetchone() is None,'Cópia com registros relacionados inconsistentes.')
                 counts={name:c.execute('SELECT count(*) FROM '+name).fetchone()[0] for name in ('stores','products','sales','purchases','returns','quotes','customers','credits','credit_receipts','stock_counts')}
-                if marker[0] in ('anna-gc-pilot-v11','anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16','anna-gc-pilot-v17'):counts['opening_credits']=c.execute('SELECT count(*) FROM opening_credits').fetchone()[0]
-                if marker[0] in ('anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16','anna-gc-pilot-v17'):counts['opening_credit_reversals']=c.execute('SELECT count(*) FROM opening_credit_reversals').fetchone()[0]
-                if marker[0] in ('anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16','anna-gc-pilot-v17'):counts['purchase_lots']=c.execute('SELECT count(*) FROM purchase_lots').fetchone()[0]
-                if marker[0] in ('anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16','anna-gc-pilot-v17'):counts['lot_checks']=c.execute('SELECT count(*) FROM lot_checks').fetchone()[0]
-                if marker[0] in ('anna-gc-pilot-v15','anna-gc-pilot-v16','anna-gc-pilot-v17'):counts['sale_lot_allocations']=c.execute('SELECT count(*) FROM sale_lot_allocations').fetchone()[0]
-                if marker[0] in ('anna-gc-pilot-v16','anna-gc-pilot-v17'):counts['return_lot_allocations']=c.execute('SELECT count(*) FROM return_lot_allocations').fetchone()[0]
-                if marker[0]=='anna-gc-pilot-v17':counts['auto_material_batches']=c.execute('SELECT count(*) FROM auto_material_batches').fetchone()[0];counts['auto_material_closures']=c.execute('SELECT count(*) FROM auto_material_closures').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v11','anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16','anna-gc-pilot-v17','anna-gc-pilot-v18'):counts['opening_credits']=c.execute('SELECT count(*) FROM opening_credits').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v12','anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16','anna-gc-pilot-v17','anna-gc-pilot-v18'):counts['opening_credit_reversals']=c.execute('SELECT count(*) FROM opening_credit_reversals').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v13','anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16','anna-gc-pilot-v17','anna-gc-pilot-v18'):counts['purchase_lots']=c.execute('SELECT count(*) FROM purchase_lots').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v14','anna-gc-pilot-v15','anna-gc-pilot-v16','anna-gc-pilot-v17','anna-gc-pilot-v18'):counts['lot_checks']=c.execute('SELECT count(*) FROM lot_checks').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v15','anna-gc-pilot-v16','anna-gc-pilot-v17','anna-gc-pilot-v18'):counts['sale_lot_allocations']=c.execute('SELECT count(*) FROM sale_lot_allocations').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v16','anna-gc-pilot-v17','anna-gc-pilot-v18'):counts['return_lot_allocations']=c.execute('SELECT count(*) FROM return_lot_allocations').fetchone()[0]
+                if marker[0] in ('anna-gc-pilot-v17','anna-gc-pilot-v18'):counts['auto_material_batches']=c.execute('SELECT count(*) FROM auto_material_batches').fetchone()[0];counts['auto_material_closures']=c.execute('SELECT count(*) FROM auto_material_closures').fetchone()[0]
+                if marker[0]=='anna-gc-pilot-v18':counts['auto_financial_receipts']=c.execute('SELECT count(*) FROM auto_financial_receipts').fetchone()[0];counts['auto_financial_reversals']=c.execute('SELECT count(*) FROM auto_financial_reversals').fetchone()[0]
                 return {'counts':counts,'format':marker[0],'sameInstance':instance[0]==self.state()['instance'] if compare_active else None,'integrity':'ok'}
             finally:c.close()
         except sqlite3.Error:raise RuleError('Arquivo SQLite incompatível ou danificado. Nenhum banco ativo foi alterado.')
@@ -806,8 +814,9 @@ class Database:
         if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='credit_refund_allocations'").fetchone():
             credit_refunded=c.execute('SELECT COALESCE(sum(a.amount),0) FROM credit_refund_allocations a JOIN returns r ON r.org=a.org AND r.store=a.store AND r.id=a.return_id WHERE r.org=? AND r.store=? AND r.shift=?',(*self.scope,sid)).fetchone()[0]
         opening_reversed=self.opening_shift_reversals(c,sid)
-        expected=s['opening']+methods['dinheiro']+cash['supplies']-cash['withdrawals']-refund_methods['dinheiro']+credit_received['dinheiro']-opening_reversed['dinheiro']
-        return {'shift':sid,'operator':s['operator'],'terminal':s['terminal'],'opening':s['opening'],'openedAt':s['opened_at'],'closedAt':s['closed_at'],'methods':methods,'gross':sum(methods.values()),'returns':returns,'refunded':refunded,'creditReceived':sum(credit_received.values()),'creditRefunded':credit_refunded,'creditReceiptMethods':credit_received,'openingCreditReversed':sum(opening_reversed.values()),'openingReversalMethods':opening_reversed,'refundMethods':refund_methods,'net':sum(methods.values())-refunded,'sales':count,'supplies':cash['supplies'],'withdrawals':cash['withdrawals'],'expected':expected,'counted':s['counted'],'difference':None if s['counted'] is None else s['counted']-expected}
+        financial,_=self._auto_financial_totals(c,'x.org=? AND x.store=? AND x.shift=?',(*self.scope,sid))
+        expected=s['opening']+financial['autoReceiptMethods']['dinheiro']-financial['autoReversalMethods']['dinheiro']+methods['dinheiro']+cash['supplies']-cash['withdrawals']-refund_methods['dinheiro']+credit_received['dinheiro']-opening_reversed['dinheiro']
+        return {**financial,'shift':sid,'operator':s['operator'],'terminal':s['terminal'],'opening':s['opening'],'openedAt':s['opened_at'],'closedAt':s['closed_at'],'methods':methods,'gross':sum(methods.values()),'returns':returns,'refunded':refunded,'creditReceived':sum(credit_received.values()),'creditRefunded':credit_refunded,'creditReceiptMethods':credit_received,'openingCreditReversed':sum(opening_reversed.values()),'openingReversalMethods':opening_reversed,'refundMethods':refund_methods,'net':sum(methods.values())-refunded,'sales':count,'supplies':cash['supplies'],'withdrawals':cash['withdrawals'],'expected':expected,'counted':s['counted'],'difference':None if s['counted'] is None else s['counted']-expected}
     def shift_history(self,start,end,admin=False,terminal='',operator=''):
         a,b=day_range(start,end)
         if terminal:terminal=ident(terminal)
@@ -862,7 +871,8 @@ class Database:
             ON x.org=b.org AND x.store=b.store AND x.batch=b.id WHERE b.org=? AND b.store=? AND b.id=?""",(*self.scope,bid)).fetchone()
         require(r,'Reserva não encontrada nesta loja.')
         items=[dict(x) for x in c.execute('SELECT product productId,sku,qty qtyMillis,price priceCents,reference_id referenceId FROM auto_material_items WHERE org=? AND store=? AND batch=? ORDER BY sku',(*self.scope,bid))]
-        return {**dict(r),'items':items,'paymentStatus':'not_registered','fiscalStatus':'not_issued'}
+        pay=c.execute('SELECT r.id,x.id reversed FROM auto_financial_receipts r LEFT JOIN auto_financial_reversals x ON x.org=r.org AND x.store=r.store AND x.receipt=r.id WHERE r.org=? AND r.store=? AND r.batch=?',(*self.scope,bid)).fetchone()
+        return {**dict(r),'items':items,'paymentStatus':('reversed' if pay['reversed'] else 'manual_record_only') if pay else 'not_registered','fiscalStatus':'not_issued'}
     def auto_material_state(self):
         with self.connect() as c:
             c.execute('BEGIN')
@@ -870,7 +880,8 @@ class Database:
             rows=c.execute('SELECT id FROM auto_material_batches WHERE org=? AND store=? ORDER BY at DESC LIMIT 201',self.scope).fetchall()
             require(len(rows)<=200,'Limite do piloto atingido.')
             batches=[self._auto_batch(c,x['id']) for x in rows]
-            return {**cfg,'batches':batches,'activeCount':sum(x['status']=='reserved' for x in batches),'pilot':True}
+            receipts=[self._auto_financial_record(c,x['id']) for x in c.execute('SELECT id FROM auto_financial_receipts WHERE org=? AND store=? ORDER BY at DESC LIMIT 200',self.scope)]
+            return {**cfg,'batches':batches,'financialReceipts':receipts,'activeCount':sum(x['status']=='reserved' for x in batches),'pilot':True}
     def auto_material_enable(self,rid,d):
         def op(c,rid,d):
             require(self._auto_scope(),'Restrito à loja fictícia de homologação.')
@@ -901,7 +912,9 @@ class Database:
             prior=c.execute('SELECT id,packet_hash FROM auto_material_batches WHERE org=? AND store=? AND source_key=?',(*self.scope,d['idempotencyKey'])).fetchone()
             digest=hashlib.sha256(canonical(d).encode()).hexdigest()
             if prior:require(hmac.compare_digest(prior['packet_hash'],digest),'Identificador de OS já utilizado com outro conteúdo.')
-            else:require(not c.execute('SELECT 1 FROM auto_material_batches WHERE org=? AND store=? AND (order_code=? OR substr(source_key,1,46)=?)',(*self.scope,d['orderCode'],d['idempotencyKey'][:46])).fetchone(),'Esta OS já possui histórico de reserva.')
+            else:
+                require(not self._auto_financial_exists(c,d['orderCode'],d['idempotencyKey'].split(':')[1]),'OS já possui recebimento registrado.')
+                require(not c.execute('SELECT 1 FROM auto_material_batches WHERE org=? AND store=? AND (order_code=? OR substr(source_key,1,46)=?)',(*self.scope,d['orderCode'],d['idempotencyKey'][:46])).fetchone(),'Esta OS já possui histórico de reserva.')
             return {'orderCode':d['orderCode'],'items':rows,'canReserve':not prior and self._auto_config(c)['enabled'] and all(x['canReserve'] for x in rows),'existing':self._auto_batch(c,prior['id']) if prior else None,'mode':'preview_only'}
     def auto_material_reserve(self,rid,d):
         def op(c,rid,d):
@@ -914,6 +927,7 @@ class Database:
                 return self._auto_batch(c,prior['id'])
             require(self._auto_config(c)['enabled'],'Ative a integração de oficina no piloto.')
             rows=self._auto_packet(c,d)
+            require(not self._auto_financial_exists(c,d['orderCode'],d['idempotencyKey'].split(':')[1]),'OS já possui recebimento registrado.')
             require(not c.execute('SELECT 1 FROM auto_material_batches WHERE org=? AND store=? AND (order_code=? OR substr(source_key,1,46)=?)',(*self.scope,d['orderCode'],d['idempotencyKey'][:46])).fetchone(),'Esta OS já possui histórico de reserva.')
             require(all(x['canReserve'] for x in rows),'Saldo disponível insuficiente para reservar; nenhuma peça reservada.')
             require(c.execute('SELECT count(*) FROM auto_material_batches WHERE org=? AND store=?',self.scope).fetchone()[0]<200,'Limite do piloto atingido.')
@@ -935,6 +949,92 @@ class Database:
             c.execute('INSERT INTO auto_material_closures VALUES(?,?,?,?,?,?,?)',(*self.scope,bid,rid,d['action'],self.operator,now()))
             return self._auto_batch(c,bid)
         return self.command('auto-material-close',rid,d,op)
+    def _auto_financial_exists(self,c,code,intake):
+        return c.execute('SELECT id FROM auto_financial_receipts WHERE org=? AND store=? AND (order_code=? OR intake=?)',(*self.scope,code,intake)).fetchone()
+    def _auto_financial_record(self,c,rid):
+        r=c.execute('SELECT r.*,x.id reversal_id,x.at reversed_at,x.reason reversal_reason FROM auto_financial_receipts r LEFT JOIN auto_financial_reversals x ON x.org=r.org AND x.store=r.store AND x.receipt=r.id WHERE r.org=? AND r.store=? AND r.id=?',(*self.scope,rid)).fetchone()
+        require(r,'Recebimento não encontrado.')
+        return {'id':r['id'],'orderCode':r['order_code'],'sourceKey':r['source_key'],'batch':r['batch'],'shift':r['shift'],'terminal':r['terminal'],'operator':r['operator'],'at':r['at'],'total':r['total'],'payments':json.loads(r['payments']),'change':r['cash_received']-json.loads(r['payments']).get('dinheiro',0),'items':json.loads(r['packet'])['items'],'status':'reversed' if r['reversal_id'] else 'recorded','reversalId':r['reversal_id'],'reversedAt':r['reversed_at'],'reversalReason':r['reversal_reason'],'fiscalStatus':'not_issued','paymentStatus':'manual_record_only','stockChanged':False}
+    def _auto_financial_preview(self,c,d):
+        require(self._auto_scope(),'Restrito à loja fictícia de homologação.')
+        require(isinstance(d,dict) and set(d)=={'schema','source','organizationId','unitId','orderCode','idempotencyKey','status','currency','paymentStatus','fiscalStatus','items','totalCents'},'Rascunho financeiro inválido.')
+        require(d['schema']=='anna.auto.financial-draft.v1' and d['source']=='anna-auto' and (d['organizationId'],d['unitId'])==self.scope and d['status']=='draft_only' and d['currency']=='BRL' and d['paymentStatus']=='not_registered' and d['fiscalStatus']=='not_issued','Rascunho incompatível ou fora desta loja.')
+        key=d['idempotencyKey'];code=d['orderCode'];require(isinstance(key,str) and re.fullmatch(r'anna-auto:[0-9a-f-]{36}:[1-8]',key) and isinstance(code,str) and re.fullmatch(r'OS-[A-F0-9]{8}',code),'Identificação de OS inválida.')
+        intake=request_id(key.split(':')[1]);digest=hashlib.sha256(canonical(d).encode()).hexdigest()
+        prior=self._auto_financial_exists(c,code,intake)
+        if prior:
+            row=c.execute('SELECT packet_hash FROM auto_financial_receipts WHERE org=? AND store=? AND id=?',(*self.scope,prior['id'])).fetchone()
+            require(hmac.compare_digest(row['packet_hash'],digest),'OS já possui recebimento com outros dados; consulte o histórico.')
+            return {'orderCode':code,'total':d['totalCents'],'items':d['items'],'canSettle':False,'existing':self._auto_financial_record(c,prior['id']),'reason':'OS já registrada.','batch':None}
+        require(isinstance(d['items'],list) and 1<=len(d['items'])<=8,'Informe de 1 a 8 itens.')
+        generic={'evaluation':'Avaliação administrativa','service':'Mão de obra (simulação)','part':'Peça fictícia','tire':'Pneu fictício','other':'Outro item fictício'}
+        expected={};total=0
+        for x in d['items']:
+            require(isinstance(x,dict) and set(x)=={'code','title','quantityMillis','unitPriceCents','sku','productId','referenceId'},'Item financeiro inválido.')
+            q=integer(x['quantityMillis'],1000,100000);price=integer(x['unitPriceCents']);require(q%1000==0,'Quantidade deve ser inteira.')
+            total=integer(total+amount(price,q))
+            if x['code']=='catalog_part':
+                sku=x['sku'];require(isinstance(sku,str) and re.fullmatch(r'AUTO-DEMO-[0-9]{4}',sku) and x['title']=='Peça fictícia '+sku[-4:] and sku not in expected,'Peça de catálogo inválida ou repetida.')
+                expected[sku]=(request_id(x['productId']),request_id(x['referenceId']),q,price)
+            else:require(isinstance(x['code'],str) and x['code'] in generic and x['title']==generic[x['code']] and x['sku'] is None and x['productId'] is None and x['referenceId'] is None,'Item genérico inválido.')
+        require(total>0 and total==integer(d['totalCents'],1),'Total diverge dos itens.')
+        batches=c.execute('SELECT id,source_key,order_code FROM auto_material_batches WHERE org=? AND store=? AND (order_code=? OR substr(source_key,1,46)=?)',(*self.scope,code,key[:46])).fetchall()
+        require(len(batches)<=1,'Histórico de materiais divergente.')
+        batch=None;reason=''
+        if expected:
+            if not batches:reason='Reserve e confirme o consumo das peças de catálogo antes de receber.'
+            else:
+                row=batches[0];require(row['source_key']==key+':materials' and row['order_code']==code,'Materiais de outra revisão ou OS.')
+                b=self._auto_batch(c,row['id']);actual={x['sku']:(x['productId'],x['referenceId'],x['qtyMillis'],x['priceCents']) for x in b['items']}
+                require(expected==actual,'Materiais divergem do histórico de reserva.')
+                if b['status']!='consumed':reason='Confirme o consumo da reserva antes de receber; reserva liberada não serve.'
+                else:batch=b['id']
+        else:require(not batches,'Esta OS tem reserva de peças. Não receba um rascunho sem os materiais.')
+        if not self._auto_config(c)['enabled']:reason='Ative a integração fictícia.'
+        sh=self.current(c)
+        if not reason and (not sh or sh['operator']!=self.operator):reason='Abra o caixa deste administrador.'
+        return {'orderCode':code,'total':total,'items':d['items'],'canSettle':not reason,'reason':reason,'existing':None,'batch':batch}
+    def auto_financial_preview(self,d):
+        with self.connect() as c:
+            c.execute('BEGIN');return self._auto_financial_preview(c,d)
+    def auto_financial_settle(self,rid,d):
+        def op(c,rid,d):
+            require(set(d)=={'draft','shift','payments','cashReceived','confirmed'} and d['confirmed'] is True,'Confirme recebimento manual fictício.')
+            s=self.shift_for(c,d);draft=d['draft'];v=self._auto_financial_preview(c,draft)
+            require(v['canSettle'],v['reason'] or 'OS já registrada.')
+            tender=d['payments'];require(isinstance(tender,list) and 1<=len(tender)<=len(RECEIPT_METHODS),'Informe recebimentos manuais.')
+            payments={}
+            for t in tender:
+                require(isinstance(t,dict) and set(t)=={'method','amount'} and isinstance(t['method'],str) and t['method'] in RECEIPT_METHODS and t['method'] not in payments,'Forma de pagamento inválida ou repetida.')
+                payments[t['method']]=integer(t['amount'],1)
+            require(sum(payments.values())==v['total'],'Soma dos recebimentos difere do total.')
+            received=integer(d['cashReceived']);require(received>=payments.get('dinheiro',0) and ('dinheiro' in payments or received==0),'Troco somente sobre dinheiro.')
+            require(c.execute('SELECT count(*) FROM auto_financial_receipts WHERE org=? AND store=?',self.scope).fetchone()[0]<200,'Limite do piloto atingido.')
+            key=draft['idempotencyKey'];packet=canonical(draft)
+            c.execute('INSERT INTO auto_financial_receipts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(*self.scope,rid,key,key.split(':')[1],draft['orderCode'],hashlib.sha256(packet.encode()).hexdigest(),packet,v['batch'],s['id'],self.terminal,self.operator,now(),v['total'],canonical(payments),received))
+            return self._auto_financial_record(c,rid)
+        return self.command('auto-financial-settle',rid,d,op)
+    def auto_financial_reverse(self,rid,d):
+        def op(c,rid,d):
+            require(self._auto_scope() and self._auto_config(c)['enabled'],'Integração de oficina indisponível.')
+            require(set(d)=={'receipt','shift','reason','confirmed'} and d['confirmed'] is True,'Confirme a correção gerencial fictícia.')
+            s=self.shift_for(c,d);record=self._auto_financial_record(c,request_id(d['receipt']));require(record['status']=='recorded','Recebimento já estornado.')
+            reason=txt(d['reason'],'Motivo');require(self.report(c,s['id'])['expected']>=record['payments'].get('dinheiro',0),'Dinheiro esperado insuficiente para estorno.')
+            c.execute('INSERT INTO auto_financial_reversals VALUES(?,?,?,?,?,?,?,?,?)',(*self.scope,record['id'],rid,s['id'],self.terminal,self.operator,now(),reason))
+            return self._auto_financial_record(c,record['id'])
+        return self.command('auto-financial-reverse',rid,d,op)
+    def _auto_financial_totals(self,c,where,args):
+        recv={m:0 for m in sorted(RECEIPT_METHODS)};rev=recv.copy();a=b=0;groups={};options=[]
+        if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='auto_financial_receipts'").fetchone():return {'autoReceived':0,'autoReversed':0,'autoNet':0,'autoReceiptCount':0,'autoReversalCount':0,'autoReceiptMethods':recv,'autoReversalMethods':rev,'autoGroups':[]},options
+        for query,target,kind in [('SELECT x.terminal,x.operator,x.payments FROM auto_financial_receipts x WHERE ',recv,'received'),('SELECT x.terminal,x.operator,r.payments FROM auto_financial_reversals x JOIN auto_financial_receipts r ON r.org=x.org AND r.store=x.store AND r.id=x.receipt WHERE ',rev,'reversed')]:
+            for row in c.execute(query+where,args):
+                data=json.loads(row['payments']);a+=kind=='received';b+=kind=='reversed'
+                g=groups.setdefault((row['terminal'],row['operator']),{'terminal':row['terminal'],'operator':row['operator'],'received':0,'reversed':0})
+                g[kind]+=sum(data.values())
+                for k,v in data.items():target[k]+=v
+                options.append({'terminal':row['terminal'],'operator':row['operator']})
+        received=sum(recv.values());reversed=sum(rev.values())
+        return {'autoReceived':received,'autoReversed':reversed,'autoNet':received-reversed,'autoReceiptCount':a,'autoReversalCount':b,'autoReceiptMethods':recv,'autoReversalMethods':rev,'autoGroups':list(groups.values())},options
     def store_segment(self):
         with self.connect() as c:
             row=c.execute('SELECT value FROM meta WHERE key=?',('store-segment:'+':'.join(self.scope),)).fetchone()
@@ -1369,7 +1469,9 @@ class Database:
             opening_reversed.update({x['method']:x['total'] for x in c.execute('SELECT method,sum(amount) total FROM opening_credit_reversals WHERE '+cbase+' GROUP BY method',args)})
             options=list(options)+c.execute('SELECT DISTINCT terminal,operator FROM opening_credit_reversals WHERE org=? AND store=? AND at>=? AND at<?',(*self.scope,a,b)).fetchall()
             credit_refunded=c.execute('SELECT COALESCE(sum(a.amount),0) total FROM credit_refund_allocations a JOIN returns r ON r.org=a.org AND r.store=a.store AND r.id=a.return_id WHERE '+rbase,args).fetchone()['total']
-            return {'start':start,'end':end,'sales':allsales['count'],'gross':allsales['gross'],'cost':costs['cost'],'grossMargin':allsales['gross']-costs['cost'],'returns':returns['count'],'refunded':returns['total'],'net':allsales['gross']-returns['total'],'returnedCost':returned_cost,'netCost':costs['cost']-returned_cost,'netMargin':allsales['gross']-returns['total']-costs['cost']+returned_cost,'creditReceived':sum(credit_methods.values()),'creditRefunded':credit_refunded,'creditReceiptMethods':credit_methods,'openingCreditReversed':sum(opening_reversed.values()),'openingReversalMethods':opening_reversed,'refundMethods':refund_methods,'returnGroups':[dict(x) for x in return_groups],'methods':methods,'groups':[dict(x) for x in groups],'products':[{**dict(x),'unit':self.product_unit(c,x['product'])} for x in product],'terminals':sorted({x['terminal'] for x in options}),'operators':sorted({x['operator'] for x in options}),'negativeStock':[{**dict(x),'unit':self.product_unit(c,x['id'])} for x in negatives]}
+            financial,auto_options=self._auto_financial_totals(c,"x.org=? AND x.store=? AND x.at>=? AND x.at<? AND (?='' OR x.terminal=?) AND (?='' OR x.operator=?)",args)
+            options=list(options)+auto_options
+            return {**financial,'start':start,'end':end,'sales':allsales['count'],'gross':allsales['gross'],'cost':costs['cost'],'grossMargin':allsales['gross']-costs['cost'],'returns':returns['count'],'refunded':returns['total'],'net':allsales['gross']-returns['total'],'returnedCost':returned_cost,'netCost':costs['cost']-returned_cost,'netMargin':allsales['gross']-returns['total']-costs['cost']+returned_cost,'creditReceived':sum(credit_methods.values()),'creditRefunded':credit_refunded,'creditReceiptMethods':credit_methods,'openingCreditReversed':sum(opening_reversed.values()),'openingReversalMethods':opening_reversed,'refundMethods':refund_methods,'returnGroups':[dict(x) for x in return_groups],'methods':methods,'groups':[dict(x) for x in groups],'products':[{**dict(x),'unit':self.product_unit(c,x['product'])} for x in product],'terminals':sorted({x['terminal'] for x in options}),'operators':sorted({x['operator'] for x in options}),'negativeStock':[{**dict(x),'unit':self.product_unit(c,x['id'])} for x in negatives]}
     def import_draft_preview(self,d):
         """Validate a Beauty Pro draft; only preview, never post or create a sale."""
         require(isinstance(d,dict) and d.get('schema')=='anna.commercial.attendance-draft.v1' and d.get('source')=='anna-barber' and d.get('status')=='draft_only' and d.get('currency')=='BRL' and d.get('paymentStatus')=='not_registered' and d.get('fiscalStatus')=='not_issued','Comanda incompatível.')

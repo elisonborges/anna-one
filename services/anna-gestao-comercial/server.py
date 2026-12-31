@@ -256,11 +256,11 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
                     if set(d)!={'envelope'}:raise RuleError('Dados inválidos.')
                     return self.send(200,db.food_batch_preview(d['envelope']))
                 except (RuleError,ValueError,TypeError,UnicodeError):return self.send(400,{'error':'Prévia inválida, duplicada, divergente ou destinada a outro PDV.'})
-            if self.path=='/api/auto-material-preview':
+            if self.path in ('/api/auto-material-preview','/api/auto-financial-preview'):
                 if who['role']!='admin' or grant_guard:return self.send(403,{'error':'Disponível somente no piloto local fictício.'})
                 if not self.json_origin():return self.send(403,{'error':'Origem ou formato inválido.'})
                 try:
-                    return self.send(200,db.auto_material_preview(self.read_json(32768)))
+                    active=self.local_db(who);return self.send(200,(active.auto_material_preview if self.path=='/api/auto-material-preview' else active.auto_financial_preview)(self.read_json(32768)))
                 except (RuleError,ValueError,TypeError,KeyError,UnicodeError) as e:return self.send(400,{'error':str(e)[:180]})
                 except sqlite3.Error:return self.send(503,{'error':'Consulta de oficina indisponível.'})
             if self.path=='/api/commercial-draft-preview':
@@ -332,8 +332,8 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
                 except (RuleError,ValueError) as e:return self.send(400,{'error':str(e)[:180]})
                 except (sqlite3.Error,OSError):return self.send(503,{'error':'Não foi possível preparar uma recuperação separada.'})
             if self.headers.get('Origin')!=f'{scheme}://{bind}:{self.server.server_port}' or self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.send(403,{'error':'Origem ou formato inválido.'})
-            if self.path in ('/api/auto-material-enable','/api/auto-material-reserve','/api/auto-material-close') and (who['role']!='admin' or grant_guard):return self.send(403,{'error':'Disponível somente para administrador do piloto local fictício.'})
-            commands={'/api/auto-material-enable':active_db.auto_material_enable,'/api/auto-material-reserve':active_db.auto_material_reserve,'/api/auto-material-close':active_db.auto_material_close,'/api/open':active_db.open,'/api/close':active_db.close,'/api/cash':active_db.cash,'/api/sale':active_db.sale,'/api/product':active_db.save_product,'/api/fiscal-profile':active_db.save_fiscal_profile,'/api/adjust':active_db.adjust,'/api/customer':active_db.save_customer,'/api/purchase':active_db.purchase,'/api/brand':active_db.save_brand,'/api/store-segment':active_db.save_store_segment,'/api/weight-label':active_db.save_weight_label,'/api/stock-count':active_db.count_stock,'/api/lot-count':active_db.count_lots,'/api/return':active_db.return_sale,'/api/quote':active_db.save_quote,'/api/quote-cancel':active_db.cancel_quote,'/api/opening-credit':active_db.save_opening_credit,'/api/opening-credit-adjust':active_db.adjust_opening_credit,'/api/opening-credit-reverse':active_db.reverse_opening_receipt,'/api/credit-receipt':active_db.settle_credit}
+            if self.path in ('/api/auto-material-enable','/api/auto-material-reserve','/api/auto-material-close','/api/auto-financial-settle','/api/auto-financial-reverse') and (who['role']!='admin' or grant_guard):return self.send(403,{'error':'Disponível somente para administrador do piloto local fictício.'})
+            commands={'/api/auto-financial-settle':active_db.auto_financial_settle,'/api/auto-financial-reverse':active_db.auto_financial_reverse,'/api/auto-material-enable':active_db.auto_material_enable,'/api/auto-material-reserve':active_db.auto_material_reserve,'/api/auto-material-close':active_db.auto_material_close,'/api/open':active_db.open,'/api/close':active_db.close,'/api/cash':active_db.cash,'/api/sale':active_db.sale,'/api/product':active_db.save_product,'/api/fiscal-profile':active_db.save_fiscal_profile,'/api/adjust':active_db.adjust,'/api/customer':active_db.save_customer,'/api/purchase':active_db.purchase,'/api/brand':active_db.save_brand,'/api/store-segment':active_db.save_store_segment,'/api/weight-label':active_db.save_weight_label,'/api/stock-count':active_db.count_stock,'/api/lot-count':active_db.count_lots,'/api/return':active_db.return_sale,'/api/quote':active_db.save_quote,'/api/quote-cancel':active_db.cancel_quote,'/api/opening-credit':active_db.save_opening_credit,'/api/opening-credit-adjust':active_db.adjust_opening_credit,'/api/opening-credit-reverse':active_db.reverse_opening_receipt,'/api/credit-receipt':active_db.settle_credit}
             if self.path not in commands:return self.send(404,{'error':'Rota indisponível.'})
             try:
                 size=int(self.headers.get('Content-Length','0')); 

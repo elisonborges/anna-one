@@ -1,7 +1,7 @@
 """Create a portable, hash-pinned Windows pilot package; no pip or OS installation."""
 import argparse, hashlib, io, json, pathlib, struct, urllib.request, zipfile, shutil
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-VERSION='0.2.46'
+VERSION='0.2.47'
 RUNTIME='3.14.11'
 PROFILES={
  'x64':('amd64','52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964',0x8664),
@@ -27,7 +27,7 @@ if errorlevel 1 (
   exit /b 1
 )
 """
-README="""AnnA Commerce PDV - piloto portátil Windows (v0.2.46, frente de caixa otimizada)
+README="""AnnA Commerce PDV - piloto portátil Windows (v0.2.47, frente de caixa otimizada)
 ================================================================
 1. Extraia o ZIP COMPLETO em uma pasta local (não abra diretamente no ZIP).
 2. Dê dois cliques em INICIAR-PDV.cmd.
@@ -56,7 +56,7 @@ Caso a porta 8787 esteja em uso, encerre a instância anterior normalmente.
 A aplicação nunca deve ser exposta à internet pública. Rede local autorizada é opcional, com TLS e firewall restrito. Instalador candidato separado; assinatura de pacotes e homologação de hardware físico permanecem pendentes.
 
 Origem Python: https://www.python.org/downloads/release/python-31411/
-Código da aplicação: AnnA One, AnnA Commerce v0.2.46.
+Código da aplicação: AnnA One, AnnA Commerce v0.2.47.
 """
 def machine(binary):
     assert binary[:2]==b'MZ'
@@ -113,9 +113,9 @@ def build(arch,output,local_dir=None):
             out.write(ROOT/n,prefix+'app/'+n)
         for n in sorted((ROOT/'web').glob('*')):
             if n.is_file():out.write(n,prefix+'app/web/'+n.name)
-        for n in ('test_core.py','test_http.py','test_management.py','test_entitlement.py','test_recovery.py','test_acceptance.py','test_dual_checkout.py','test_scaled_checkout.py','test_launcher.py','entitlement-vector.json','benchmark.py'):
+        for n in ('test_core.py','test_http.py','test_management.py','test_entitlement.py','test_recovery.py','test_acceptance.py','test_dual_checkout.py','test_scaled_checkout.py','test_launcher.py','test_crash_recovery.py','entitlement-vector.json','benchmark.py'):
             out.write(ROOT/'tests'/n,prefix+'app/tests/'+n)
-        for n in ('MANUAL-OPERACIONAL.md','HOMOLOGACAO.md','HOMOLOGACAO-DOIS-PDVS.md','HOMOLOGACAO-MULTIPLOS-PDVS.md','ASSISTENTE-INSTALACAO.md'):
+        for n in ('MANUAL-OPERACIONAL.md','HOMOLOGACAO.md','HOMOLOGACAO-DOIS-PDVS.md','HOMOLOGACAO-MULTIPLOS-PDVS.md','ASSISTENTE-INSTALACAO.md','CONTINGENCIA-INTERRUPCAO.md'):
             out.write(ROOT/'docs'/n,prefix+'docs/'+n)
         out.writestr(prefix+'INICIAR-PDV.cmd',LAUNCHER.replace('\n','\r\n').encode('ascii'))
         out.writestr(prefix+'CONFIGURAR-PDV.cmd',b'@echo off\r\ncall "%~dp0INICIAR-PDV.cmd" --configure\r\n')

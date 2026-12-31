@@ -1,0 +1,2 @@
+# AnnA Food 0.0.19 — controle opcional de insumos
+Ledger fictício append-only de entrada, contagem física e baixa confirmada por lote concluído. Alertas de estoque mínimo/negativo e histórico; não bloqueia pedidos nem faz baixa automática. Consumo pela ficha imutável e quantidade produzida, incluindo descarte, uma única vez por lote. Lista de reposição exportável para conferência no Commerce, sem sincronização/movimentação automática. RLS forçada, migração aditiva 010, nenhum dado real. Entra no backup sem identificadores dos atores.

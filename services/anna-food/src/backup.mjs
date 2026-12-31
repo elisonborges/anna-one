@@ -22,6 +22,7 @@ export async function foodBackup(sql,s,u,clock=()=>new Date()){
  ifood_runs AS (SELECT id,scenario,result,created_at FROM anna_food.pilot_ifood_lab_runs t,scope s WHERE t.organization_id=s.org AND t.unit_id=s.unit ORDER BY id LIMIT 1001),
  ifood_events AS (SELECT id,run_id,order_id,merchant_id,code,full_code,provider_at,payload_hash,received_at FROM anna_food.pilot_ifood_lab_events t,scope s WHERE t.organization_id=s.org AND t.unit_id=s.unit ORDER BY id LIMIT 1001),
  table_requests AS (SELECT id,comanda_id,mode,created_at,expires_at,command,quote,submitted_at,rejected_at FROM anna_food.pilot_table_requests t,scope s WHERE t.organization_id=s.org AND t.unit_id=s.unit AND t.submitted_at IS NOT NULL ORDER BY id LIMIT 1001),
+ ingredient_movements AS (SELECT id,ingredient_id,measurement,recipe_revision,kind,delta,counted_qty,plan_id,minimum_qty,created_at FROM anna_food.pilot_ingredient_movements t,scope s WHERE t.organization_id=s.org AND t.unit_id=s.unit ORDER BY id,ingredient_id LIMIT 1001),
  payload AS (SELECT jsonb_build_object(
  'units',(SELECT coalesce(jsonb_agg(to_jsonb(t)),'[]') FROM units t),
  'menus',(SELECT coalesce(jsonb_agg(to_jsonb(t)),'[]') FROM menus t),
@@ -34,7 +35,8 @@ export async function foodBackup(sql,s,u,clock=()=>new Date()){
  'payments',(SELECT coalesce(jsonb_agg(to_jsonb(t)),'[]') FROM payments t),
  'ifood_runs',(SELECT coalesce(jsonb_agg(to_jsonb(t)),'[]') FROM ifood_runs t),
  'ifood_events',(SELECT coalesce(jsonb_agg(to_jsonb(t)),'[]') FROM ifood_events t),
- 'table_requests',(SELECT coalesce(jsonb_agg(to_jsonb(t)),'[]') FROM table_requests t)) records),
+ 'table_requests',(SELECT coalesce(jsonb_agg(to_jsonb(t)),'[]') FROM table_requests t),
+ 'ingredient_movements',(SELECT coalesce(jsonb_agg(to_jsonb(t)),'[]') FROM ingredient_movements t)) records),
  checked AS (SELECT records,octet_length(records::text)>3500000 OR EXISTS(SELECT 1 FROM jsonb_each(records) WHERE jsonb_array_length(value)>1000) too_large FROM payload)
  SELECT EXISTS(SELECT 1 FROM scope) found,too_large,CASE WHEN NOT too_large THEN records END records FROM checked`]);
  const r=rows[0];if(!r?.found)throw new OrderError(404,'Selecione uma cozinha fictícia inativa.');if(r.too_large)throw new OrderError(413,'A cópia excede o limite; nenhum registro foi truncado.');

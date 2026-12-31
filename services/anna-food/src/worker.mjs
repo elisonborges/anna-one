@@ -9,7 +9,8 @@ import {getProduction,saveRecipes,planProduction,completeProduction,productionIn
 import {paymentReport,paymentDetail,recordPayment} from './payments.mjs';
 import {fiscalPreview} from './fiscal-preview.mjs';
 import {listIfoodRuns,getIfoodRun,runIfoodLab} from './ifood-journal.mjs';
-const ORIGIN='https://annaone.com.br',CENTRAL='https://anna-one-auditoria.elisonborg.workers.dev',VERSION='0.0.15';
+import {foodBackup} from './backup.mjs';
+const ORIGIN='https://annaone.com.br',CENTRAL='https://anna-one-auditoria.elisonborg.workers.dev',VERSION='0.0.16';
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':ORIGIN,'Vary':'Origin','X-Content-Type-Options':'nosniff'};
 class HttpError extends Error{constructor(status,message){super(message);this.status=status}}
 const fail=(s,m)=>{throw new HttpError(s,m)},send=(d,s=200)=>new Response(JSON.stringify(d),{status:s,headers});
@@ -66,9 +67,10 @@ export function makeWorker({createSql=neon,authorize=authorizeMaster,clock=()=>n
  if(k==='split/save'&&role==='cashier')return send(await saveSplit(sql,s,p));
  fail(403,'Função não autorizada.');
  }
- if(!['/v1/admin/catalog','/v1/admin/catalog/save','/v1/admin/pilot-orders','/v1/admin/pilot-orders/submit','/v1/admin/pilot-orders/status','/v1/admin/guest-link','/v1/admin/guest-link/issue','/v1/admin/guest-link/revoke','/v1/admin/comandas','/v1/admin/comandas/open','/v1/admin/comandas/close','/v1/admin/comandas/detail','/v1/admin/team','/v1/admin/team/grant','/v1/admin/team/revoke','/v1/admin/split','/v1/admin/split/save','/v1/admin/production','/v1/admin/production/recipes','/v1/admin/production/plan','/v1/admin/production/complete','/v1/admin/production/indicators','/v1/admin/fulfillment','/v1/admin/payments','/v1/admin/payments/detail','/v1/admin/payments/record','/v1/admin/fiscal-preview','/v1/admin/ifood-lab','/v1/admin/ifood-lab/detail','/v1/admin/ifood-lab/run'].includes(url.pathname))fail(404,'Rota indisponível.');
+ if(!['/v1/admin/catalog','/v1/admin/catalog/save','/v1/admin/pilot-orders','/v1/admin/pilot-orders/submit','/v1/admin/pilot-orders/status','/v1/admin/guest-link','/v1/admin/guest-link/issue','/v1/admin/guest-link/revoke','/v1/admin/comandas','/v1/admin/comandas/open','/v1/admin/comandas/close','/v1/admin/comandas/detail','/v1/admin/team','/v1/admin/team/grant','/v1/admin/team/revoke','/v1/admin/split','/v1/admin/split/save','/v1/admin/production','/v1/admin/production/recipes','/v1/admin/production/plan','/v1/admin/production/complete','/v1/admin/production/indicators','/v1/admin/fulfillment','/v1/admin/payments','/v1/admin/payments/detail','/v1/admin/payments/record','/v1/admin/fiscal-preview','/v1/admin/ifood-lab','/v1/admin/ifood-lab/detail','/v1/admin/ifood-lab/run','/v1/admin/backup'].includes(url.pathname))fail(404,'Rota indisponível.');
  const s=await authorize(request,env);if(s.role!=='master'||!isUuid(s.organizationId)||!isUuid(s.subject)||s.organizationId!==env.PILOT_ORGANIZATION_ID)fail(403,'Organização não autorizada.');
  if(!env.DATABASE_URL)fail(503,'Banco ainda não configurado.');const sql=createSql(env.DATABASE_URL);
+ if(url.pathname==='/v1/admin/backup'&&request.method==='GET')return send(await foodBackup(sql,s,url.searchParams.get('unit'),clock));
  if(url.pathname==='/v1/admin/ifood-lab'&&request.method==='GET')return send(await listIfoodRuns(sql,s,url.searchParams.get('unit')));
  if(url.pathname==='/v1/admin/ifood-lab/detail'&&request.method==='GET')return send(await getIfoodRun(sql,s,url.searchParams.get('unit'),url.searchParams.get('id')));
  if(url.pathname==='/v1/admin/ifood-lab/run'&&request.method==='POST')return send(await runIfoodLab(sql,s,await body(request),clock));

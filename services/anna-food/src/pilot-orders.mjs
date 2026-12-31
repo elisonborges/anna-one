@@ -45,3 +45,20 @@ export async function transitionPilotOrder(sql,s,p){
  try{advanceFood({status:a.status,quote:a.quote,receivedCents:0,events:[]},p.status)}catch(e){fail(409,e.message)}
  const [,,out]=await sql.transaction([scope(sql,o),lock(sql,o),sql`WITH changed AS(UPDATE anna_food.pilot_orders SET status=${p.status},version=version+1 WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND id=${id}::uuid AND version=${p.version} AND status=${a.status} RETURNING *),ev AS(INSERT INTO anna_food.pilot_order_events(organization_id,unit_id,order_id,version,status,changed_by) SELECT organization_id,unit_id,id,version,status,${s.subject}::uuid FROM changed RETURNING order_id) SELECT comanda_id AS "comandaId",id,code,unit_id AS "unitId",menu_revision AS revision,service_day::text AS day,status,version,quote,created_at AS "createdAt" FROM changed`]);if(!out[0])fail(409,'Pedido atualizado. Recarregue a lista.');return {order:view(out[0])};
 }
+
+const dayValid=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+export async function fulfillmentReport(sql,s,u,day){
+ if(!UUID(u)||!dayValid(day))fail(400,'Selecione a cozinha e uma data válida.');
+ const o=s.organizationId;
+ const [,rows]=await sql.transaction([scope(sql,o),sql`SELECT p.code,p.status,p.quote->>'channel' AS channel,(p.quote->>'totalCents')::bigint AS "totalCents",p.created_at AS "createdAt", (SELECT max(e.created_at) FROM anna_food.pilot_order_events e WHERE e.organization_id=p.organization_id AND e.unit_id=p.unit_id AND e.order_id=p.id AND e.status='ready') AS "readyAt", (SELECT max(e.created_at) FROM anna_food.pilot_order_events e WHERE e.organization_id=p.organization_id AND e.unit_id=p.unit_id AND e.order_id=p.id AND e.status='dispatched') AS "dispatchedAt", (SELECT max(e.created_at) FROM anna_food.pilot_order_events e WHERE e.organization_id=p.organization_id AND e.unit_id=p.unit_id AND e.order_id=p.id AND e.status='delivered') AS "deliveredAt" FROM anna_food.pilot_orders p JOIN anna_food.units u ON u.organization_id=p.organization_id AND u.id=p.unit_id WHERE p.organization_id=${o}::uuid AND p.unit_id=${u}::uuid AND p.service_day=${day}::date AND NOT u.public_enabled AND u.slug LIKE 'cozinha-ficticia-%' AND p.quote->>'channel' IN ('pickup','delivery') ORDER BY p.created_at,p.code LIMIT 251`]);
+ if(rows.length>250)fail(409,'Limite diário excedido. Consulte o histórico de pedidos.');
+ const counts={pickupReady:0,deliveryReady:0,inTransit:0,delivered:0,canceled:0,preparing:0,deliveredCents:0};
+ const orders=rows.map(r=>{const totalCents=Number(r.totalCents);if(!Number.isSafeInteger(totalCents)||totalCents<0)fail(503,'Total de pedido não confirmado.');
+ if(r.status==='ready')counts[r.channel==='pickup'?'pickupReady':'deliveryReady']++;
+ else if(r.status==='dispatched')counts.inTransit++;
+ else if(r.status==='delivered'){counts.delivered++;counts.deliveredCents+=totalCents;}
+ else if(r.status==='canceled')counts.canceled++;else counts.preparing++;
+ return {...r,totalCents};});
+ if(!Number.isSafeInteger(counts.deliveredCents))fail(503,'Total apurado fora do limite.');
+ return {day,timezone:'America/Fortaleza',counts,orders,publicOrders:false,paymentStatus:'not_registered',noticeMode:'in_app_only'};
+}

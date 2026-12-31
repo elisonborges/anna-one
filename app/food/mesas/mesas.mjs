@@ -3,7 +3,7 @@ import {sessionActor,freshSdkToken,createBoundCredential,watchSession} from '../
 const API='https://anna-food.elisonborg.workers.dev',$=id=>document.getElementById(id),el=(tag,text,cls)=>{const x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(cls)x.className=cls;return x};
 const team=new URLSearchParams(location.search).get('equipe')==='1';
 const role=()=>team?unit()?.role:'master',cash=()=>['master','cashier'].includes(role()),waiter=()=>['master','waiter'].includes(role()),permitted=x=>!team||['waiter','cashier'].includes(x.role);
-if(team){document.querySelectorAll('[data-master-link]').forEach(x=>x.hidden=true);$('role-notice').textContent='Equipe · acesso individual pelo Portal. Operação fictícia, sem cobrança.';}
+if(team){$('login').href='../../login-neon.html?next=food-team';document.querySelectorAll('[data-master-link]').forEach(x=>x.hidden=true);$('role-notice').textContent='Equipe · acesso individual pelo Portal. Operação fictícia, sem cobrança.';}
 let split=null,splitAttempt=null;
 const money=c=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(c/100);
 const status={received:'Recebido',confirmed:'Confirmado',preparing:'Em preparo',ready:'Pronto',delivered:'Entregue',canceled:'Cancelado',dispatched:'Em entrega'};

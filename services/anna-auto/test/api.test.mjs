@@ -1,5 +1,5 @@
 import {test,after} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';import {PGlite} from '@electric-sql/pglite';import {makeWorker} from '../src/worker.mjs';import {inspectDraft} from '../../anna-gestao-comercial/web/commercial-draft.mjs';
-const db=await PGlite.create();await db.exec(await fs.readFile(new URL('../db/migrations/001_foundation.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/002_workshop.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/003_quote_links.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/004_parts.sql',import.meta.url),'utf8'));await db.exec("CREATE ROLE runtime NOLOGIN NOBYPASSRLS; GRANT USAGE ON SCHEMA anna_auto TO runtime; GRANT SELECT,INSERT ON ALL TABLES IN SCHEMA anna_auto TO runtime; GRANT UPDATE(active,version) ON anna_auto.units TO runtime; GRANT UPDATE(status,version) ON anna_auto.pilot_appointments TO runtime; GRANT UPDATE(revoked_at,consumed_at,decision,decision_event_id) ON anna_auto.pilot_quote_links TO runtime; SET ROLE runtime");
+const db=await PGlite.create();await db.exec(await fs.readFile(new URL('../db/migrations/001_foundation.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/002_workshop.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/003_quote_links.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/004_parts.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/005_aftercare.sql',import.meta.url),'utf8'));await db.exec("CREATE ROLE runtime NOLOGIN NOBYPASSRLS; GRANT USAGE ON SCHEMA anna_auto TO runtime; GRANT SELECT,INSERT ON ALL TABLES IN SCHEMA anna_auto TO runtime; GRANT UPDATE(active,version) ON anna_auto.units TO runtime; GRANT UPDATE(status,version) ON anna_auto.pilot_appointments TO runtime; GRANT UPDATE(revoked_at,consumed_at,decision,decision_event_id) ON anna_auto.pilot_quote_links TO runtime; SET ROLE runtime");
 const sql=(strings,...values)=>{const text=strings.reduce((s,x,i)=>s+(i?'$'+i:'')+x,'');return {text,values,then:(ok,no)=>db.query(text,values).then(r=>ok(r.rows),no)}};sql.transaction=queries=>db.transaction(async tx=>{const rows=[];for(const q of queries)rows.push((await tx.query(q.text,q.values)).rows);return rows});
 const org='10000000-0000-4000-8000-000000000001',actor='10000000-0000-4000-8000-000000000002',other='10000000-0000-4000-8000-000000000003',unit=crypto.randomUUID(),customer=crypto.randomUUID(),fleet=crypto.randomUUID(),vehicle=crypto.randomUUID(),appointment=crypto.randomUUID();let principal='master',touches=0,rateOk=true;
 const env={DATABASE_URL:'fixture',QUOTE_LIMIT:{limit:async()=>({success:rateOk})},PILOT_ORGANIZATION_ID:org,MASTER_AUTH:{fetch:async req=>{const path=new URL(req.url).pathname;return Response.json(path==='/v1/auth/verify'?{authenticated:principal!=='invalid',user_id:actor}:path==='/v1/admin/authorize'?{authenticated:true,admin_authorized:['master','wrong-org'].includes(principal)}:{items:[{id:principal==='wrong-org'?other:org,status:'active',parent_institution_id:null}]})}}};
@@ -131,6 +131,48 @@ test('peça vinculada à revisão, aceite privado sem dados de estoque e rascunh
  assert.equal((await call('/v1/admin/commerce-draft?unit='+unit+'&intake='+intakeId,null,{Authorization:''})).status,401);
 });
 
-test('inativação preserva histórico e RLS sem alteração de registros',async()=>{await j('activate',{unitId:unit,id:unit,active:false,version:4});assert.equal((await api('customer',{...c,id:crypto.randomUUID(),label:'Cliente fictício 002'})).status,409);const s=await j('state?unit='+unit);assert.equal(s.customers.length,1);assert.equal(s.intakes.length,4);const [,r]=await sql.transaction([sql`SELECT set_config('anna_auto.organization_id',${other},true)`,sql`SELECT count(*)::int n FROM anna_auto.pilot_intakes`]);assert.equal(r[0].n,0);const priv=(await db.query("SELECT has_table_privilege(current_user,'anna_auto.pilot_intakes','DELETE') del,has_table_privilege(current_user,'anna_auto.pilot_intakes','UPDATE') upd")).rows[0];assert.deepEqual(priv,{del:false,upd:false});});
+test('pós-venda: prazos adicionais, retornos independentes, revisão, histórico e isolamento',async()=>{
+ const before=await j('workshop-events?unit='+unit),st=await j('state?unit='+unit);
+ const latest=new Map();for(const e of before.events)latest.set(e.intakeId,e);
+ const original=[...latest.values()].find(e=>e.snapshot.order?.status==='delivered'),undelivered=[...latest.values()].find(e=>e.snapshot.order?.status!=='delivered');
+ assert.ok(original&&undelivered);const intakeId=original.intakeId,minKm=Math.max(...st.intakes.filter(i=>i.vehicleId===vehicle).map(i=>i.odometer));
+ const make=(action,revision,extra={})=>({id:crypto.randomUUID(),unitId:unit,intakeId,revision,action,...extra});
+ const term=make('term',0,{days:30,scope:'both',reason:'initial'});
+ assert.equal((await api('aftercare',{...term,intakeId:undelivered.intakeId})).status,409);
+ assert.equal((await api('aftercare',{...term,unitId:crypto.randomUUID()})).status,409);
+ assert.equal((await api('aftercare',{...term,days:0})).status,400);
+ assert.equal((await api('aftercare',{...term,customerPhone:'123'})).status,400);
+ principal='teacher';const n=touches;assert.equal((await api('aftercare',term)).status,403);assert.equal((await api('aftercare-events?unit='+unit)).status,403);assert.equal(touches,n);principal='master';
+ assert.equal((await call('/v1/public/aftercare')).status,404);assert.equal((await call('/v1/admin/aftercare-events?unit='+unit,null,{Authorization:''})).status,401);
+ // An unregistered or expired administrative term must never prevent a return.
+ const ret=make('return_open',0,{reason:'same_symptom',odometer:minKm+10});assert.equal((await api('aftercare',{...ret,odometer:minKm-1})).status,409);
+ assert.equal((await j('aftercare',ret)).replayed,false);assert.equal((await j('aftercare',ret)).replayed,true);
+ assert.equal((await api('aftercare',{...ret,reason:'other'})).status,409);
+ assert.equal((await api('aftercare',make('return_open',1,{reason:'quality',odometer:minKm+10}))).status,409);
+ assert.equal((await api('aftercare',make('return_close',1,{caseId:ret.id,resolution:'adjusted'}))).status,409);
+ assert.equal((await api('aftercare',make('assessment',1,{caseId:ret.id,finding:'same_issue',decision:'covered_by_registered_term'}))).status,409);
+ await j('aftercare',make('assessment',1,{caseId:ret.id,finding:'inspection_required',decision:'pending'}));
+ assert.equal((await api('aftercare',make('return_close',2,{caseId:ret.id,resolution:'adjusted'}))).status,409);
+ await j('aftercare',make('assessment',2,{caseId:ret.id,finding:'same_issue',decision:'manual_review'}));await j('aftercare',make('return_close',3,{caseId:ret.id,resolution:'adjusted'}));
+ assert.equal((await api('aftercare',make('return_close',4,{caseId:ret.id,resolution:'adjusted'}))).status,409);
+ await j('aftercare',{...term,id:crypto.randomUUID(),revision:4});
+ const ret2=make('return_open',5,{reason:'scheduled_review',odometer:minKm+20});await j('aftercare',ret2);
+ // Revising the additional term preserves what was registered at the opening of this return.
+ await j('aftercare',make('term',6,{days:60,scope:'services',reason:'correction'}));
+ assert.equal((await api('aftercare',make('assessment',6,{caseId:ret2.id,finding:'same_issue',decision:'covered_by_registered_term'}))).status,409);
+ await j('aftercare',make('assessment',7,{caseId:ret2.id,finding:'same_issue',decision:'covered_by_registered_term'}));
+ await j('aftercare',make('return_close',8,{caseId:ret2.id,resolution:'repaired'}));
+ assert.equal((await api('aftercare',make('followup',9,{result:'pending',dueDay:'2026-12-31'}))).status,400);
+ await j('aftercare',make('followup',9,{result:'pending',dueDay:'2027-01-10'}));
+ await j('aftercare',make('followup',10,{result:'satisfied',dueDay:null}));
+ const result=await j('aftercare-events?unit='+unit),rows=result.events.filter(x=>x.intakeId===intakeId),final=rows.at(-1).snapshot;
+ assert.equal(rows.length,11);assert.equal(final.orderCode,original.snapshot.order.code);assert.equal(final.term.days,60);assert.equal(final.returns[0].termAtOpening,'not_registered');assert.equal(final.returns[0].term,null);assert.equal(final.returns[1].term.days,30);assert.equal(final.returns[1].resolution,'repaired');assert.equal(final.followup.result,'satisfied');
+ assert.deepEqual((await j('workshop-events?unit='+unit)).events,before.events);assert.equal(result.commerceWrites,false);assert.equal(result.publicAccess,false);assert.equal(result.paymentStatus,'not_registered');
+ const [,isolated]=await sql.transaction([sql`SELECT set_config('anna_auto.organization_id',${other},true)`,sql`SELECT count(*)::int n FROM anna_auto.pilot_aftercare_events`]);assert.equal(isolated[0].n,0);
+ const priv=(await db.query("SELECT has_table_privilege(current_user,'anna_auto.pilot_aftercare_events','DELETE') d,has_table_privilege(current_user,'anna_auto.pilot_aftercare_events','UPDATE') u")).rows[0];assert.deepEqual(priv,{d:false,u:false});
+ const active=(await j('units')).units.find(x=>x.id===unit);await j('activate',{unitId:unit,id:unit,active:false,version:active.version});assert.equal((await api('aftercare',make('followup',11,{result:'closed',dueDay:null}))).status,409);assert.equal((await j('aftercare-events?unit='+unit)).events.length,11);await j('activate',{unitId:unit,id:unit,active:true,version:active.version+1});
+});
+
+test('inativação preserva histórico e RLS sem alteração de registros',async()=>{const u=(await j('units')).units.find(x=>x.id===unit);await j('activate',{unitId:unit,id:unit,active:false,version:u.version});assert.equal((await api('customer',{...c,id:crypto.randomUUID(),label:'Cliente fictício 002'})).status,409);const s=await j('state?unit='+unit);assert.equal(s.customers.length,1);assert.equal(s.intakes.length,4);const [,r]=await sql.transaction([sql`SELECT set_config('anna_auto.organization_id',${other},true)`,sql`SELECT count(*)::int n FROM anna_auto.pilot_intakes`]);assert.equal(r[0].n,0);const priv=(await db.query("SELECT has_table_privilege(current_user,'anna_auto.pilot_intakes','DELETE') del,has_table_privilege(current_user,'anna_auto.pilot_intakes','UPDATE') upd")).rows[0];assert.deepEqual(priv,{del:false,upd:false});});
 after(()=>db.close());
 

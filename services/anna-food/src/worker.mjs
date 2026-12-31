@@ -6,7 +6,7 @@ import {issueGuestLink,revokeGuestLink,guestLinkState,guestMenu,guestSubmit} fro
 import {listComandas,openComanda,closeComanda,comandaDetail} from './comandas.mjs';
 import {teamScope,teamCatalog,listGrants,grantTeam,revokeTeam,getSplit,saveSplit} from './team-checkout.mjs';
 import {getProduction,saveRecipes,planProduction,completeProduction,productionIndicators} from './production.mjs';
-const ORIGIN='https://annaone.com.br',CENTRAL='https://anna-one-auditoria.elisonborg.workers.dev',VERSION='0.0.11';
+const ORIGIN='https://annaone.com.br',CENTRAL='https://anna-one-auditoria.elisonborg.workers.dev',VERSION='0.0.12';
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':ORIGIN,'Vary':'Origin','X-Content-Type-Options':'nosniff'};
 class HttpError extends Error{constructor(status,message){super(message);this.status=status}}
 const fail=(s,m)=>{throw new HttpError(s,m)},send=(d,s=200)=>new Response(JSON.stringify(d),{status:s,headers});
@@ -54,7 +54,7 @@ export function makeWorker({createSql=neon,authorize=authorizeMaster,clock=()=>n
  if(k==='comandas/open'&&role==='waiter')return send(await openComanda(sql,s,p));
  if(k==='orders/submit'&&role==='waiter'){if(p.channel!=='table'||!isUuid(p.comandaId))fail(400,'Envie um pedido para uma mesa aberta.');return send(await submitPilotOrder(sql,s,p,clock));}
  if(k==='orders'&&role==='kitchen')return send(await listPilotOrders(sql,s,u,'active'));
- if(k==='orders/status'&&role==='kitchen'){if(p.status==='canceled')fail(403,'Cancelamento reservado ao Master.');return send(await transitionPilotOrder(sql,s,p));}
+ if(k==='orders/status'&&role==='kitchen'){if(p.status==='canceled')fail(403,'Cancelamento reservado ao Master.');return send(await transitionPilotOrder(sql,s,p,clock));}
  if(k==='comandas/close'&&role==='cashier')return send(await closeComanda(sql,s,p));
  if(k==='split'&&role==='cashier')return send(await getSplit(sql,s,u,url.searchParams.get('id')));
  if(k==='split/save'&&role==='cashier')return send(await saveSplit(sql,s,p));
@@ -82,7 +82,7 @@ export function makeWorker({createSql=neon,authorize=authorizeMaster,clock=()=>n
  if(url.pathname==='/v1/admin/catalog/save'&&request.method==='POST')return send(await saveCatalog(sql,s,await body(request)));
  if(url.pathname==='/v1/admin/pilot-orders'&&request.method==='GET')return send(await listPilotOrders(sql,s,url.searchParams.get('unit'),url.searchParams.get('view')||'all'));
  if(url.pathname==='/v1/admin/pilot-orders/submit'&&request.method==='POST')return send(await submitPilotOrder(sql,s,await body(request),clock));
- if(url.pathname==='/v1/admin/pilot-orders/status'&&request.method==='POST')return send(await transitionPilotOrder(sql,s,await body(request)));
+ if(url.pathname==='/v1/admin/pilot-orders/status'&&request.method==='POST')return send(await transitionPilotOrder(sql,s,await body(request),clock));
  if(url.pathname==='/v1/admin/guest-link'&&request.method==='GET')return send(await guestLinkState(sql,s,url.searchParams.get('unit')));
  if(url.pathname==='/v1/admin/guest-link/issue'&&request.method==='POST'){if(!env.GUEST_LIMIT?.limit)fail(503,'Proteção do piloto ainda indisponível.');return send(await issueGuestLink(sql,s,await body(request)));}
  if(url.pathname==='/v1/admin/guest-link/revoke'&&request.method==='POST')return send(await revokeGuestLink(sql,s,await body(request)));

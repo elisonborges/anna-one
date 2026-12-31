@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime
 from contextlib import closing
 from Crypto.Cipher import AES
-from core import Database,RuleError,require,MAX_BACKUP_BYTES,ORG,STORE,new_id,now,integer,txt
+from core import Database,RuleError,require,MAX_BACKUP_BYTES,ORG,STORE,new_id,now,integer,txt,request_id,ident
 MAGIC=b'ANNA-COMMERCE-BACKUP-V1\n'
 FORMAT='anna-commerce-backup-v1'
 
@@ -98,6 +98,19 @@ def review_recovery(path,org=ORG,store=STORE):
         managed='managed_scope' in meta or (org,store)!=(ORG,STORE)
         return {'integrity':report['integrity'],'format':report['format'],'counts':report['counts'],'backupAt':meta.get('recovery_backup_at'),'lastSaleAt':last_sale,'openShifts':shifts,'shiftDetails':details,'managedPilot':managed,'canPrepareDemo':not managed and shifts==0,'activationRequired':True,'originalInstance':meta['instance']}
 
+def check_recovery_operation(path,evidence,org=ORG,store=STORE):
+    """Locate exact operation evidence in sealed backup without replaying or exposing payloads."""
+    report=review_recovery(path,org,store)
+    require(isinstance(evidence,dict) and set(evidence)=={'version','instance','id','kind','operator','terminal'} and type(evidence['version']) is int and evidence['version']==1,'Comprovante de conferência inválido.')
+    require(evidence['instance']==report['originalInstance'],'Comprovante pertence a outra instalação.')
+    rid=request_id(evidence['id']);kind=ident(evidence['kind']);operator=ident(evidence['operator']);terminal=ident(evidence['terminal'])
+    with closing(sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro&immutable=1',uri=True)) as c:
+        c.execute('PRAGMA query_only=ON')
+        row=c.execute('SELECT cmd.kind,a.kind,a.actor,a.terminal,a.at FROM commands cmd LEFT JOIN audit a ON a.org=cmd.org AND a.store=cmd.store AND a.id=cmd.id WHERE cmd.org=? AND cmd.store=? AND cmd.id=?',(org,store,rid)).fetchone()
+    if row is None:return {'id':rid,'status':'nao-localizada-na-copia','replayAllowed':False,'note':'Ausência no backup não comprova ausência no servidor anterior. Confira comprovantes e registros posteriores.'}
+    if tuple(row[:4])!=(kind,kind,operator,terminal):return {'id':rid,'status':'conflito-de-identificacao','replayAllowed':False,'note':'Identificação divergente. Não reenvie.'}
+    return {'id':rid,'status':'registrada-na-copia','kind':kind,'recordedAt':row[4],'replayAllowed':False,'note':'Registro local encontrado. Não comprova liquidação eletrônica ou aceite fiscal.'}
+
 def reconcile_demo_shifts(source,output,readings,*,original_isolated=False,operations_reconciled=False):
     """Close only explicitly measured synthetic shifts in a NEW sealed copy."""
     require(original_isolated is True and operations_reconciled is True,'Confirme o isolamento do original e a conciliação das operações pendentes.')
@@ -182,13 +195,20 @@ def prepare_demo_resume(source,output,*,original_isolated=False,operations_recon
 
 def main():
     p=argparse.ArgumentParser(description='Recuperação independente AnnA Commerce — cópia separada, sem ativar servidor.')
-    p.add_argument('--review',type=Path);p.add_argument('--prepare-demo',type=Path);p.add_argument('--reconcile-demo',type=Path);p.add_argument('--input',type=Path);p.add_argument('--output',type=Path);p.add_argument('--organization');p.add_argument('--store')
+    p.add_argument('--review',type=Path);p.add_argument('--operation-evidence',type=Path);p.add_argument('--prepare-demo',type=Path);p.add_argument('--reconcile-demo',type=Path);p.add_argument('--input',type=Path);p.add_argument('--output',type=Path);p.add_argument('--organization');p.add_argument('--store')
     a=p.parse_args()
     try:
+        require(not a.operation_evidence or (a.review and not a.prepare_demo and not a.reconcile_demo),'Comprovante exige --review, somente leitura.')
         if a.review or a.prepare_demo or a.reconcile_demo:
             require(sum(bool(x) for x in (a.review,a.prepare_demo,a.reconcile_demo))==1,'Escolha uma única operação.')
             require(bool(a.organization)==bool(a.store),'Informe organização e loja juntas.')
             result=review_recovery(a.review or a.prepare_demo or a.reconcile_demo,a.organization or ORG,a.store or STORE)
+            if a.operation_evidence:
+                require(a.operation_evidence.is_file() and a.operation_evidence.stat().st_size<=4096,'Comprovante inexistente ou muito grande.')
+                try:evidence=json.loads(a.operation_evidence.read_text(encoding='utf-8'))
+                except (ValueError,UnicodeError):raise RuleError('Comprovante inválido.')
+                print(json.dumps(check_recovery_operation(a.review,evidence,a.organization or ORG,a.store or STORE),ensure_ascii=False,indent=2))
+                return
             print(json.dumps(result,ensure_ascii=False,indent=2))
             if a.reconcile_demo:
                 require(not result['managedPilot'] and result['openShifts']>0,'Somente demonstração com caixas abertos.')

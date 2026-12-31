@@ -8,3 +8,11 @@ import {saveCatalog,loadCatalogCopy,searchCatalog,validateCatalog,clearCatalogCo
 test('offline catalogue is scoped, bounded, minimized and expires',()=>{const s=storage(),snapshot={version:1,instance:scope.instance,operator:scope.operator,terminal:scope.terminal,at:new Date().toISOString(),products:[p,{...p,id:'other',sku:'ABC',name:'Arroz',price:600}],weightLabel:{enabled:false,prefix:'23',pluLength:6,gramsPerUnit:1},token:'PRIVATE'};const c=saveCatalog(s,scope,snapshot);assert(!JSON.stringify(c).includes('PRIVATE'));assert(!('cost' in c.products[0]));assert.equal(searchCatalog(c,'ABC')[0].name,'Arroz');assert.equal(searchCatalog(c,'ABC')[0].cached,true);assert.equal(loadCatalogCopy(s,{...scope,terminal:'other'}),null);assert.throws(()=>validateCatalog(scope,{...snapshot,at:'2020-01-01'}),/vencido/);assert.throws(()=>validateCatalog(scope,{...snapshot,products:[p,p]}),/inválido/);clearCatalogCopy(s);assert.equal(loadCatalogCopy(s,scope),null)});
 import {saveOfflineContext,loadOfflineContext,clearOfflineContext} from '../web/continuity.mjs';
 test('offline session context is minimized, draft-only, and requires previously open shift',()=>{const s=storage();saveOfflineContext(s,{...scope,current:{shift:'shift-fake'},role:'admin',store:'Loja'});const d=loadOfflineContext(s);assert.equal(d.role,'cashier');assert.equal(d.entitlement.readOnly,true);assert.equal(d.offlineContext,true);assert(!JSON.stringify(d).includes('PRIVATE'));clearOfflineContext(s);assert.equal(loadOfflineContext(s),null);saveOfflineContext(s,{...scope,current:null});assert.equal(loadOfflineContext(s),null)});
+
+import {pendingEvidence} from '../web/continuity.mjs';
+test('pending operation evidence excludes payload and rejects different operator or terminal',()=>{
+ const t={...scope,instance:crypto.randomUUID()},pending={instance:t.instance,id:crypto.randomUUID(),name:'sale',actor:t.operator,terminal:t.terminal,data:{customer:'PRIVATE',payments:'PRIVATE'},key:'PRIVATE'};
+ const evidence=pendingEvidence(t,pending);assert.equal(evidence.id,pending.id);assert(!JSON.stringify(evidence).includes('PRIVATE'));
+ assert.throws(()=>pendingEvidence({...t,operator:'other'},pending),/outro acesso/);assert.throws(()=>pendingEvidence({...t,terminal:'other'},pending),/outro acesso/);
+ assert.equal(pendingEvidence({...t,instance:crypto.randomUUID()},pending).instance,t.instance);
+});

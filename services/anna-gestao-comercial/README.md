@@ -218,3 +218,8 @@ Somente para demonstração, com todos os caixas fechados e após verificar fisi
 
 `RECUPERAR-DADOS.cmd --review "copia-selada.sqlite"` também exibe cada caixa aberto, valor de abertura, recebimentos por forma, sangrias, suprimentos, devoluções e saldo esperado. Dados locais; não envia nada à nuvem.
 Somente em demonstração, `RECUPERAR-DADOS.cmd --reconcile-demo "copia-selada.sqlite"` solicita o isolamento do servidor anterior, confirmação de conferência dos comprovantes e operações posteriores ao backup, dinheiro realmente contado e observação por caixa. Cria outra cópia **ainda selada**, com diferenças de caixa e fechamento auditado, preservando o original, vendas e estoque. Nenhuma diferença é corrigida artificialmente. A retomada da demonstração continua sendo uma etapa separada; instalações gerenciadas permanecem bloqueadas.
+
+
+### v0.2.36 — Conferir uma operação interrompida
+
+Se a comunicação falhar durante uma operação, o botão **Salvar código para conferência** gera um JSON contendo apenas identificador do banco, operação, operador e caixa; não contém cliente, produtos, valores ou formas de pagamento. Guarde em pasta protegida. Na cópia selada, use `RECUPERAR-DADOS.cmd --review "copia-selada.sqlite" --operation-evidence "anna-operacao-xxxxxxxx.json"`. O resultado distingue operação registrada, não localizada e identificação divergente, sem reexecutá-la, alterar dados ou confirmar liquidação. A ausência em backup não autoriza reenviar; operações posteriores e comprovantes externos devem ser conferidos.

@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager, closing
 
-VERSION='0.2.50'
+VERSION='0.2.52'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -1290,3 +1290,32 @@ class Database:
             require(isinstance(x,dict),'Item inválido.');txt(x.get('title'),'Item');total=integer(total+amount(integer(x.get('unitPriceCents')),integer(x.get('quantityMillis'),1,MAX_QTY)))
         require(total==integer(d.get('totalCents')),'Total divergente.')
         return {'source':source,'itemCount':len(its),'totalCents':total,'status':'preview_only','paymentStatus':'not_registered','fiscalStatus':'not_issued','canPost':False}
+
+    def food_preview_destination(self):
+        # Identification, not a credential. The endpoint is restricted to the local demonstration.
+        with self.connect() as conn:
+            instance=conn.execute("SELECT value FROM meta WHERE key='instance'").fetchone()[0]
+        return {'schema':'anna.food.preview-target.v1','organizationId':self.scope[0],'unitId':self.scope[1],'instance':instance,'mode':'demonstration'}
+
+    def food_batch_preview(self,envelope):
+        # Explicitly distinct from a sale/import. The enclosing server denies licensed and LAN modes.
+        require(isinstance(envelope,dict) and set(envelope)=={'schema','target','source','drafts','split','status'},'Arquivo de prévia inválido.')
+        require(envelope['schema']=='anna.food.pdv-preview.v1' and envelope['status']=='preview_only','Prévia incompatível.')
+        require(envelope['target']==self.food_preview_destination(),'Identificação do PDV diferente. Gere um novo arquivo para esta instalação.')
+        source=envelope['source']
+        require(isinstance(source,dict) and set(source)=={'organizationId','unitId'} and source['organizationId']=='2a17b944-5d32-426a-b73d-8ae2a870db86','Origem fictícia AnnA One não confirmada.')
+        request_id(source['unitId'])
+        drafts=envelope['drafts'];require(isinstance(drafts,list) and 1<=len(drafts)<=100,'Quantidade de pedidos inválida.')
+        total=0;count=0;ids=set()
+        for d in drafts:
+            require(isinstance(d,dict) and d.get('source')=='anna-food' and d.get('organizationId')==source['organizationId'] and d.get('unitId')==source['unitId'],'Pedidos fora da origem.')
+            k=d.get('idempotencyKey');require(isinstance(k,str) and k.startswith('anna-food:'),'Identificador inválido.')
+            request_id(k[10:]);require(k not in ids,'Pedido duplicado no arquivo.');ids.add(k)
+            # Existing validator handles amounts and state. No data is inserted, and the original scope is checked above.
+            r=self.commercial_draft_preview({**d,'organizationId':self.scope[0],'unitId':self.scope[1]})
+            total=integer(total+r['totalCents']);count+=r['itemCount']
+        split=envelope['split']
+        if split is not None:
+            require(isinstance(split,list) and 1<=len(split)<=20,'Divisão inválida.')
+            require(sum(integer(n,1) for n in split)==total,'Divisão não confere com os pedidos.')
+        return {'source':'anna-food','orderCount':len(drafts),'itemCount':count,'totalCents':total,'split':split,'status':'preview_only','paymentStatus':'not_registered','fiscalStatus':'not_issued','canPost':False}

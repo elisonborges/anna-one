@@ -36,8 +36,8 @@ export async function guestMenu(sql,o,p,clock){
  const {phone,instagram,...menu}=source;return {shopKey:await shopKey(o,a.unitId),scheduledAllowed:source.accepting&&source.fulfillment?.scheduled===true,menu:{...menu,accepting,items:menu.items.filter(i=>i.available&&i.quantity>0).map(i=>({...i,quantity:Math.min(i.quantity,99)}))},time,expiresAt:a.expiresAt,publicOrders:false};
 }
 export async function guestSubmit(sql,o,p,clock){
- if(!(exact(p,'channel,lines,revision,token')||exact(p,'channel,lines,revision,scheduledFor,token')&&p.scheduledFor!==null)||!['pickup','delivery'].includes(p.channel))fail(400,'Confira os dados do pedido fictício.');
+ if(!(exact(p,'channel,lines,revision,token')||exact(p,'channel,lines,regionId,revision,token')&&p.channel==='delivery'||exact(p,'channel,lines,regionId,revision,scheduledFor,token')&&p.channel==='delivery'&&p.scheduledFor!==null||exact(p,'channel,lines,revision,scheduledFor,token')&&p.scheduledFor!==null)||!['pickup','delivery'].includes(p.channel))fail(400,'Confira os dados do pedido fictício.');
  const a=await guestLookup(sql,o,p.token);
- const result=await submitPilotOrder(sql,{organizationId:o,subject:a.issuer},{unitId:a.unitId,requestId:a.id,revision:p.revision,channel:p.channel,lines:p.lines,...(p.scheduledFor!==undefined?{scheduledFor:p.scheduledFor}:{})},clock,a.hash);
+ const result=await submitPilotOrder(sql,{organizationId:o,subject:a.issuer},{unitId:a.unitId,requestId:a.id,revision:p.revision,channel:p.channel,lines:p.lines,...(p.regionId!==undefined?{regionId:p.regionId}:{}),...(p.scheduledFor!==undefined?{scheduledFor:p.scheduledFor}:{})},clock,a.hash);
  const confirmed=await guestLookup(sql,o,p.token,true);return {order:safeOrder(confirmed),shopKey:await shopKey(o,confirmed.unitId),expiresAt:confirmed.trackingExpiresAt,replayed:result.replayed,publicOrders:false};
 }

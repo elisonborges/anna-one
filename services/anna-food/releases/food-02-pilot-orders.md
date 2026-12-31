@@ -1,0 +1,2 @@
+# AnnA Food 0.0.4 — pedidos e fila internos
+31/12/2026. Migração 002 cria somente tabelas de pedidos fictícios e eventos. Master exclusivo, unidade de teste ativa, pedido sem dados pessoais, cálculo servidor, controle de capacidade, repetição sem duplicar, sequência de estados e histórico. Ausência de pagamento e emissão fiscal; canal público permanece bloqueado. Nenhum cliente externo liberado. Aplicar migração com privilégios mínimos antes da publicação, validar em branch isolada primeiro.

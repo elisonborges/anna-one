@@ -1,0 +1,3 @@
+# AnnA Food v0.0.8 — FOOD-04 equipe e divisão da conta
+
+Acesso individual pelo Portal, exige módulo habilitado e vínculo temporário Master por estabelecimento fictício. Garçom envia rodadas; cozinha gerencia preparo; caixa encerra e divide conta. Sem autenticação alternativa, sem conta real concedida automaticamente. A divisão em partes iguais ou valores customizados usa centavos exatos, revisão e histórico imutável. Nenhuma baixa financeira, venda, cobrança ou emissão fiscal; exportação de prévia Commerce mantida. Migração aditiva 005, RLS forçada, permissões restritas. Próximo: integração do rascunho com PDV e homologação real da equipe.

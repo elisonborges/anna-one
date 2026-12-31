@@ -1,10 +1,10 @@
 name: AnnA Food — Catálogo Master e persistência
 on:
   pull_request:
-    paths: ['app/food/admin/**','app/food/cozinha/**','app/food/pedido/**','app/food/mesas/**','services/anna-food/**','shared/commercial-core/food-order.mjs','.github/workflows/food-admin.yml']
+    paths: ['app/food/admin/**','app/food/cozinha/**','app/food/pedido/**','app/food/mesas/**','app/food/equipe/**','services/anna-food/**','shared/commercial-core/food-order.mjs','.github/workflows/food-admin.yml']
   push:
     branches: [main]
-    paths: ['services/anna-food/releases/food-01-catalog.md','services/anna-food/releases/food-01-branding.md','services/anna-food/releases/food-02-pilot-orders.md','services/anna-food/releases/food-03-kitchen.md','services/anna-food/releases/food-02-private-guest.md','services/anna-food/releases/food-04-comandas.md']
+    paths: ['services/anna-food/releases/food-01-catalog.md','services/anna-food/releases/food-01-branding.md','services/anna-food/releases/food-02-pilot-orders.md','services/anna-food/releases/food-03-kitchen.md','services/anna-food/releases/food-02-private-guest.md','services/anna-food/releases/food-04-comandas.md','services/anna-food/releases/food-04-team-checkout.md']
 permissions:
   contents: read
 concurrency:

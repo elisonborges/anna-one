@@ -1,0 +1,5 @@
+# AnnA Auto v0.0.2 — AUTO02
+Piloto Master AnnA One. Recepção vinculada a orçamento com até oito itens/revisões, preços em centavos e total calculado pelo servidor. Cada revisão é preservada em evento imutável. Aceite ou recusa são **simulados pelo Master**, não representam consentimento real; nenhuma mensagem/link externo é habilitado.
+Após aceite, OS com protocolo, início por box sem ocupação simultânea, checklist dos itens, conferência administrativa obrigatória e entrega. Não representa diagnóstico/conferência técnica nem faturamento.
+Migração 002 aditiva; RLS forçada, runtime somente SELECT/INSERT na tabela nova. Identificador idempotente e controle otimista da revisão; nenhum DELETE/UPDATE de histórico; inativação da unidade bloqueia novos eventos.
+Validação PGlite e teste de navegação em 360/390/768/1024/1440 px; produção depende de migração Neon antes da publicação. Próximo: catálogo de peças e compatibilidade, consulta de estoque Commerce. Link privado de aceite real, perfis de estabelecimento e homologação comercial dependem de liberação futura.

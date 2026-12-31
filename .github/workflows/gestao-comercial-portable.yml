@@ -10,7 +10,7 @@ permissions:
 jobs:
   portable:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -35,8 +35,44 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$root/runtime/python.exe" -B -m unittest discover -s "$root/app/tests" -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build offline per-user installer
+        run: |
+          choco install nsis.install --version=3.13.0 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
+          if (!(Test-Path $compiler)) { $compiler = (Get-Command makensis.exe -ErrorAction Stop).Source }
+          python packaging/build_installer.py --arch ${{ matrix.architecture }} --payload "expanded/AnnA_PDV_Lite_${{ matrix.architecture }}" --output dist --compiler "$compiler"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify silent install, embedded runtime, and non-destructive uninstall
+        run: |
+          $installer = Get-ChildItem dist/*Setup_${{ matrix.architecture }}.exe | Select-Object -First 1
+          if (!$installer) { throw 'Installer not found.' }
+          $target = Join-Path $env:RUNNER_TEMP "anna-commerce-installer-ci-${{ matrix.architecture }}"
+          if (Test-Path $target) { throw 'Unexpected existing installer test directory.' }
+          $p = Start-Process -FilePath $installer.FullName -ArgumentList "/S /D=$target" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installation failed: $($p.ExitCode)" }
+          if (!(Test-Path "$target/runtime/python.exe") -or !(Test-Path "$target/INICIAR-PDV.cmd") -or !(Test-Path "$target/uninstall.exe")) { throw 'Incomplete installation.' }
+          if (Get-ChildItem $target -Recurse -Filter *.sqlite) { throw 'Installer contains a database.' }
+          & "$target/runtime/python.exe" -B -c "import sqlite3,core; print(core.VERSION, sqlite3.sqlite_version)"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$target/INICIAR-PDV.cmd" --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $marker = Join-Path $target 'preservar-dados-do-usuario.txt'
+          Set-Content -Path $marker -Value 'synthetic retained file'
+          $other = Join-Path $env:RUNNER_TEMP 'anna-commerce-external-fixture.sqlite'
+          & "$target/runtime/python.exe" -B -c "from core import Database; import sys; Database(sys.argv[1]).initialize(seed=True)" "$other"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $before = (Get-FileHash $other).Hash
+          $p = Start-Process -FilePath "$target/uninstall.exe" -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Uninstall failed: $($p.ExitCode)" }
+          for ($i=0; $i -lt 20 -and (Test-Path "$target/runtime/python.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$target/runtime/python.exe") { throw 'Program not removed.' }
+          if (!(Test-Path $marker) -or !(Test-Path $other) -or (Get-FileHash $other).Hash -ne $before) { throw 'User data was changed.' }
       - uses: actions/upload-artifact@v4
         with:
           name: anna-pdv-portable-${{ matrix.architecture }}
-          path: services/anna-gestao-comercial/dist/*.zip
+          path: |
+            services/anna-gestao-comercial/dist/*.zip
+            services/anna-gestao-comercial/dist/*.exe
+            services/anna-gestao-comercial/dist/*.sha256
           retention-days: 14

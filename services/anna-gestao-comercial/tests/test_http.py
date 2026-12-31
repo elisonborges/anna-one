@@ -69,6 +69,19 @@ class HTTP(unittest.TestCase):
         _,raw=self.get('/api/login',False,data={'code':'fiscalcash','pin':'123456'});cashier=json.loads(raw)['token']
         self.assertEqual(self.get(path,cashier)[0],403);self.assertEqual(self.get('/api/fiscal-profile',cashier,data=data)[0],403);self.assertEqual(self.get('/api/fiscal-overview',cashier)[0],403);self.assertEqual(self.get('/api/fiscal-overview',False)[0],401)
         status,raw=self.get('/api/fiscal-profile',data=data);self.assertEqual(status,200);self.assertFalse(json.loads(raw)['canIssue']);overview=json.loads(self.get('/api/fiscal-overview?status=informado')[1]);self.assertEqual(overview['matched'],1);self.assertFalse(overview['canIssue'])
+    def test_vertical_draft_route_readonly_and_admin_only(self):
+        d={'schema':'anna.commercial.order-draft.v1','source':'anna-food','organizationId':self.db.scope[0],'unitId':self.db.scope[1],'status':'draft_only','currency':'BRL','paymentStatus':'not_registered','fiscalStatus':'not_issued','idempotencyKey':'anna-food:fixture','items':[{'title':'Pedido fictício','unitPriceCents':1250,'quantityMillis':2000}],'totalCents':2500}
+        self.assertEqual(self.get('/api/commercial-draft-preview',False,data={'draft':d})[0],401)
+        self.assertEqual(self.get('/api/commercial-draft-preview',data={'draft':d},origin='https://example.com')[0],403)
+        before=self.db.state()
+        status,raw=self.get('/api/commercial-draft-preview',data={'draft':d});self.assertEqual(status,200);self.assertFalse(json.loads(raw)['canPost'])
+        self.assertEqual(self.db.state(),before)
+        self.assertEqual(self.get('/api/commercial-draft-preview',data={'draft':{**d,'unitId':'other'}})[0],400)
+        self.assertEqual(self.get('/api/operator-create',data={'code':'draftcash','name':'Caixa fictício','pin':'123456'})[0],200)
+        _,raw=self.get('/api/login',False,data={'code':'draftcash','pin':'123456'});cashier=json.loads(raw)['token']
+        self.assertEqual(self.get('/api/commercial-draft-preview',cashier,data={'draft':d})[0],403)
+        self.assertEqual(self.get('/api/store-segment',cashier)[0],403)
+        self.assertEqual(self.get('/api/store-segment',cashier,data={'id':str(uuid.uuid4()),'data':{'segment':'market'}})[0],403)
     def test_contingency_catalog_is_scoped_minimized_readonly(self):
         self.assertEqual(self.get('/api/contingency-catalog',False)[0],401)
         before=self.db.state();status,raw=self.get('/api/contingency-catalog');self.assertEqual(status,200);d=json.loads(raw)

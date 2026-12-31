@@ -18,3 +18,6 @@ Logo e fotos JPEG compactadas pelo navegador; Instagram e WhatsApp opcionais; ho
 
 ## v0.0.4 — pedidos internos fictícios e fila
 Pedido persistido a partir da revisão salva. Preço, adicionais, frete, horário e capacidade calculados/confirmados pelo servidor. Idempotência por UUID, código curto, atualização de estado com controle de versão, histórico de cada alteração e RLS. Somente Master, unidade fictícia ativa (slug cozinha-ficticia-*), nenhuma identificação real de cliente, nenhum envio, pagamento, emissão ou publicação do cardápio. A capacidade diária inclui pedidos entregues e cancelados após preparo. Limite 250 pedidos fictícios por unidade/dia, lista de 100 mais recentes. Migração 002 aditiva, no banco exclusivo Food. A autorização de clientes anônimos será uma etapa separada.
+
+## v0.0.5 — painel de cozinha e expedição (KDS)
+Tela exclusiva Master, quatro colunas e contadores, ordem de chegada, atualização a cada 20 segundos apenas quando visível (opcional), etapas recebimento/preparo/pronto/entrega, ticket interno não fiscal com impressão manual 72 mm. Lista de 150 pedidos ativos mais antigos com sinalização de truncagem, separada do histórico. Sem impressão automática, sem perfil separado de garçom/cozinheiro, sem mensagens ao cliente, sem abertura pública. Sem alteração de schema.

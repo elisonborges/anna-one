@@ -1,7 +1,7 @@
 import {CENTRAL_AUTH,bounded} from '../../identity-flow-policy.mjs?v=3.0';
 import {sessionActor,freshSdkToken,createBoundCredential,watchSession} from '../../master-session-binding.mjs?v=1.0';
 import {sealArchive,openArchive,summarizeArchive} from '../../../shared/food-archive.mjs?v=016';
-const API='https://anna-food.elisonborg.workers.dev',$=id=>document.getElementById(id),labels={units:'Estabelecimento',menus:'Cardápios',orders:'Pedidos',events:'Histórico de pedidos',comandas:'Comandas',splits:'Divisões',recipes:'Fichas técnicas',plans:'Produção',payments:'Recebimentos e estornos',ifood_runs:'Testes iFood',ifood_events:'Eventos iFood'};
+const API='https://anna-food.elisonborg.workers.dev',$=id=>document.getElementById(id),labels={units:'Estabelecimento',menus:'Cardápios',orders:'Pedidos',events:'Histórico de pedidos',comandas:'Comandas',splits:'Divisões',recipes:'Fichas técnicas',plans:'Produção',payments:'Recebimentos e estornos',ifood_runs:'Testes iFood',ifood_events:'Eventos iFood',table_requests:'Pedidos por QR'};
 let credential,organizationId,epoch=0,busy=false;
 function feedback(m='',err=false){$('feedback').textContent=m;$('feedback').dataset.error=String(err)}
 function hide(){ $('keys').hidden=true;$('key1').value=$('key2').value='';}

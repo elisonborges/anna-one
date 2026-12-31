@@ -33,5 +33,6 @@ export async function commerceHandoff(sql,s,unit,intake){
  const materialDraft={schema:'anna.auto.materials-draft.v1',source:'anna-auto',organizationId:'anna-one-piloto',unitId:'loja-ficticia',orderCode:os.code,idempotencyKey:'anna-auto:'+intake+':'+q.number+':materials',status:'draft_only',stockReserved:false,stockConsumed:false,items:materials};
  const completed=['ready','delivered'].includes(os.status)&&os.done.every(Boolean);
  const orderDraft=completed?{schema:'anna.commercial.order-draft.v1',source:'anna-auto',organizationId:'anna-one-piloto',unitId:'loja-ficticia',status:'draft_only',currency:'BRL',paymentStatus:'not_registered',fiscalStatus:'not_issued',idempotencyKey:'anna-auto:'+intake+':'+q.number,items:q.items.map(x=>({title:itemTitle(x)||GENERIC[x.code],quantityMillis:x.qty*1000,unitPriceCents:x.unitCents})),totalCents:q.totalCents}:null;
- return {materialDraft,orderDraft,canPost:false};
+ const financialDraft=completed?{schema:'anna.auto.financial-draft.v1',source:'anna-auto',organizationId:'anna-one-piloto',unitId:'loja-ficticia',orderCode:os.code,idempotencyKey:'anna-auto:'+intake+':'+q.number,status:'draft_only',currency:'BRL',paymentStatus:'not_registered',fiscalStatus:'not_issued',items:q.items.map(x=>({code:x.code,title:itemTitle(x)||GENERIC[x.code],quantityMillis:x.qty*1000,unitPriceCents:x.unitCents,sku:x.catalog?.sku??null,productId:x.catalog?.reference?.productId??null,referenceId:x.catalog?.reference?.id??null})),totalCents:q.totalCents}:null;
+ return {materialDraft,orderDraft,financialDraft,canPost:false};
 }

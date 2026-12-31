@@ -37,7 +37,23 @@ class HTTP(unittest.TestCase):
         status,r=self.get('/api/auto-material-reserve',data={'id':rid(),'data':raw});self.assertEqual(status,200);batch=json.loads(r)['id']
         cat=json.loads(self.get('/api/catalog?q=AUTO-DEMO-0001',cashier)[1])[0];self.assertEqual((cat['stock'],cat['reserved'],cat['available']),(1000,1000,0));self.assertNotIn('cost',cat)
         self.assertEqual(self.get('/api/auto-material-close',cashier,data={'id':rid(),'data':{'batch':batch,'action':'consumed'}})[0],403)
-        self.assertEqual(self.get('/api/auto-material-close',data={'id':rid(),'data':{'batch':batch,'action':'released'}})[0],200)
+        self.assertEqual(self.get('/api/auto-material-close',data={'id':rid(),'data':{'batch':batch,'action':'consumed'}})[0],200)
+        from test_auto_materials import AutoMaterials
+        draft=AutoMaterials.financial_packet(self,raw)
+        self.assertEqual(self.get('/api/auto-financial-preview',False,data=draft)[0],401)
+        self.assertEqual(self.get('/api/auto-financial-preview',cashier,data=draft)[0],403)
+        self.assertEqual(self.get('/api/auto-financial-preview',data=draft,origin='https://example.com')[0],403)
+        _,res=self.get('/api/open',data={'id':rid(),'data':{'opening':0}});shift=json.loads(res)['shift']
+        self.assertTrue(json.loads(self.get('/api/auto-financial-preview',data=draft)[1])['canSettle'])
+        pay=dict(draft=draft,shift=shift,payments=[dict(method='dinheiro',amount=7500)],cashReceived=7500,confirmed=True)
+        self.assertEqual(self.get('/api/auto-financial-settle',cashier,data={'id':rid(),'data':pay})[0],403)
+        self.assertEqual(self.get('/api/auto-financial-settle',data={'id':rid(),'data':pay},origin='https://example.com')[0],403)
+        st,res=self.get('/api/auto-financial-settle',data={'id':rid(),'data':pay});self.assertEqual(st,200);receipt=json.loads(res)['id']
+        self.assertEqual(self.get('/api/auto-financial-settle',data={'id':rid(),'data':pay})[0],400)
+        rev=dict(receipt=receipt,shift=shift,reason='Correção fictícia',confirmed=True)
+        self.assertEqual(self.get('/api/auto-financial-reverse',cashier,data={'id':rid(),'data':rev})[0],403)
+        self.assertEqual(self.get('/api/auto-financial-reverse',data={'id':rid(),'data':rev})[0],200)
+        self.assertEqual(self.db.stock_snapshot(p['id'])['stock'],0)
         self.assertEqual(self.get('/api/auto-material-enable',data={'id':rid(),'data':{'enabled':False,'revision':1}})[0],200)
         with self.db.connect() as c:self.assertEqual(c.execute('SELECT count(*) FROM sales').fetchone()[0],0)
     def test_food_preview_http_offline_and_role(self):

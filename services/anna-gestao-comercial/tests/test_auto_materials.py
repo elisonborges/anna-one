@@ -71,4 +71,71 @@ class AutoMaterials(unittest.TestCase):
         with closing(sqlite3.connect(copies[0])) as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v16')
         db.initialize();self.assertEqual(len(list(path.parent.glob('old.sqlite.pre-v0253-*.sqlite'))),1)
         self.assertEqual(db.recovery_copy(copies[0].read_bytes())['format'],'anna-gc-pilot-v16')
+    def financial_packet(self,material=None,code='OS-AABBCC10'):
+        raw=material or {'orderCode':code,'idempotencyKey':'anna-auto:'+rid()+':1:materials','items':[]}
+        items=[dict(code='service',title='Mão de obra (simulação)',quantityMillis=1000,unitPriceCents=3000,sku=None,productId=None,referenceId=None)]
+        items += [dict(code='catalog_part',title=x['title'],quantityMillis=x['qtyMillis'],unitPriceCents=x['priceCents'],sku=x['sku'],productId=x['productId'],referenceId=x['referenceId']) for x in raw['items']]
+        return dict(schema='anna.auto.financial-draft.v1',source='anna-auto',organizationId=ORG,unitId=STORE,orderCode=raw['orderCode'],idempotencyKey=raw['idempotencyKey'][:-10],status='draft_only',currency='BRL',paymentStatus='not_registered',fiscalStatus='not_issued',items=items,totalCents=sum(x['unitPriceCents']*x['quantityMillis']//1000 for x in items))
+    def test_financial_concurrency_cash_reversal_without_second_stock_movement(self):
+        d=self.db;mat=packet(self.p);draft=self.financial_packet(mat);self.assertFalse(d.auto_financial_preview(draft)['canSettle'])
+        d.auto_material_enable(rid(),dict(enabled=True,revision=0));shift=d.open(rid(),{'opening':1000})['shift']
+        self.assertFalse(d.auto_financial_preview(draft)['canSettle'])
+        batch=d.auto_material_reserve(rid(),mat)
+        self.assertFalse(d.auto_financial_preview(draft)['canSettle'])
+        d.auto_material_close(rid(),dict(batch=batch['id'],action='consumed'))
+        self.assertTrue(d.auto_financial_preview(draft)['canSettle'])
+        self.assertEqual(d.stock_snapshot(self.p['id'])['stock'],0)
+        for bad in [{**draft,'unitId':'outra'},{**draft,'totalCents':7501},{**draft,'items':draft['items'][:1],'totalCents':3000},{**draft,'items':[draft['items'][0],dict(draft['items'][1],referenceId=rid())]}]:
+            with self.assertRaises(RuleError):d.auto_financial_preview(bad)
+        data=dict(draft=draft,shift=shift,payments=[dict(method='dinheiro',amount=3000),dict(method='pix_manual',amount=4500)],cashReceived=3500,confirmed=True)
+        for bad in [{**data,'confirmed':False},{**data,'payments':[dict(method='fiado',amount=7500)],'cashReceived':0},{**data,'payments':[dict(method='dinheiro',amount=7499)]}]:
+            with self.assertRaises(RuleError):d.auto_financial_settle(rid(),bad)
+        ids=[rid(),rid()]
+        def settle(key):
+            try:return Database(self.path).auto_financial_settle(key,data)
+            except RuleError:return None
+        with ThreadPoolExecutor(2) as ex:results=list(ex.map(settle,ids))
+        self.assertEqual(sum(x is not None for x in results),1);r=next(x for x in results if x is not None)
+        self.assertEqual(r['change'],500);self.assertEqual(r['batch'],batch['id']);self.assertFalse(r['stockChanged'])
+        self.assertEqual(d.auto_financial_settle(r['id'],data),r)
+        self.assertFalse(d.auto_financial_preview(draft)['canSettle'])
+        self.assertEqual(d.state()['current']['expected'],4000);self.assertEqual(d.state()['current']['autoReceived'],7500)
+        day=core.local_today().isoformat();report=d.sales_report(day,day)
+        self.assertEqual((report['sales'],report['gross'],report['autoReceived'],report['autoNet']),(0,0,7500,7500))
+        self.assertEqual(report['autoReceiptMethods']['pix_manual'],4500)
+        d.close(rid(),dict(shift=shift,counted=4000))
+        # Later shift: reversal changes only financial cash, not the previous closing or pieces.
+        shift2=d.open(rid(),{'opening':3000})['shift'];rev=dict(receipt=r['id'],shift=shift2,reason='Correção fictícia',confirmed=True)
+        k=rid();rr=d.auto_financial_reverse(k,rev);self.assertEqual(rr['status'],'reversed');self.assertEqual(d.auto_financial_reverse(k,rev),rr)
+        with self.assertRaises(RuleError):d.auto_financial_reverse(rid(),rev)
+        with self.assertRaises(RuleError):d.auto_financial_settle(rid(),{**data,'shift':shift2})
+        self.assertEqual(d.state()['current']['expected'],0);self.assertEqual(d.shift_detail(shift,True)['expected'],4000)
+        self.assertEqual(d.stock_snapshot(self.p['id'])['stock'],0)
+        report=d.sales_report(day,day);self.assertEqual((report['autoReceived'],report['autoReversed'],report['autoNet']),(7500,7500,0));self.assertEqual(report['autoReversalMethods']['pix_manual'],4500)
+        with d.connect() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM movements WHERE source='auto_os_consumption'").fetchone()[0],1)
+            self.assertEqual(c.execute('SELECT count(*) FROM sales').fetchone()[0],0)
+        copy=d.recovery_copy(d.backup_snapshot());self.assertEqual((copy['counts']['auto_financial_receipts'],copy['counts']['auto_financial_reversals']),(1,1))
+    def test_financial_service_only_no_late_reservation_and_scope(self):
+        d=self.db;d.auto_material_enable(rid(),dict(enabled=True,revision=0));draft=self.financial_packet()
+        self.assertFalse(d.auto_financial_preview(draft)['canSettle'])
+        shift=d.open(rid(),{'opening':0})['shift'];data=dict(draft=draft,shift=shift,payments=[dict(method='credito_manual',amount=3000)],cashReceived=0,confirmed=True)
+        r=d.auto_financial_settle(rid(),data);self.assertIsNone(r['batch']);self.assertEqual(d.state()['current']['expected'],0)
+        with self.assertRaises(RuleError):d.auto_material_reserve(rid(),packet(self.p,draft['orderCode'],draft['idempotencyKey'].split(':')[1]))
+        with self.assertRaises(RuleError):d.auto_financial_preview({**draft,'orderCode':'OS-AAAAAAAA'})
+        other=Database(self.path,store='outra-loja');other.initialize()
+        with self.assertRaises(RuleError):other.auto_financial_preview(draft)
+        self.assertEqual(other.auto_material_state()['financialReceipts'],[])
+        d.auto_material_enable(rid(),dict(enabled=False,revision=1));self.assertEqual(len(d.auto_material_state()['financialReceipts']),1)
+    def test_v17_receipt_migration_preserves_consumed_material(self):
+        path=pathlib.Path(self.tmp.name)/'old17.sqlite'
+        with closing(sqlite3.connect(path)) as c:
+            c.executescript(''.join(getattr(core,n) for n in ['SCHEMA','SCHEMA_V2','SCHEMA_V3','SCHEMA_V5','SCHEMA_V6','SCHEMA_V7','SCHEMA_V8','SCHEMA_V9','SCHEMA_V10','SCHEMA_V11','SCHEMA_V12','SCHEMA_V13','SCHEMA_V14','SCHEMA_V15','SCHEMA_V16','SCHEMA_V17']))
+            c.execute("INSERT INTO meta VALUES('format','anna-gc-pilot-v17')");c.execute("INSERT INTO meta VALUES('instance','legacy-auto17-fixture')");c.execute("INSERT INTO stores VALUES(?,?,?)",(ORG,STORE,'Loja fictícia anterior'));c.commit()
+        db=Database(path);db.initialize()
+        copies=list(path.parent.glob('old17.sqlite.pre-v0254-*.sqlite'));self.assertEqual(len(copies),1)
+        with closing(sqlite3.connect(copies[0])) as c:self.assertEqual(c.execute("SELECT value FROM meta WHERE key='format'").fetchone()[0],'anna-gc-pilot-v17')
+        self.assertEqual(db.auto_material_state()['financialReceipts'],[])
+        self.assertEqual(db.recovery_copy(copies[0].read_bytes())['format'],'anna-gc-pilot-v17')
+
 if __name__=='__main__':unittest.main()

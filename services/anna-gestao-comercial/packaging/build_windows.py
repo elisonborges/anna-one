@@ -113,9 +113,9 @@ def build(arch,output,local_dir=None):
             out.write(ROOT/n,prefix+'app/'+n)
         for n in sorted((ROOT/'web').glob('*')):
             if n.is_file():out.write(n,prefix+'app/web/'+n.name)
-        for n in ('test_core.py','test_http.py','test_management.py','test_entitlement.py','test_recovery.py','test_acceptance.py','test_dual_checkout.py','test_scaled_checkout.py','test_launcher.py','test_crash_recovery.py','test_sync_lab.py','entitlement-vector.json','benchmark.py'):
+        for n in ('test_core.py','test_auto_materials.py','test_http.py','test_management.py','test_entitlement.py','test_recovery.py','test_acceptance.py','test_dual_checkout.py','test_scaled_checkout.py','test_launcher.py','test_crash_recovery.py','test_sync_lab.py','entitlement-vector.json','benchmark.py'):
             out.write(ROOT/'tests'/n,prefix+'app/tests/'+n)
-        for n in ('MANUAL-OPERACIONAL.md','HOMOLOGACAO.md','HOMOLOGACAO-DOIS-PDVS.md','HOMOLOGACAO-MULTIPLOS-PDVS.md','ASSISTENTE-INSTALACAO.md','CONTINGENCIA-INTERRUPCAO.md','SINCRONIZACAO-LOJAS.md','PILOTO-NUVEM.md','CONTROLE-MASTER-SYNC.md'):
+        for n in ('MANUAL-OPERACIONAL.md','HOMOLOGACAO.md','HOMOLOGACAO-DOIS-PDVS.md','HOMOLOGACAO-MULTIPLOS-PDVS.md','ASSISTENTE-INSTALACAO.md','CONTINGENCIA-INTERRUPCAO.md','SINCRONIZACAO-LOJAS.md','PILOTO-NUVEM.md','CONTROLE-MASTER-SYNC.md','INTEGRACAO-OFICINA.md'):
             out.write(ROOT/'docs'/n,prefix+'docs/'+n)
         out.writestr(prefix+'INICIAR-PDV.cmd',LAUNCHER.replace('\n','\r\n').encode('ascii'))
         out.writestr(prefix+'CONFIGURAR-PDV.cmd',b'@echo off\r\ncall "%~dp0INICIAR-PDV.cmd" --configure\r\n')

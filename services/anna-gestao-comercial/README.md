@@ -240,3 +240,8 @@ O modo LAN e o piloto gerenciado não permitem gerar nem consultar esses acessos
 ### v0.2.39 — Laboratório de pagamento (GC07)
 
 No menu Loja, abra o **Laboratório de pagamentos**. O simulador isolado oferece Pix, débito e crédito, aprovação, recusa, pendência, perda de comunicação após resposta e cancelamento de solicitação pendente. O mesmo código sempre consulta/reaproveita a mesma operação; dados divergentes são recusados. Resultado incerto impede nova tentativa até consultar a situação; uma aprovação simulada não registra venda ou movimento de caixa. Não registra número de cartão, credenciais, dinheiro, comprovantes reais ou integrações externas. A arquitetura prepara o contrato para futuros adaptadores TEF/POS, que ainda exigem homologação e autorização do estabelecimento e fornecedor.
+
+
+### v0.2.40 — Estorno e conciliação de pagamentos simulados
+
+Após confirmar uma aprovação fictícia no laboratório, teste estorno parcial/total, recusa e perda de comunicação. Durante resultado incerto, outro estorno ou nova simulação fica bloqueado até consultar o mesmo identificador. A quantia disponível nunca excede o pagamento original menos os estornos confirmados. Repetir um código não cria outra tentativa; mudar montante/identidade com mesmo código é recusado. O simulador não faz movimentação financeira, não grava vendas, não recompõe estoque e não chama provedor.

@@ -39,6 +39,16 @@ class Management(unittest.TestCase):
         other=Database(self.path,org='other',store='other');other.initialize(seed=True);self.assertEqual(other.fiscal_overview()['counts']['informado'],0)
         for i in range(201):self.db.save_product(rid(),{'sku':'S'+str(i),'name':'Sintético '+str(i),'cost':100,'price':150,'unit':'un'})
         large=self.db.fiscal_overview('sintético');self.assertEqual(large['matched'],201);self.assertEqual(len(large['rows']),200);self.assertTrue(large['truncated']);self.assertEqual(large['counts']['total'],204)
+    def test_segment_preference_is_scoped_and_does_not_change_sale_rules(self):
+        self.assertEqual(self.db.store_segment(),{'segment':'general'})
+        key=rid();self.assertEqual(self.db.save_store_segment(key,{'segment':'pharmacy'}),{'segment':'pharmacy'})
+        self.assertEqual(self.db.save_store_segment(key,{'segment':'pharmacy'}),{'segment':'pharmacy'})
+        with self.assertRaises(RuleError):self.db.save_store_segment(key,{'segment':'market'})
+        with self.assertRaises(RuleError):self.db.save_store_segment(rid(),{'segment':'unknown'})
+        self.assertEqual(Database(self.path).store_segment(),{'segment':'pharmacy'})
+        other=Database(self.path,org='other',store='other');other.initialize();self.assertEqual(other.store_segment(),{'segment':'general'})
+        self.assertEqual(self.sale()['total'],self.p['price']);self.assertEqual(self.db.catalog('7890003')[0]['stock'],-1000)
+        with closing(sqlite3.connect(self.path)) as c:self.assertEqual(c.execute("SELECT count(*) FROM audit WHERE kind='store-segment'").fetchone()[0],1)
     def test_weight_label_profile_is_scoped_validated_and_persistent(self):
         self.assertFalse(self.db.weight_label_profile()['enabled'])
         p={'enabled':True,'prefix':'23','pluLength':6,'gramsPerUnit':1};key=rid()

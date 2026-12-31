@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager, closing
 
-VERSION='0.2.42'
+VERSION='0.2.43'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -12,6 +12,7 @@ OPERATOR='operador-piloto'
 MAX_CENTS=100_000_000
 MAX_QTY=1_000_000
 MAX_BACKUP_BYTES=64*1024*1024
+STORE_SEGMENTS={'general','market','pet','agro','construction','pharmacy','water-gas','auto-parts','workshop','beauty','food'}
 RECEIPT_METHODS={'dinheiro','pix_manual','debito_manual','credito_manual'}
 METHODS=RECEIPT_METHODS|{'fiado'}
 
@@ -827,6 +828,16 @@ class Database:
             c.execute('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',('weight-label:'+':'.join(self.scope),canonical(profile)))
             return profile
         return self.command('weight-label',rid,d,op)
+    def store_segment(self):
+        with self.connect() as c:
+            row=c.execute('SELECT value FROM meta WHERE key=?',('store-segment:'+':'.join(self.scope),)).fetchone()
+            return {'segment':row[0] if row and row[0] in STORE_SEGMENTS else 'general'}
+    def save_store_segment(self,rid,d):
+        def op(c,rid,d):
+            require(set(d)=={'segment'} and isinstance(d['segment'],str) and d['segment'] in STORE_SEGMENTS,'Segmento inválido.')
+            c.execute('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',('store-segment:'+':'.join(self.scope),d['segment']))
+            return {'segment':d['segment']}
+        return self.command('store-segment',rid,d,op)
     def save_brand(self,rid,d):
         def op(c,rid,d):
             name=txt(d.get('name'),'Nome da loja',80); logo=brand_logo(d.get('logo'))

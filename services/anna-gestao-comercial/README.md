@@ -255,3 +255,8 @@ O administrador pode cadastrar, por produto, códigos NCM, CEST, GTIN e origem f
 ### v0.2.42 — Conferência fiscal do catálogo
 
 Na área Produtos, abra **Conferência fiscal do catálogo** para acompanhar o total de produtos ativos e os grupos “dados informados”, “incompletos” ou “revisar cadastro”. Busca e filtro mostram até 200 resultados sem truncar os totais; cada produto pode ser aberto para conferência. A alteração da identidade do produto sinaliza nova revisão. Não valida tributação, não gera documentos fiscais, não altera venda e não transmite dados. É uma ferramenta de preparação para trabalho do responsável fiscal.
+
+
+### v0.2.43 — Perfil por segmento (GC09)
+
+Na área Loja, o administrador escolhe o tipo de estabelecimento: comércio geral, mercado, pet shop, agropecuária, construção, farmácia, água/gás, autopeças, oficina/borracharia/metalurgia, beleza ou alimentação. O perfil persistido por loja apresenta atalhos adequados para recursos existentes e explicita o que ainda depende de homologação ou módulo especializado. A alteração é auditada e idempotente; não altera vendas, permissões, estoque, caixa, tributação ou integrações. Nenhuma regra de farmácia, vasilhame, entrega, oficina, restaurante ou salão foi automaticamente habilitada. AnnA Auto/Food/Beauty Pro permanecem projetos especializados independentes.

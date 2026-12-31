@@ -107,6 +107,7 @@ function saveFiscalProfile(s,d){
  s.fiscalProfiles??={};s.fiscalProfiles[p.id]={revision:old.revision+1,ncm,cest,gtin,origin,identity:{name:p.name,sku:p.sku,unit:p.unit||'un'},updatedAt:ts()};return fiscalProfile(s,p)
 }
 function mutate(s,route,rid,d){
+ if(route==='store-segment'){check(Object.keys(d).join(',')==='segment'&&['general','market','pet','agro','construction','pharmacy','water-gas','auto-parts','workshop','beauty','food'].includes(d.segment),'Segmento inválido.');s.storeSegment=d.segment;return {segment:s.storeSegment}}
  if(route==='fiscal-profile')return saveFiscalProfile(s,d);
  switch(route){
   case 'quote':return quoteSave(s,rid,d);
@@ -158,7 +159,8 @@ export async function request(path,body){
  if(route==='operator-create'&&body){const code=validCode(body.code),name=txt(body.name,'Nome',80);check(!s.operators.some(x=>x.code===code),'Código de operador já cadastrado.');let salt=uid(),digest=await demoPin(body.pin,salt),o={code,name,actor:'pdv-user-'+code,active:1,revision:1,salt,digest};s.operators.push(o);save(s);return operatorPublic(o)}
  if(route==='operator-update'&&body){const x=s.operators.find(o=>o.code===body.code);check(x&&x.revision===body.revision,'Cadastro alterado.');check(!s.shifts.some(z=>!z.closedAt&&(z.operator||'operador-demo')===x.actor),'Encerre o turno antes de alterar o acesso.');if(body.action==='reset-pin'){x.salt=uid();x.digest=await demoPin(body.pin,x.salt)}else{check(['enable','disable'].includes(body.action),'Ação inválida.');let active=body.action==='enable'?1:0;check(active!==x.active,'Operador já está neste estado.');x.active=active}x.revision++;save(s);return operatorPublic(x)}
  if(!body){
-   if(route==='state'){let sh=current(s),occupied=!!sh&&(sh.operator||'operador-demo')!==who.actor;return {version:'0.2.42',instance:s.instance,store:s.brand?.name||'Loja demonstração',storeLogo:s.brand?.logo||null,terminal:who.terminal,operator:who.actor,operatorName:who.name,role:who.role,occupied,lanMode:false,pilot:true,preview:true,current:occupied?null:reportShift(s,sh),last:reportShift(s,[...s.shifts].reverse().find(x=>x.closedAt&&(x.operator||'operador-demo')===who.actor&&shiftTerminal(x)===who.terminal))}}
+   if(route==='state'){let sh=current(s),occupied=!!sh&&(sh.operator||'operador-demo')!==who.actor;return {version:'0.2.43',instance:s.instance,store:s.brand?.name||'Loja demonstração',storeLogo:s.brand?.logo||null,terminal:who.terminal,operator:who.actor,operatorName:who.name,role:who.role,occupied,lanMode:false,pilot:true,preview:true,current:occupied?null:reportShift(s,sh),last:reportShift(s,[...s.shifts].reverse().find(x=>x.closedAt&&(x.operator||'operador-demo')===who.actor&&shiftTerminal(x)===who.terminal))}}
+   if(route==='store-segment')return {segment:s.storeSegment||'general'};
    if(route==='fiscal-overview')return fiscalOverview(s,q.get('q'),q.get('status')||'all');
    if(route==='fiscal-profile')return fiscalProfile(s,product(s,q.get('id')));
    if(route==='weight-label')return s.weightLabel||defaultWeightLabel();

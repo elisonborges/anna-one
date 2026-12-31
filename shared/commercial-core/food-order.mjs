@@ -24,7 +24,18 @@ export function validateMenu(input){
   const groups=distinct(list(x.groups??[],12).map(g=>{const options=distinct(list(g.options,30).map(o=>({id:id(o.id),title:str(o.title,60),extraCents:cents(o.extraCents)})));const min=int(g.min,0,options.length),max=int(g.max,min,options.length);return {id:id(g.id),title:str(g.title,60),min,max,options}}));
   return {id:id(x.id),category:x.category,title:str(x.title,80),...(x.photo?{photo:picture(x.photo)}:{}),description:typeof x.description==='string'&&x.description.length<=160?x.description:invalid('Descrição inválida'),available:x.available===true,quantity:int(x.quantity,0,9999),variants,groups};
  }));
- const logo=picture(input.logo),instagram=optionalText(input.instagram,30),phone=optionalText(input.phone,16),hours=schedule(input.schedule);if(instagram&&!/^[A-Za-z0-9._]{1,30}$/.test(instagram))invalid('Informe somente o usuário do Instagram.');if(phone&&!/^\+?[0-9]{10,15}$/.test(phone))invalid('Telefone inválido. Use DDD e número, somente dígitos.');const fulfillment=input.fulfillment==null?undefined:(()=>{const f=input.fulfillment;if(!f||typeof f.pickup!=='boolean'||typeof f.delivery!=='boolean'||!f.pickup&&!f.delivery)invalid('Selecione uma modalidade.');return {pickup:f.pickup,delivery:f.delivery,deliveryFeeCents:cents(f.deliveryFeeCents)};})();return freeze({revision,name,...(logo?{logo}:{}),...(instagram?{instagram}:{}),...(phone?{phone}:{}),...(hours?{schedule:hours}:{}),...(fulfillment?{fulfillment}:{}),primary:color(input.primary),secondary:color(input.secondary),open:input.open,close:input.close,accepting:input.accepting===true,categories,items});
+ const logo=picture(input.logo),instagram=optionalText(input.instagram,30),phone=optionalText(input.phone,16),hours=schedule(input.schedule);if(instagram&&!/^[A-Za-z0-9._]{1,30}$/.test(instagram))invalid('Informe somente o usuário do Instagram.');if(phone&&!/^\+?[0-9]{10,15}$/.test(phone))invalid('Telefone inválido. Use DDD e número, somente dígitos.');const fulfillment=input.fulfillment==null?undefined:(()=>{const f=input.fulfillment;if(!f||typeof f.pickup!=='boolean'||typeof f.delivery!=='boolean'||!f.pickup&&!f.delivery)invalid('Selecione uma modalidade.');return {pickup:f.pickup,delivery:f.delivery,deliveryFeeCents:cents(f.deliveryFeeCents),...(f.scheduled===true?{scheduled:true}:{})};})();return freeze({revision,name,...(logo?{logo}:{}),...(instagram?{instagram}:{}),...(phone?{phone}:{}),...(hours?{schedule:hours}:{}),...(fulfillment?{fulfillment}:{}),primary:color(input.primary),secondary:color(input.secondary),open:input.open,close:input.close,accepting:input.accepting===true,categories,items});
+}
+// Civil time is always supplied by the server (Fortaleza); no client clock authority.
+export function foodOrderTime(menu,now,scheduledFor,channel){
+ if(scheduledFor==null)return {date:now.date,time:now.time};
+ if(!menu.fulfillment?.scheduled||!['pickup','delivery'].includes(channel)||!scheduledFor||typeof scheduledFor!=='object'||Array.isArray(scheduledFor)||Object.keys(scheduledFor).sort().join(',')!=='date,time')invalid('Agendamento indisponível.');
+ const date=isoDate(scheduledFor.date),time=scheduledFor.time,minutes=clockMinutes(time);
+ const today=isoDate(now.date),nowMinutes=clockMinutes(now.time);
+ const delta=Math.round((Date.parse(date+'T12:00:00Z')-Date.parse(today+'T12:00:00Z'))/86400000);
+ if(delta<0||delta>6||delta*1440+minutes-nowMinutes<30||minutes%15!==0)invalid('Escolha um horário a partir de 30 minutos de antecedência, nos próximos 7 dias, em intervalos de 15 minutos.');
+ const hours=foodHours(menu,date);if(!hours.enabled||minutes<clockMinutes(hours.open)||minutes>=clockMinutes(hours.close))invalid('Horário agendado fora do atendimento.');
+ return {date,time};
 }
 export function quoteFood(menu,request){
  const m=validateMenu(menu);if(m.revision!==request.revision)invalid('Cardápio mudou. Confira novamente.');

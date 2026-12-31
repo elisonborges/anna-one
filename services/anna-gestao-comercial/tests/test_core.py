@@ -8,6 +8,17 @@ class GC(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory();self.path=pathlib.Path(self.tmp.name)/'test.db';self.db=Database(self.path);self.db.initialize(seed=True)
         self.p=self.db.catalog('7890003')[0]
     def tearDown(self):self.tmp.cleanup()
+    def test_commercial_draft_preview_three_origins_no_persistence(self):
+        before=self.db.state()
+        with closing(sqlite3.connect(self.path)) as c:commands=c.execute('SELECT count(*) FROM commands').fetchone()[0]
+        for source in ('anna-barber','anna-food','anna-auto'):
+            beauty=source=='anna-barber';d={'schema':'anna.commercial.attendance-draft.v1' if beauty else 'anna.commercial.order-draft.v1','source':source,'organizationId':ORG,'unitId':STORE,'status':'draft_only','currency':'BRL','paymentStatus':'not_registered','fiscalStatus':'not_issued','idempotencyKey':source+':fixture','items':[{'title':'Fictício','unitPriceCents':2500,'quantity':1} if beauty else {'title':'Fictício','unitPriceCents':1250,'quantityMillis':2000}],'totalCents':2500}
+            r=self.db.commercial_draft_preview(d);self.assertEqual(r['totalCents'],2500);self.assertFalse(r['canPost']);self.assertEqual(r['status'],'preview_only')
+            self.assertEqual(self.db.commercial_draft_preview(d),r);self.assertNotIn('idempotencyKey',r)
+            for bad in ({'organizationId':'other'},{'totalCents':2501},{'paymentStatus':'paid'},{'fiscalStatus':'issued'},{'idempotencyKey':'other:fixture'}):
+                with self.assertRaises(RuleError):self.db.commercial_draft_preview({**d,**bad})
+        self.assertEqual(self.db.state(),before)
+        with closing(sqlite3.connect(self.path)) as c:self.assertEqual(c.execute('SELECT count(*) FROM commands').fetchone()[0],commands)
     def open(self,db=None,n=0):
         db=db or self.db;return db.open(rid(),{'opening':n})['shift']
     def sale_data(self,shift,qty=1000,p=None,cash=None):

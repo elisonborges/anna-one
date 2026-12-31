@@ -143,7 +143,7 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
         def get_impl(self):
             if not self.trusted_host():return self.send(403,{'error':'Origem não autorizada.'})
             u=urlparse(self.path)
-            assets={'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8'),'/logo.svg':('logo.svg','image/svg+xml'),'/backup.mjs':('backup.mjs','text/javascript; charset=utf-8'),'/weighted-label.mjs':('weighted-label.mjs','text/javascript; charset=utf-8'),'/continuity.mjs':('continuity.mjs','text/javascript; charset=utf-8'),'/private-statement.mjs':('private-statement.mjs','text/javascript; charset=utf-8'),'/consulta-particular.html':('consulta-particular.html','text/html; charset=utf-8'),'/private-balance.mjs':('private-balance.mjs','text/javascript; charset=utf-8'),'/lab-pagamentos.html':('lab-pagamentos.html','text/html; charset=utf-8'),'/payment-lab.mjs':('payment-lab.mjs','text/javascript; charset=utf-8'),'/payment-simulator.mjs':('payment-simulator.mjs','text/javascript; charset=utf-8'),'/pdv-offline-sw.js':('pdv-offline-sw.js','text/javascript; charset=utf-8')}
+            assets={'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8'),'/logo.svg':('logo.svg','image/svg+xml'),'/backup.mjs':('backup.mjs','text/javascript; charset=utf-8'),'/weighted-label.mjs':('weighted-label.mjs','text/javascript; charset=utf-8'),'/continuity.mjs':('continuity.mjs','text/javascript; charset=utf-8'),'/private-statement.mjs':('private-statement.mjs','text/javascript; charset=utf-8'),'/consulta-particular.html':('consulta-particular.html','text/html; charset=utf-8'),'/private-balance.mjs':('private-balance.mjs','text/javascript; charset=utf-8'),'/lab-pagamentos.html':('lab-pagamentos.html','text/html; charset=utf-8'),'/payment-lab.mjs':('payment-lab.mjs','text/javascript; charset=utf-8'),'/payment-simulator.mjs':('payment-simulator.mjs','text/javascript; charset=utf-8'),'/commercial-draft.mjs':('commercial-draft.mjs','text/javascript; charset=utf-8'),'/pdv-offline-sw.js':('pdv-offline-sw.js','text/javascript; charset=utf-8')}
             if u.path in ('/consulta-particular.html','/private-balance.mjs') and (lan_mode or grant_guard):return self.send(404,{'error':'Consulta particular indisponível.'})
             if u.path in assets:
                 name,mime=assets[u.path];return self.send(200,(ROOT/'web'/name).read_bytes(),mime)
@@ -240,6 +240,14 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
             who=self.identity()
             if not who:return self.send(401,{'error':'Acesso não autorizado.'})
             if who['role']!='admin' and self.path not in cashier_post:return self.send(403,{'error':'Seu perfil não permite esta operação.'})
+            if self.path=='/api/commercial-draft-preview':
+                if who['role']!='admin' or lan_mode or grant_guard:return self.send(403,{'error':'Disponível somente na demonstração local.'})
+                if not self.json_origin():return self.send(403,{'error':'Origem ou formato inválido.'})
+                try:
+                    data=self.read_json(32768)
+                    if set(data)!={'draft'}:raise RuleError('Dados inválidos.')
+                    return self.send(200,db.commercial_draft_preview(data['draft']))
+                except (RuleError,ValueError,TypeError,UnicodeError):return self.send(400,{'error':'Rascunho incompatível ou fora do escopo de demonstração.'})
             if self.path in ('/api/private-access-issue','/api/private-access-revoke'):
                 if who['role']!='admin' or lan_mode or grant_guard:return self.send(403,{'error':'Disponível somente para administrador da demonstração local.'})
                 if not self.json_origin():return self.send(403,{'error':'Origem ou formato inválido.'})

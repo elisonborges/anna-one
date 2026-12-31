@@ -58,6 +58,7 @@ export function dailyTotals(planned,completed,delivery){
  const total= {plannedLots:planned.length,plannedPortions:0,plannedCostCents:0,finishedLots:completed.length,producedPortions:0,discardedPortions:0,availablePortions:0,productionCostCents:0,wasteCostCents:0,deliveredOrders:Number(delivery.count||0),deliveredOrderCents:Number(delivery.total||0)};
  for(const p of planned){total.plannedPortions+=p.projection.quantity;total.plannedCostCents+=p.projection.estimatedCostCents}
  for(const p of completed){const n=p.producedQty,d=p.discardedQty;total.producedPortions+=n;total.discardedPortions+=d;total.availablePortions+=n-d;for(const i of p.projection.components){const q=BigInt(i.perPortion)*BigInt(i.packageCents),den=BigInt(i.packageQty);total.productionCostCents+=round(q*BigInt(n),den);total.wasteCostCents+=round(q*BigInt(d),den);}}
+ if(Object.values(total).some(v=>!Number.isSafeInteger(v)||v<0))fail(409,'Totais excedem os limites da prévia.');
  total.wasteRateBasisPoints=total.producedPortions?Math.round(total.discardedPortions*10000/total.producedPortions):0;return {...total,stockMovement:false,paymentStatus:'not_registered'};
 }
 export async function productionIndicators(sql,s,u,day){

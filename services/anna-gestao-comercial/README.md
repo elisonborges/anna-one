@@ -260,3 +260,8 @@ Na área Produtos, abra **Conferência fiscal do catálogo** para acompanhar o t
 ### v0.2.43 — Perfil por segmento (GC09)
 
 Na área Loja, o administrador escolhe o tipo de estabelecimento: comércio geral, mercado, pet shop, agropecuária, construção, farmácia, água/gás, autopeças, oficina/borracharia/metalurgia, beleza ou alimentação. O perfil persistido por loja apresenta atalhos adequados para recursos existentes e explicita o que ainda depende de homologação ou módulo especializado. A alteração é auditada e idempotente; não altera vendas, permissões, estoque, caixa, tributação ou integrações. Nenhuma regra de farmácia, vasilhame, entrega, oficina, restaurante ou salão foi automaticamente habilitada. AnnA Auto/Food/Beauty Pro permanecem projetos especializados independentes.
+
+
+### v0.2.44 — Prévia do contrato de integração vertical
+
+Na área Loja, **Prévia de integração com outros módulos** confere exemplos fictícios ou arquivo JSON de demonstração. Reutiliza o contrato de comanda Beauty Pro e prepara contrato de rascunho para AnnA Food/Auto. Valida origem, organização, loja, moeda, estado não registrado, chave de origem, quantidade e total. Não grava pedidos, vendas, preços, estoque, caixa ou documentos; repetir a leitura é seguro. Os contratos Food/Auto são propostas para implementação futura dos módulos, não conexão ativa. A prévia online usa somente memória da sessão e não envia o arquivo; o piloto local usa apenas API loopback, sem upload externo. Nenhum encadeamento automático, cliente externo ou ativação de módulo.

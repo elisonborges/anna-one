@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone, date, timedelta
 from contextlib import contextmanager, closing
 
-VERSION='0.2.43'
+VERSION='0.2.44'
 ORG='anna-one-piloto'
 STORE='loja-ficticia'
 TERMINAL='PDV-01'
@@ -1274,3 +1274,19 @@ class Database:
             txt(i.get('title'),'Serviço');total=integer(total+integer(i.get('unitPriceCents')))
         require(total==integer(d.get('totalCents')),'Total incompatível.')
         return {'sourceKey':key,'totalCents':total,'status':'preview_only','paymentStatus':'not_registered','fiscalStatus':'not_issued'}
+
+    def commercial_draft_preview(self,d):
+        require(isinstance(d,dict),'Rascunho inválido.')
+        if d.get('source')=='anna-barber':
+            result=self.import_draft_preview(d)
+            return {'source':'anna-barber','itemCount':len(d['items']),'totalCents':result['totalCents'],'status':'preview_only','paymentStatus':'not_registered','fiscalStatus':'not_issued','canPost':False}
+        source=d.get('source')
+        require(isinstance(source,str) and source in ('anna-food','anna-auto') and d.get('schema')=='anna.commercial.order-draft.v1' and d.get('status')=='draft_only' and d.get('currency')=='BRL' and d.get('paymentStatus')=='not_registered' and d.get('fiscalStatus')=='not_issued','Rascunho incompatível ou já registrado.')
+        require(d.get('organizationId')==self.scope[0] and d.get('unitId')==self.scope[1],'Rascunho fora da organização ou loja.')
+        key=txt(d.get('idempotencyKey'),'Chave',150);require(key.startswith(source+':'),'Chave de origem inválida.')
+        its=d.get('items');require(isinstance(its,list) and 1<=len(its)<=99,'Itens inválidos.')
+        total=0
+        for x in its:
+            require(isinstance(x,dict),'Item inválido.');txt(x.get('title'),'Item');total=integer(total+amount(integer(x.get('unitPriceCents')),integer(x.get('quantityMillis'),1,MAX_QTY)))
+        require(total==integer(d.get('totalCents')),'Total divergente.')
+        return {'source':source,'itemCount':len(its),'totalCents':total,'status':'preview_only','paymentStatus':'not_registered','fiscalStatus':'not_issued','canPost':False}

@@ -8,3 +8,10 @@ PILOT_ORGANIZATION_ID = "2a17b944-5d32-426a-b73d-8ae2a870db86"
 [[services]]
 binding = "MASTER_AUTH"
 service = "anna-one-auditoria"
+
+[[ratelimits]]
+name = "QUOTE_LIMIT"
+namespace_id = "2912311708"
+[ratelimits.simple]
+limit = 20
+period = 60

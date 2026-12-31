@@ -6,3 +6,4 @@
 .auto-task-list{list-style:none;padding:0}.auto-task-list li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #dbe5ef}
 #workshop-detail h3{margin:1rem 0 .3rem}#workshop-detail details{margin-top:1rem}
 @media(max-width:720px){.auto-quote-line{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.auto-quote-line label:first-child{grid-column:1/-1}.auto-quote-line button{grid-column:1/-1;justify-self:end}}
+.auto-private-link{margin:12px 0;padding:12px;border:1px solid #dbe5ef;border-radius:10px}.auto-private-link button{margin:4px 8px 4px 0}.quote-private{max-width:760px;margin-inline:auto}.quote-total{font-size:1.35rem;font-weight:750;color:#0c2646}.quote-private .auto-actions button{flex:1;min-width:120px}

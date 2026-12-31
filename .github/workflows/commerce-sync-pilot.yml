@@ -47,7 +47,7 @@ jobs:
         run: |
           BASE=https://anna-commerce-sync-pilot.elisonborg.workers.dev
           for i in $(seq 1 10); do
-            if curl -fsS "$BASE/health" | python -c 'import json,sys; d=json.load(sys.stdin); assert d["service"]=="anna-commerce-sync-pilot" and d["version"]=="0.2.50" and d["syntheticOnly"] and d["transportConfigured"] is False'; then break; fi
+            if curl -fsS "$BASE/health" | python -c 'import json,sys; d=json.load(sys.stdin); assert d["service"]=="anna-commerce-sync-pilot" and d["version"]=="0.2.51" and d["syntheticOnly"] and d["transportConfigured"] is False'; then break; fi
             if [[ $i == 10 ]]; then exit 1; fi
             sleep 6
           done

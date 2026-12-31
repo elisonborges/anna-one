@@ -8,3 +8,12 @@
 - A infraestrutura e a decisão do Master são dois bloqueios independentes: só pode ativar o piloto se os segredos de transporte/control estiverem configurados no Worker da branch isolada e houver confirmação de Master com revisão atual e motivo. Pausar impede novos recebimentos; PDVs locais continuam. A hipótese de infraestrutura preparada e alternância de situação foi testada em PGlite com dados fictícios. Não concede acesso comercial ou integrações financeiras/fiscais.
 
 Próximo marco operacional: configurar de forma segura as credenciais restritas do Worker e executar piloto externo com Master real e terminais exclusivamente fictícios. Não utilizar a role temporária desativada da v0.2.49. Não liberar lojas reais, nem criar chave do emissor/licença de produção sem autorização própria.
+
+## v0.2.51 — janela segura de homologação
+A migração aditiva `004-lab-timebox.sql` limita cada liberação fictícia a 30 minutos no relógio do banco. Não depende de um navegador aberto, cron ou do relógio do PDV. Uma nova janela requer confirmação explícita, motivo e revisão atual. O painel exibe o horário de Brasília e consulta novamente ao atingir a validade. Recepção pausada não paralisa os caixas locais; seus resumos permanecem na fila.
+
+A rotina de controle e o relatório restrito verificam o escopo AnnA One também no banco; o papel de recepção não acessa controle, tabelas ou relatórios, e o papel de controle não consulta outras organizações. O bloqueio é conferido antes e depois de adquirir a trava da instalação.
+
+Em 31/12/2026: a migração foi aplicada somente à branch Neon isolada de homologação. `timebox-smoke.sql` efetuou ativação, recebimento/duplicata, consulta, expiração simulada, renovação e pausa dentro de uma subtransação revertida; nenhuma instalação/recebimento de teste ficou registrado e a revisão permaneceu 1, desligada. `credential-smoke.mjs` verificou as duas credenciais temporárias reais via HTTPS Neon com a autenticação Master simulada; quatro leituras indevidas foram recusadas, captura desativada e as duas credenciais foram revogadas ao finalizar. A inexistência do esquema no banco principal foi confirmada.
+
+O teste não ativa o Worker público, não é uma reunião de aceite com a conta Master real e não autoriza lojas externas. A configuração persistente dos segredos no Worker e o aceite autenticado do Master continuam pendentes. O deploy automático mantém `PILOT_ENABLED=false`.

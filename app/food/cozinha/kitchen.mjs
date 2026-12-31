@@ -1,7 +1,7 @@
 import {CENTRAL_AUTH,bounded} from '../../identity-flow-policy.mjs?v=3.0';
 import {sessionActor,freshSdkToken,createBoundCredential,watchSession} from '../../master-session-binding.mjs?v=1.0';
 const API='https://anna-food.elisonborg.workers.dev',$=id=>document.getElementById(id),el=(tag,text,cls)=>{const x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(cls)x.className=cls;return x};
-const team=new URLSearchParams(location.search).get('equipe')==='1';if(team)document.querySelectorAll('[data-master-link]').forEach(x=>x.hidden=true);
+const team=new URLSearchParams(location.search).get('equipe')==='1';if(team){$('login').href='../../login-neon.html?next=food-kitchen';document.querySelectorAll('[data-master-link]').forEach(x=>x.hidden=true);}
 let credential,actor,auth,busy=false,units=[],last=[],timer=null;
 const labels={received:'Recebidos',confirmed:'Confirmados',preparing:'Em preparo',ready:'Prontos',dispatched:'Em entrega'};
 const categories=[['received','confirmed'],['preparing'],['ready'],['dispatched']];

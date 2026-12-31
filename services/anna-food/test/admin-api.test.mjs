@@ -172,4 +172,23 @@ test('Conferência de retirada pronta, entrega concluída e cancelamento isolada
  assert.equal((await(await call(path.replace('2027-01-05','2027-01-06'))).json()).orders.length,0);
  assert.equal((await(await call(path.replace(u,other))).json()).orders.length,0);
 });
+test('Pedido agendado opt-in: calendário, preço, capacidade por dia, horário de preparo e consulta privada',async()=>{
+ const u='80000000-0000-4000-8000-000000000001',m=menu(1,'Cozinha fictícia agenda');m.accepting=true;m.fulfillment={pickup:true,delivery:true,deliveryFeeCents:500,scheduled:true};
+ m.schedule={week:Array.from({length:7},()=>({enabled:true,open:'09:00',close:'18:00'})),exceptions:[{date:'2027-01-07',enabled:false,open:'09:00',close:'18:00'}]};
+ const base='/v1/admin/pilot-orders';assert.equal((await call('/v1/admin/catalog/save',{id:u,slug:'cozinha-ficticia-agenda',revision:0,active:true,menu:m})).status,200);
+ const l=await(await call(issue,{unitId:u})).json(),cat=await(await guestCall(gm,{token:l.token})).json();assert.equal(cat.scheduledAllowed,true);assert.match(cat.shopKey,/^[a-f0-9]{64}$/);
+ const cmd={token:l.token,revision:1,channel:'pickup',lines:[{itemId:'q',variantId:'m',quantity:10,choices:{},note:''}],scheduledFor:{date:'2027-01-06',time:'12:15'}};
+ for(const scheduledFor of [{date:'2027-01-05',time:'12:15'},{date:'2027-01-04',time:'12:00'},{date:'2027-01-12',time:'12:00'},{date:'2027-01-07',time:'12:00'},{date:'2027-01-06',time:'18:00'},{date:'2027-01-06',time:'12:16'}])assert.equal((await guestCall(gs,{...cmd,scheduledFor})).status,409);
+ const r=await guestCall(gs,cmd);assert.equal(r.status,200);const result=await r.json();assert.equal(result.order.day,'2027-01-06');assert.deepEqual(result.order.quote.scheduledFor,cmd.scheduledFor);assert.equal(result.order.quote.totalCents,20000);assert.deepEqual(result.order.repeatLines,cmd.lines);assert.equal(result.shopKey,cat.shopKey);assert.equal(+new Date(result.expiresAt),Math.max(+new Date(l.expiresAt)+12600000,Date.parse('2027-01-06T19:15:00.000Z')));
+ assert.equal((await(await guestCall(gs,cmd)).json()).replayed,true);
+ const master={unitId:u,requestId:crypto.randomUUID(),revision:1,channel:'pickup',lines:[{...cmd.lines[0],quantity:1}],scheduledFor:cmd.scheduledFor};assert.equal((await call(base+'/submit',master)).status,409);
+ assert.equal((await call(base+'/submit',{...master,scheduledFor:{date:'2027-01-08',time:'12:15'}})).status,200);
+ const list=await(await call(base+'?unit='+u+'&view=active')).json();assert.equal(list.orders.length,2);assert.equal(list.orders[0].day,'2027-01-06');const id=list.orders[0].id;
+ assert.equal((await call(base+'/status',{unitId:u,id,version:1,status:'confirmed'})).status,200);assert.equal((await call(base+'/status',{unitId:u,id,version:2,status:'preparing'})).status,409);
+ const report=await(await call('/v1/admin/fulfillment?unit='+u+'&day=2027-01-06')).json();assert.equal(report.orders.length,1);assert.deepEqual(report.orders[0].scheduledFor,cmd.scheduledFor);
+ await db.exec("RESET ROLE");await db.query("UPDATE anna_food.pilot_guest_links SET created_at=statement_timestamp()-interval '31 minutes',expires_at=statement_timestamp()-interval '1 minute' WHERE unit_id=$1 AND revoked_at IS NULL",[u]);await db.exec("SET ROLE runtime");
+ assert.equal((await guestCall(gs,cmd)).status,404);assert.equal((await guestCall(gm,{token:l.token})).status,200);
+ const next=await(await call(issue,{unitId:u})).json();assert.notEqual(next.token,l.token);assert.equal((await guestCall(gm,{token:l.token})).status,404);const newMenu=await(await guestCall(gm,{token:next.token})).json();assert.equal(newMenu.shopKey,cat.shopKey);assert.equal(newMenu.order,undefined);
+ const changed={...m,revision:2,fulfillment:{pickup:true,delivery:true,deliveryFeeCents:500}};assert.equal((await call('/v1/admin/catalog/save',{id:u,slug:'cozinha-ficticia-agenda',revision:1,active:true,menu:changed})).status,200);assert.equal((await guestCall(gs,{...cmd,token:next.token,revision:2})).status,409);
+});
 test.after(()=>db.close());

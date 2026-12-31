@@ -47,6 +47,23 @@ test('pedido sem login: servidor calcula, um por link, status privado e sem PII'
 assert.equal((await guestCall(gs,{...cmd,totalCents:1})).status,400);assert.equal((await guestCall(gs,{...cmd,customerName:'real'})).status,400);assert.equal((await guestCall(gs,{...cmd,revision:2})).status,409);
 let r=await guestCall(gs,cmd);assert.equal(r.status,200);order=(await r.json()).order;assert.equal(order.quote.totalCents,2750);assert.equal(order.code.length,8);assert.equal(order.id,undefined);assert.equal(order.unitId,undefined);assert.equal((await(await guestCall(gs,cmd)).json()).replayed,true);assert.equal((await guestCall(gs,{...cmd,channel:'pickup'})).status,409);
 const state=await(await guestCall(gm,{token:link.token})).json();assert.equal(state.order.code,order.code);assert.equal(state.menu,undefined);assert.equal((await(await call(read)).json()).used,true);const list=await(await call('/v1/admin/pilot-orders?unit='+guestUnit)).json();assert.equal(list.orders.length,1);const id=list.orders[0].id;assert.equal((await call('/v1/admin/pilot-orders/status',{unitId:guestUnit,id,version:1,status:'confirmed'})).status,200);assert.equal((await(await guestCall(gm,{token:link.token})).json()).order.status,'confirmed');
+ const report='/v1/admin/fulfillment?unit='+guestUnit+'&day=2027-01-05';
+ assert.equal((await guestCall(report)).status,401);principal='staff';assert.equal((await call(report)).status,403);principal='master';
+ assert.equal((await call('/v1/admin/fulfillment?unit='+guestUnit+'&day=2027-02-30')).status,400);
+ for(const [version,status] of [[2,'preparing'],[3,'ready'],[4,'dispatched'],[5,'delivered']]){
+  assert.equal((await call('/v1/admin/pilot-orders/status',{unitId:guestUnit,id,version,status})).status,200);
+  const snapshot=(await(await guestCall(gm,{token:link.token})).json()).order;
+  assert.equal(snapshot.status,status);assert.equal(snapshot.timeline.length,version+1);assert.equal(snapshot.timeline.at(-1).status,status);assert.deepEqual(Object.keys(snapshot.timeline[0]).sort(),['at','status']);
+  const audit=await(await call(report)).json();assert.equal(audit.orders.length,1);assert.equal(audit.paymentStatus,'not_registered');assert.equal(audit.noticeMode,'in_app_only');
+  if(status==='ready')assert.equal(audit.counts.deliveryReady,1);
+  if(status==='dispatched'){assert.equal(audit.counts.inTransit,1);assert.ok(audit.orders[0].dispatchedAt)}
+  if(status==='delivered'){assert.equal(audit.counts.delivered,1);assert.equal(audit.counts.deliveredCents,2750);assert.ok(audit.orders[0].deliveredAt);}
+ }
+ await db.exec("RESET ROLE");await db.query("UPDATE anna_food.pilot_guest_links SET created_at=statement_timestamp()-interval '31 minutes',expires_at=statement_timestamp()-interval '1 minute' WHERE unit_id=$1 AND revoked_at IS NULL",[guestUnit]);await db.exec("SET ROLE runtime");
+ assert.equal((await guestCall(gs,cmd)).status,404);assert.equal((await(await guestCall(gm,{token:link.token})).json()).order.status,'delivered');assert.equal((await(await call(read)).json()).active,true);
+ await db.exec("RESET ROLE");await db.query("UPDATE anna_food.pilot_guest_links SET created_at=statement_timestamp()-interval '241 minutes',expires_at=statement_timestamp()-interval '211 minutes' WHERE unit_id=$1 AND revoked_at IS NULL",[guestUnit]);await db.exec("SET ROLE runtime");
+ assert.equal((await guestCall(gm,{token:link.token})).status,404);assert.equal((await(await call(read)).json()).active,false);
+
 });
 test('revogação, substituição, expiração, inativação e RLS não alteram o histórico',async()=>{const second=await(await call(issue,{unitId:guestUnit})).json();assert.equal((await guestCall(gm,{token:link.token})).status,404);assert.equal((await guestCall(gm,{token:second.token})).status,200);assert.equal((await call(revoke,{unitId:guestUnit})).status,200);assert.equal((await guestCall(gm,{token:second.token})).status,404);
 const expired=await(await call(issue,{unitId:guestUnit})).json();await db.exec("RESET ROLE");await db.query("UPDATE anna_food.pilot_guest_links SET created_at=statement_timestamp()-interval '31 minutes',expires_at=statement_timestamp()-interval '1 minute' WHERE unit_id=$1 AND revoked_at IS NULL",[guestUnit]);await db.exec("SET ROLE runtime");assert.equal((await guestCall(gm,{token:expired.token})).status,404);
@@ -139,5 +156,20 @@ test('Indicadores diários: planejamento e produção no dia local, descarte e c
  assert.equal((await call('/v1/admin/production/indicators?unit='+u+'&day=2027-02-30')).status,400);
  assert.equal((await guestCall(path)).status,401);principal='staff';assert.equal((await call(path)).status,403);principal='master';
  const otherDay=await(await call('/v1/admin/production/indicators?unit='+u+'&day=2020-01-01')).json();assert.equal(otherDay.indicator.finishedLots,0);
+});
+test('Conferência de retirada pronta, entrega concluída e cancelamento isolada por dia e unidade',async()=>{
+ const u='70000000-0000-4000-8000-000000000001',m=menu(1,'Cozinha fictícia retirada');m.accepting=true;m.fulfillment={pickup:true,delivery:true,deliveryFeeCents:500};
+ assert.equal((await call('/v1/admin/catalog/save',{id:u,slug:'cozinha-ficticia-retirada',revision:0,active:true,menu:m})).status,200);
+ const base='/v1/admin/pilot-orders',mk=channel=>({unitId:u,requestId:crypto.randomUUID(),revision:1,channel,lines:[{itemId:'q',variantId:'m',quantity:1,choices:{},note:''}]}),path='/v1/admin/fulfillment?unit='+u+'&day=2027-01-05';
+ const pickup=mk('pickup'),cancel=mk('delivery');
+ for(const p of [pickup,cancel])assert.equal((await call(base+'/submit',p)).status,200);
+ for(const [version,status] of [[1,'confirmed'],[2,'preparing'],[3,'ready']])assert.equal((await call(base+'/status',{unitId:u,id:pickup.requestId,version,status})).status,200);
+ assert.equal((await call(base+'/status',{unitId:u,id:cancel.requestId,version:1,status:'canceled'})).status,200);
+ let r=await(await call(path)).json();assert.equal(r.counts.pickupReady,1);assert.equal(r.counts.canceled,1);assert.equal(r.counts.deliveredCents,0);assert.equal(r.orders.length,2);
+ assert.equal((await call(base+'/status',{unitId:u,id:pickup.requestId,version:4,status:'dispatched'})).status,409);
+ assert.equal((await call(base+'/status',{unitId:u,id:pickup.requestId,version:4,status:'delivered'})).status,200);
+ r=await(await call(path)).json();assert.equal(r.counts.pickupReady,0);assert.equal(r.counts.delivered,1);assert.equal(r.counts.deliveredCents,2000);assert.equal(r.orders.find(x=>x.channel==='pickup').dispatchedAt,null);
+ assert.equal((await(await call(path.replace('2027-01-05','2027-01-06'))).json()).orders.length,0);
+ assert.equal((await(await call(path.replace(u,other))).json()).orders.length,0);
 });
 test.after(()=>db.close());

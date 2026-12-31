@@ -12,3 +12,6 @@ FOOD-00: inventário e homologação física de hardware/rede, definição de co
 
 ## v0.0.2 — administração persistente
 Worker `anna-food`, PostgreSQL dedicado, cadastro e revisões Master-only. Permanece `public_enabled=false` por restrição do banco. A prévia local continua independente. A autenticação usa o Portal e a organização piloto AnnA One, sem ampliar permissões ou alterar Commerce. Aguardam liberação específica, equipe/horários avançados, logo, fotos e pedidos reais. Veja releases/food-01-catalog.md.
+
+## v0.0.3 — identidade, calendário e prévia interna
+Logo e fotos JPEG compactadas pelo navegador; Instagram e WhatsApp opcionais; horário semanal e datas especiais; retirada/entrega e taxa definida pelo estabelecimento. Documentos antigos continuam válidos, e os novos campos entram em revisões imutáveis. Prévia responsiva apenas no painel Master. Nenhum envio pelo WhatsApp, pedido público, pagamento, nota fiscal ou integração com Commerce foi habilitado. As imagens são limitadas pelo tamanho total do cardápio (100 KB); múltiplas fotos detalhadas exigirão armazenamento separado futuramente.

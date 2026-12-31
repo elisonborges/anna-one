@@ -1,7 +1,8 @@
 import {neon} from '@neondatabase/serverless';
 import {isUuid} from '../../../shared/commercial-core/appointment-quote.mjs';
 import {validateMenu} from '../../../shared/commercial-core/food-order.mjs';
-const ORIGIN='https://annaone.com.br',CENTRAL='https://anna-one-auditoria.elisonborg.workers.dev',VERSION='0.0.3';
+import {OrderError,submitPilotOrder,listPilotOrders,transitionPilotOrder} from './pilot-orders.mjs';
+const ORIGIN='https://annaone.com.br',CENTRAL='https://anna-one-auditoria.elisonborg.workers.dev',VERSION='0.0.4';
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':ORIGIN,'Vary':'Origin','X-Content-Type-Options':'nosniff'};
 class HttpError extends Error{constructor(status,message){super(message);this.status=status}}
 const fail=(s,m)=>{throw new HttpError(s,m)},send=(d,s=200)=>new Response(JSON.stringify(d),{status:s,headers});
@@ -31,14 +32,17 @@ async function saveCatalog(sql,s,p){
  const [,,rows]=await sql.transaction([scope(sql,o),sql`SELECT pg_advisory_xact_lock(hashtext(${o}))`,query]);if(rows.length!==1)fail(409,'Atualize o catálogo: registro ou revisão já existe.');return {saved:true,id:rows[0].id,revision:rows[0].revision,publicEnabled:false};
  }catch(e){if(e instanceof HttpError)throw e;if(e?.code==='23505'||e?.code==='40001')fail(409,'Identificador já existe ou edição concorrente. Atualize o catálogo.');throw e;}
 }
-export function makeWorker({createSql=neon,authorize=authorizeMaster}={}){return{async fetch(request,env){try{const url=new URL(request.url),origin=request.headers.get('Origin');if(origin&&origin!==ORIGIN)fail(403,'Origem não autorizada.');if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Max-Age':'600'}});
+export function makeWorker({createSql=neon,authorize=authorizeMaster,clock=()=>new Date()}={}){return{async fetch(request,env){try{const url=new URL(request.url),origin=request.headers.get('Origin');if(origin&&origin!==ORIGIN)fail(403,'Origem não autorizada.');if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Max-Age':'600'}});
  if(url.pathname==='/health'&&request.method==='GET')return send({service:'anna-food',version:VERSION,access:'master-pilot',publicOrders:'disabled',status:env.DATABASE_URL&&env.MASTER_AUTH?'configured':'setup'});
- if(url.pathname==='/health/db'&&request.method==='GET'){if(!env.DATABASE_URL)fail(503,'Banco ainda não configurado.');const sql=createSql(env.DATABASE_URL);const r=await sql`SELECT count(*)::int n FROM information_schema.tables WHERE table_schema='anna_food' AND table_name IN('units','menu_revisions')`;if(r[0]?.n!==2)fail(503,'Banco não preparado.');return send({service:'anna-food',version:VERSION,database:'ok',publicOrders:'disabled'})}
- if(!['/v1/admin/catalog','/v1/admin/catalog/save'].includes(url.pathname))fail(404,'Rota indisponível.');
+ if(url.pathname==='/health/db'&&request.method==='GET'){if(!env.DATABASE_URL)fail(503,'Banco ainda não configurado.');const sql=createSql(env.DATABASE_URL);const r=await sql`SELECT count(*)::int n FROM information_schema.tables WHERE table_schema='anna_food' AND table_name IN('units','menu_revisions','pilot_orders','pilot_order_events')`;if(r[0]?.n!==4)fail(503,'Banco não preparado.');return send({service:'anna-food',version:VERSION,database:'ok',publicOrders:'disabled'})}
+ if(!['/v1/admin/catalog','/v1/admin/catalog/save','/v1/admin/pilot-orders','/v1/admin/pilot-orders/submit','/v1/admin/pilot-orders/status'].includes(url.pathname))fail(404,'Rota indisponível.');
  const s=await authorize(request,env);if(s.role!=='master'||!isUuid(s.organizationId)||!isUuid(s.subject)||s.organizationId!==env.PILOT_ORGANIZATION_ID)fail(403,'Organização não autorizada.');
  if(!env.DATABASE_URL)fail(503,'Banco ainda não configurado.');const sql=createSql(env.DATABASE_URL);
  if(url.pathname==='/v1/admin/catalog'&&request.method==='GET')return send(await getCatalog(sql,s));
  if(url.pathname==='/v1/admin/catalog/save'&&request.method==='POST')return send(await saveCatalog(sql,s,await body(request)));
+ if(url.pathname==='/v1/admin/pilot-orders'&&request.method==='GET')return send(await listPilotOrders(sql,s,url.searchParams.get('unit')));
+ if(url.pathname==='/v1/admin/pilot-orders/submit'&&request.method==='POST')return send(await submitPilotOrder(sql,s,await body(request),clock));
+ if(url.pathname==='/v1/admin/pilot-orders/status'&&request.method==='POST')return send(await transitionPilotOrder(sql,s,await body(request)));
  fail(405,'Método não autorizado.');
- }catch(e){return send({error:e instanceof HttpError?e.message:'Operação indisponível. Nenhuma confirmação emitida.'},e instanceof HttpError?e.status:503)}}}}
+ }catch(e){return send({error:(e instanceof HttpError||e instanceof OrderError)?e.message:'Operação indisponível. Nenhuma confirmação emitida.'},(e instanceof HttpError||e instanceof OrderError)?e.status:503)}}}}
 export default makeWorker();

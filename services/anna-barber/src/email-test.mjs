@@ -1,0 +1,16 @@
+import {isUuid} from '../../../shared/commercial-core/appointment-quote.mjs';
+import {normalizeEmail,sendTransactionalEmail} from '../../../shared/commercial-core/notification-email.mjs';
+import {CatalogError} from './catalog.mjs';
+const fail=(status,message)=>{throw new CatalogError(status,message)},scope=(sql,org)=>sql`SELECT set_config('anna_barber.organization_id',${org},true)`;
+const safeFrom='beautypro@annaone.com.br';
+export function testConfig(env,now=Date.now()){
+ try{const c=JSON.parse(env.EMAIL_TEST_CONFIG||'null');if(!c||Object.keys(c).sort().join(',')!=='enabled,expiresAt,id,key,recipient'||c.enabled!==true||!isUuid(c.id)||!normalizeEmail(c.recipient)||typeof c.key!=='string'||c.key.length<20||!isUuid(env.PILOT_ORGANIZATION_ID))return null;const expiry=Date.parse(c.expiresAt);if(!Number.isFinite(expiry)||expiry<=now||expiry>now+3600000)return null;return {org:env.PILOT_ORGANIZATION_ID,id:c.id,key:c.key,recipient:normalizeEmail(c.recipient),expiresAt:new Date(expiry).toISOString()};}catch{return null}
+}
+function mask(email){const [name,domain]=email.split('@');return name.slice(0,2)+'***@'+domain}
+export async function testStatus(sql,s,env){if(s.role!=='master')fail(403,'Homologação exclusiva do Master.');const c=testConfig(env);if(!c||c.org!==s.organizationId)return {available:false,state:'disabled'};const [,r]=await sql.transaction([scope(sql,c.org),sql`SELECT state,updated_at AS "updatedAt" FROM anna_barber.email_transport_tests WHERE organization_id=${c.org}::uuid AND test_id=${c.id}::uuid`]);return {available:!r.length,state:r[0]?.state||'ready',updatedAt:r[0]?.updatedAt||null,id:c.id,recipient:mask(c.recipient),expiresAt:c.expiresAt}}
+export async function sendEmailTest(sql,s,p,env,fetcher=fetch){if(s.role!=='master')fail(403,'Homologação exclusiva do Master.');const c=testConfig(env);if(!c||c.org!==s.organizationId)fail(409,'Janela de teste encerrada ou não configurada.');if(!p||Object.keys(p).sort().join(',')!=='confirm,id'||p.confirm!==true||p.id!==c.id)fail(400,'Confirme o envio único de teste.');
+ const [,r]=await sql.transaction([scope(sql,c.org),sql`INSERT INTO anna_barber.email_transport_tests(organization_id,test_id,actor_id,state) VALUES(${c.org}::uuid,${c.id}::uuid,${s.subject}::uuid,'sending') ON CONFLICT DO NOTHING RETURNING test_id`]);if(r.length!==1)fail(409,'Teste já reservado; não reenviar.');
+ // Independent from the production reminder switches. Never include customer or reservation data.
+ const result=Date.now()>=Date.parse(c.expiresAt)?{state:'failed',reason:'window_expired'}:await sendTransactionalEmail({apiKey:c.key,from:safeFrom,fromName:'AnnA Beauty Pro',to:c.recipient,subject:'AnnA Beauty Pro — teste técnico de lembrete',text:'Olá! Este é um teste autorizado do AnnA Beauty Pro. Os lembretes ainda estão em homologação; nenhum agendamento foi criado e nenhuma cobrança foi realizada. Não é necessário responder a este e-mail.',idempotencyKey:'beauty/test/'+c.id},fetcher);
+ await sql.transaction([scope(sql,c.org),sql`UPDATE anna_barber.email_transport_tests SET state=${result.state},provider_id=${result.id||null},reason=${result.reason||''},updated_at=clock_timestamp() WHERE organization_id=${c.org}::uuid AND test_id=${c.id}::uuid AND state='sending'`]);return {state:result.state,recipient:mask(c.recipient)};
+}

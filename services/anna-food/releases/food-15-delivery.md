@@ -1,0 +1,2 @@
+# AnnA Food 0.0.20 — gestão de delivery
+Regiões opcionais com taxa específica e previsão de trajeto; preço e prazo copiados no pedido, não alterados por revisões posteriores. Administração e convite privado permitem selecionar região. Painel Master por dia com entrega pendente, atraso, atribuição/revisão de entregador fictício, registro de saída e entrega; previsão recalculada a partir da saída. Sem GPS, dados pessoais, cobrança, mensagens reais ou integração externa. Histórico append-only, RLS, backup sem atores.

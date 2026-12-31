@@ -1,42 +1,60 @@
 const L={evaluation:'Avaliação administrativa',service:'Mão de obra (simulação)',part:'Peça fictícia',tire:'Pneu fictício',other:'Outro item fictício'};
 const Q={awaiting:'Aguardando decisão',approved:'Aceite simulado',rejected:'Recusado'};
+const quoteLabel=q=>q?.decision==='private_link_pilot'?(q.status==='approved'?'Aceito pelo link privado':'Recusado pelo link privado'):Q[q?.status];
+const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
 const O={waiting:'Aguardando box',working:'Em execução',ready:'Pronto para retirada',delivered:'Entregue'};
 const money=n=>(n/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const $=id=>document.getElementById(id),e=(tag,t)=>{const x=document.createElement(tag);if(t!==undefined)x.textContent=t;return x};
 function label(t,x){const l=e('label',t);l.append(x);return l}
 function select(entries){const s=e('select');for(const [k,v] of entries)s.append(new Option(v,k));return s}
 function button(t,fn,secondary=false){const b=e('button',t);b.type='button';if(secondary)b.className='secondary';b.onclick=fn;return b}
-export function workshopUi({getUnit,submit,canWrite}){
- let state=null,events=[],current=null;
+export function workshopUi({getUnit,submit,submitLink,canWrite}){
+ let state=null,events=[],links=null,current=null,generated=null;
  const root=$('workshop-detail'),yard=$('workshop-yard'),choice=$('workshop-intake');
- function clear(){state=null;events=[];current=null;choice.replaceChildren();root.replaceChildren();yard.replaceChildren()}
+ function clear(){state=null;events=[];links=null;generated=null;current=null;choice.replaceChildren();root.replaceChildren();yard.replaceChildren()}
  function latest(i){return events.filter(x=>x.intakeId===i).at(-1)}
- function render(s,es){
-  state=s;events=es||[];
+ function render(s,es,ls=null){
+  state=s;events=es||[];links=Array.isArray(ls)?ls:null;if(generated&&(!s?.unit?.active||!links?.some(g=>g.id===generated.id&&g.status==='active')))generated=null;
   const old=current,arr=s?.intakes||[];choice.replaceChildren(...arr.map(i=>new Option(i.code+' · '+(s.vehicles.find(v=>v.id===i.vehicleId)?.plate||'Veículo'),i.id)));
   current=arr.some(x=>x.id===old)?old:(arr[0]?.id||null);if(current)choice.value=current;paint();
  }
  function action(a,extra={}){const u=getUnit(),v=latest(current);if(!u?.active||!current||!canWrite())return;return submit({id:crypto.randomUUID(),unitId:u.id,intakeId:current,revision:v?.revision||0,action:a,...extra})}
  function paint(){
   const u=getUnit();root.replaceChildren();yard.replaceChildren();
-  for(const i of state?.intakes||[]){const v=latest(i.id)?.snapshot;const row=e('article');row.className='auto-row';row.append(e('strong',i.code+' · '+(state.vehicles.find(x=>x.id===i.vehicleId)?.plate||'Veículo')),e('small',v?.order?O[v.order.status]+(v.order.box?' · Box '+v.order.box:''):(v?.quote?Q[v.quote.status]:'Aguardando orçamento')));yard.append(row)}
+  for(const i of state?.intakes||[]){const v=latest(i.id)?.snapshot;const row=e('article');row.className='auto-row';row.append(e('strong',i.code+' · '+(state.vehicles.find(x=>x.id===i.vehicleId)?.plate||'Veículo')),e('small',v?.order?O[v.order.status]+(v.order.box?' · Box '+v.order.box:''):(v?.quote?quoteLabel(v.quote):'Aguardando orçamento')));yard.append(row)}
   if(!yard.childNodes.length)yard.append(e('p','Nenhuma entrada.'));
   const v=latest(current)?.snapshot||{},q=v.quote,o=v.order;
   if(!current){root.append(e('p','Registre a entrada na Recepção para começar.'));return}
-  if(q){const h=e('h3','Orçamento nº '+q.number+' · '+Q[q.status]);root.append(h);const list=e('ul');for(const i of q.items)list.append(e('li',L[i.code]+' · '+i.qty+' × '+money(i.unitCents)));root.append(list,e('p','Total estimado: '+money(q.totalCents)));}
+  if(q){const h=e('h3','Orçamento nº '+q.number+' · '+quoteLabel(q));root.append(h);const list=e('ul');for(const i of q.items)list.append(e('li',L[i.code]+' · '+i.qty+' × '+money(i.unitCents)));root.append(list,e('p','Total estimado: '+money(q.totalCents)));}
   if(!o&&q?.status!=='approved'&&(q?.number||0)<8){
    const f=e('form');f.className='auto-quote-form';const fieldset=e('fieldset');fieldset.append(e('legend','Itens do orçamento fictício'));const rows=e('div');fieldset.append(rows);
    function add(item={code:'service',qty:1,unitCents:5000}){if(rows.children.length>=8)return;const r=e('div');r.className='auto-quote-line';const code=select(Object.entries(L));code.value=item.code;const qty=e('input');qty.type='number';qty.min=1;qty.max=100;qty.value=item.qty;qty.required=true;const val=e('input');val.type='number';val.min='0.01';val.max='10000';val.step='0.01';val.value=(item.unitCents/100).toFixed(2);val.required=true;const rm=button('Remover item',()=>{if(rows.children.length>1)r.remove()},true);r.append(label('Item',code),label('Qtd.',qty),label('Valor unitário (R$)',val),rm);rows.append(r)}
    for(const item of q?.items||[{code:'service',qty:1,unitCents:5000}])add(item);
    fieldset.append(button('Adicionar item',()=>add(),true));f.append(fieldset);const save=e('button',q?'Salvar nova revisão':'Criar orçamento');save.type='submit';f.append(save);f.onsubmit=ev=>{ev.preventDefault();let items=[...rows.children].map(r=>{const [qty,val]=r.querySelectorAll('input');return {code:r.querySelector('select').value,qty:Number(qty.value),unitCents:Math.round(Number(val.value)*100)}});void action('quote',{items})};root.append(f);
   }
-  if(q?.status==='awaiting'&&!o){const a=e('div');a.className='auto-actions';a.append(button('Simular aceite do cliente',()=>{if(confirm('Registrar apenas um aceite fictício, sem contato com cliente real?'))void action('approve')}),button('Simular recusa',()=>{if(confirm('Registrar recusa fictícia?'))void action('reject')},true));root.append(e('p','A decisão é simulada pelo Master. Não há link externo nem envio real.'),a)}
+  if(q?.status==='awaiting'&&!o){
+   const a=e('div');a.className='auto-actions';a.append(button('Simular aceite do cliente',()=>{if(confirm('Registrar apenas um aceite fictício, sem contato com cliente real?'))void action('approve')}),button('Simular recusa',()=>{if(confirm('Registrar recusa fictícia?'))void action('reject')},true));root.append(e('p','A decisão pode ser simulada pelo Master ou registrada por um link privado de teste, sem envio real.'),a);
+   if(links!==null){
+    const active=links.find(g=>g.intakeId===current&&g.revision===latest(current)?.revision&&g.status==='active');
+    const section=e('section');section.className='auto-private-link';section.append(e('h3','Link privado de aprovação'),e('p','Válido por 30 minutos, para uma única revisão. O teste não exige login nem identifica cliente real.'));
+    if(active){
+     section.append(e('p','Link ativo até '+new Date(active.expiresAt).toLocaleString('pt-BR',{timeZone:'America/Fortaleza'})),button('Revogar link',()=>{if(confirm('Revogar este link de teste?'))void submitLink('quote-link-revoke',{id:active.id,unitId:u.id},()=>{generated=null;paint()})},true));
+     if(generated?.id===active.id){
+      const linkStatus=e('p','Link pronto para copiar ou abrir no teste.');linkStatus.setAttribute('role','status');
+      section.append(button('Copiar link privado',async()=>{try{await navigator.clipboard.writeText(generated.url);linkStatus.textContent='Link copiado.'}catch{linkStatus.textContent='Não foi possível copiar. Abra o link de teste ou revogue e gere novamente.'}},true),button('Abrir link privado',()=>window.open(generated.url,'_blank','noopener,noreferrer'),true),linkStatus);
+     }else section.append(e('p','Por segurança, o endereço não é recuperado após fechar ou atualizar a página. Revogue e gere outro se necessário.'));
+    }else{
+     section.append(button('Gerar link privado de teste',async()=>{const intakeId=current,v=latest(intakeId),unitId=u.id;if(!canWrite())return;const token=hex(crypto.getRandomValues(new Uint8Array(32))),tokenHash=hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)))),id=crypto.randomUUID();if(current!==intakeId||getUnit()?.id!==unitId||!canWrite())return;void submitLink('quote-link-issue',{id,unitId,intakeId,revision:v.revision,tokenHash},()=>{generated={id,url:new URL('./orcamento/#chave='+token,location.href).href};paint()})}));
+    }
+    root.append(section)
+   }
+  }
   if(q?.status==='approved'&&!o)root.append(button('Abrir ordem de serviço',()=>void action('open')));
   if(o){root.append(e('h3',o.code+' · '+O[o.status]));if(o.status==='waiting'){const box=select(Array.from({length:u.boxes},(_,i)=>[String(i+1),'Box '+(i+1)]));root.append(label('Box de execução',box),button('Iniciar execução',()=>void action('start',{box:Number(box.value)})))}
    if(o.status==='working'){const tasks=e('ul');tasks.className='auto-task-list';q.items.forEach((i,n)=>{const li=e('li');li.append(e('span',L[i.code]+' × '+i.qty+(o.done[n]?' — concluído':' — pendente')));if(!o.done[n])li.append(button('Concluir item '+(n+1),()=>void action('task',{index:n}),true));tasks.append(li)});root.append(e('p','Box '+o.box),tasks);const b=button('Registrar conferência e liberar retirada',()=>{if(confirm('Confirmar conferência administrativa fictícia?'))void action('review')});b.dataset.requiresComplete=String(!o.done.every(Boolean));root.append(b)}
    if(o.status==='ready')root.append(button('Confirmar entrega',()=>{if(confirm('Registrar entrega fictícia sem pagamento?'))void action('deliver')}));
   }
-  const hist=e('details');hist.append(e('summary','Histórico de revisões e etapas'));for(const event of events.filter(x=>x.intakeId===current)){const line=e('p','Rev. '+event.revision+' · '+(event.action==='quote'?'Orçamento nº '+event.snapshot.quote.number+' · '+money(event.snapshot.quote.totalCents):({approve:'Aceite simulado',reject:'Recusa simulada',open:'OS aberta',start:'Execução iniciada',task:'Item concluído',review:'Conferência administrativa',deliver:'Entrega registrada'}[event.action]))+' · '+new Date(event.createdAt).toLocaleString('pt-BR',{timeZone:'America/Fortaleza'}));hist.append(line)}root.append(hist);
+  const hist=e('details');hist.append(e('summary','Histórico de revisões e etapas'));for(const event of events.filter(x=>x.intakeId===current)){const line=e('p','Rev. '+event.revision+' · '+(event.action==='quote'?'Orçamento nº '+event.snapshot.quote.number+' · '+money(event.snapshot.quote.totalCents):(['approve','reject'].includes(event.action)&&event.snapshot.quote.decision==='private_link_pilot'?quoteLabel(event.snapshot.quote):({approve:'Aceite simulado',reject:'Recusa simulada',open:'OS aberta',start:'Execução iniciada',task:'Item concluído',review:'Conferência administrativa',deliver:'Entrega registrada'}[event.action])))+' · '+new Date(event.createdAt).toLocaleString('pt-BR',{timeZone:'America/Fortaleza'}));hist.append(line)}root.append(hist);
   controls()
  }
  function controls(){for(const x of root.querySelectorAll('button,input,select'))x.disabled=!canWrite()||x.dataset.requiresComplete==='true';choice.disabled=!state?.intakes?.length}

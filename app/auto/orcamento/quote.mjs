@@ -1,0 +1,18 @@
+const API='https://anna-auto.elisonborg.workers.dev/v1/quote/',L={evaluation:'Avaliação administrativa',service:'Mão de obra (simulação)',part:'Peça fictícia',tire:'Pneu fictício',other:'Outro item fictício'},$=id=>document.getElementById(id);
+let token=location.hash.match(/^#chave=([a-f0-9]{64})$/)?.[1]||null,ready=false,busy=false,lastDecision=null;
+history.replaceState(null,'',location.pathname);
+const msg=m=>$('message').textContent=m;const money=n=>(n/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const element=(tag,t)=>{const e=document.createElement(tag);e.textContent=t;return e};
+const controls=()=>{$('approve').disabled=busy||!ready;$('reject').disabled=busy||!ready;$('retry').disabled=busy};
+async function request(path,data){const res=await fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});if(!res.ok){const e=Error('Link indisponível. Solicite um novo orçamento à oficina.');e.status=res.status;throw e}const d=await res.json();if(d.pilot!==true)throw Error('Resposta indisponível.');return d}
+async function load(){if(!token){msg('Link indisponível. Solicite um novo orçamento à oficina.');return}if(busy)return;busy=true;ready=false;controls();$('retry').hidden=true;$('quote').hidden=true;msg('Verificando link privado…');
+ try{const d=await request('view',{token}),q=d.quote;if(!q||!Number.isInteger(q.number)||!Array.isArray(q.items)||q.items.length<1||q.items.length>8||q.items.some(x=>!Object.hasOwn(L,x.code)||!Number.isInteger(x.qty)||x.qty<1||!Number.isInteger(x.unitCents)||x.unitCents<1)||q.totalCents!==q.items.reduce((a,x)=>a+x.qty*x.unitCents,0))throw Error('Orçamento não confirmado.');$('title').textContent='Orçamento nº '+q.number;$('items').replaceChildren(...q.items.map(i=>{const row=element('article','');row.className='auto-row';row.append(element('strong',L[i.code]),element('small',i.qty+' × '+money(i.unitCents)+' = '+money(i.qty*i.unitCents)));return row}));$('total').textContent='Total estimado: '+money(q.totalCents);$('expiry').textContent='Válido até '+new Date(d.expiresAt).toLocaleString('pt-BR',{timeZone:'America/Fortaleza'});msg('Orçamento disponível para decisão.');ready=true;$('quote').hidden=false;}
+ catch(e){msg(e.status===404?'Link indisponível. Solicite um novo orçamento à oficina.':'Consulta não concluída. Tente novamente.');if(e.status===404)token=null;else $('retry').hidden=false}
+ finally{busy=false;controls()}
+}
+async function decide(decision){if(busy||!token||(!ready&&lastDecision!==decision))return;if(ready&&!confirm(decision==='approve'?'Confirmar aceite fictício deste orçamento?':'Confirmar recusa fictícia deste orçamento?'))return;lastDecision=decision;busy=true;controls();$('retry').hidden=true;
+ try{const d=await request('decide',{token,decision});if(!d.recorded||d.decision!==decision)throw Error('Decisão não confirmada.');ready=false;token=null;lastDecision=null;$('quote').hidden=true;msg(decision==='approve'?'Aceite registrado com sucesso. Este link já foi utilizado.':'Recusa registrada com sucesso. Este link já foi utilizado.')}
+ catch(e){ready=false;$('quote').hidden=true;if(e.status===404){token=null;lastDecision=null;msg('Link indisponível ou já utilizado. Consulte a oficina.')}else{msg('Não foi possível confirmar a decisão. Use o botão para verificar a mesma decisão, sem duplicar.');$('retry').textContent='Conferir decisão';$('retry').hidden=false}}
+ finally{busy=false;controls()}
+}
+$('approve').onclick=()=>void decide('approve');$('reject').onclick=()=>void decide('reject');$('retry').onclick=()=>void(lastDecision?decide(lastDecision):load());void load();

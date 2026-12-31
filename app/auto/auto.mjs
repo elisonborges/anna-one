@@ -1,5 +1,5 @@
-import {partsUi} from './parts-ui.mjs?v=005';
-import {workshopUi} from './workshop-ui.mjs?v=005';
+import {partsUi} from './parts-ui.mjs?v=006';
+import {workshopUi} from './workshop-ui.mjs?v=006';
 import {CENTRAL_AUTH,bounded} from '../identity-flow-policy.mjs?v=3.0';
 import {sessionActor,freshSdkToken,createBoundCredential,watchSession} from '../master-session-binding.mjs?v=1.0';
 const API='https://anna-auto.elisonborg.workers.dev/v1/admin/',$=id=>document.getElementById(id),el=(tag,t,c)=>{const x=document.createElement(tag);if(t!==undefined)x.textContent=t;if(c)x.className=c;return x};

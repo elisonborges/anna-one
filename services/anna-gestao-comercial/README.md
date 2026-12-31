@@ -281,3 +281,6 @@ Sessão invalidada após reinício do servidor: o carrinho sem envio é guardado
 
 ## Laboratório de sincronização entre lojas (v0.2.48)
 Primeira etapa: projeção diária de vendas/devoluções minimizada, fila persistente independente, assinatura, confirmação, reenvio sem duplicação e consolidação por organização. Testes locais sintéticos e schema PostgreSQL ensaiado em PGlite; não há conexão de produção, alterações no Neon, autorização Master ou sincronização de estoques reais. [Roteiro técnico](docs/SINCRONIZACAO-LOJAS.md) e [prévia visual](https://annaone.com.br/services/anna-gestao-comercial/web/sync-lab.html).
+
+## Piloto de banco central na nuvem (v0.2.49)
+O handler de recebimento validou resumos Python-assinados contra PostgreSQL real no Neon, somente na branch de homologação. Três instalações sintéticas, confirmação assinada e idempotência, acesso SQL restrito; desativados os vínculos/role temporários após teste. Produção intacta. Worker público ainda desabilitado/não implantado. [Relatório de evidências e roteiro](docs/PILOTO-NUVEM.md).

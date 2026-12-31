@@ -35,3 +35,22 @@ export function inspectFoodBatch(drafts,scope){
  }
  return {source:'anna-food',orderCount:orders.length,itemCount,totalCents:total,orders,status:'preview_only',paymentStatus:'not_registered',fiscalStatus:'not_issued',canPost:false};
 }
+
+const FOOD_PILOT='2a17b944-5d32-426a-b73d-8ae2a870db86',id=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(v),uuid4=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v),exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join(',')===keys;
+export function foodPreviewTarget(scope,instance){
+ check(id(scope.organizationId)&&id(scope.unitId)&&uuid4(instance),'Identificação do PDV inválida.');
+ return {schema:'anna.food.preview-target.v1',organizationId:scope.organizationId,unitId:scope.unitId,instance,mode:'demonstration'};
+}
+function checkTarget(t){check(exact(t,'instance,mode,organizationId,schema,unitId')&&t.schema==='anna.food.preview-target.v1'&&t.mode==='demonstration','Identificação de demonstração inválida.');return foodPreviewTarget(t,t.instance)}
+function splitCheck(split,total){check(split===null||Array.isArray(split)&&split.length>=1&&split.length<=20&&split.every(x=>Number.isSafeInteger(x)&&x>0&&x<=total)&&split.reduce((a,b)=>a+b,0)===total,'Divisão divergente.');}
+export function makeFoodPreviewEnvelope(drafts,scope,target,split=null){
+ check(exact(scope,'organizationId,unitId')&&scope.organizationId===FOOD_PILOT&&uuid4(scope.unitId),'Origem fictícia AnnA One inválida.');
+ const confirmed=checkTarget(target),r=inspectFoodBatch(drafts,scope);check(drafts.every(d=>uuid4(d.idempotencyKey.slice(10))),'Identificador de pedido inválido.');splitCheck(split,r.totalCents);
+ return {schema:'anna.food.pdv-preview.v1',target:confirmed,source:scope,drafts,split,status:'preview_only'};
+}
+export function inspectFoodEnvelope(e,expectedTarget){
+ check(exact(e,'drafts,schema,source,split,status,target')&&e.schema==='anna.food.pdv-preview.v1'&&e.status==='preview_only','Arquivo de prévia inválido.');
+ const a=checkTarget(e.target),b=checkTarget(expectedTarget);check(Object.keys(b).every(k=>a[k]===b[k]),'Arquivo destinado a outro PDV.');
+ const v=makeFoodPreviewEnvelope(e.drafts,e.source,a,e.split),r=inspectFoodBatch(v.drafts,v.source);
+ return {source:'anna-food',orderCount:r.orderCount,itemCount:r.itemCount,totalCents:r.totalCents,split:e.split,status:'preview_only',paymentStatus:'not_registered',fiscalStatus:'not_issued',canPost:false};
+}

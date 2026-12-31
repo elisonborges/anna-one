@@ -17,6 +17,20 @@ class HTTP(unittest.TestCase):
         except urllib.error.HTTPError as e:
             try:return e.code,e.read()
             finally:e.close()
+    def test_food_preview_http_offline_and_role(self):
+        self.assertEqual(self.get('/api/food-preview-destination',False,data={})[0],401)
+        self.assertEqual(self.get('/api/food-preview-destination',data={},origin='https://example.com')[0],403)
+        st,raw=self.get('/api/food-preview-destination',data={});self.assertEqual(st,200);target=json.loads(raw)
+        source={'organizationId':'2a17b944-5d32-426a-b73d-8ae2a870db86','unitId':str(uuid.uuid4())}
+        draft={'schema':'anna.commercial.order-draft.v1','source':'anna-food',**source,'status':'draft_only','currency':'BRL','paymentStatus':'not_registered','fiscalStatus':'not_issued','idempotencyKey':'anna-food:'+str(uuid.uuid4()),'items':[{'title':'Quentinha fictícia','unitPriceCents':2000,'quantityMillis':1000}],'totalCents':2000}
+        e={'schema':'anna.food.pdv-preview.v1','target':target,'source':source,'drafts':[draft],'split':[1000,1000],'status':'preview_only'}
+        st,raw=self.get('/api/food-batch-preview',data={'envelope':e});self.assertEqual(st,200);self.assertEqual(json.loads(raw)['totalCents'],2000);self.assertFalse(json.loads(raw)['canPost'])
+        self.assertEqual(self.get('/api/food-batch-preview',data={'envelope':{**e,'target':{**target,'instance':str(uuid.uuid4())}}})[0],400)
+        self.assertEqual(self.get('/api/operator-create',data={'code':'foodstaff','name':'Caixa fictício','pin':'123456'})[0],200)
+        _,raw=self.get('/api/login',False,data={'code':'foodstaff','pin':'123456'});cashier=json.loads(raw)['token']
+        self.assertEqual(self.get('/api/food-preview-destination',cashier,data={})[0],403)
+        self.assertEqual(self.get('/api/food-batch-preview',cashier,data={'envelope':e})[0],403)
+        with self.db.connect() as c:self.assertEqual(c.execute('SELECT count(*) FROM sales').fetchone()[0],0)
     def test_private_balance_temporary_scoped_and_current(self):
         rid=lambda:str(uuid.uuid4())
         first=self.db.save_customer(rid(),{'name':'Cliente fictício A','phone':'86999990000'})['id']

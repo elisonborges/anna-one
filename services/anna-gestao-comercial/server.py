@@ -240,6 +240,17 @@ def make_server(db,token,port=0,bind='127.0.0.1',lan_network=None,tls_context=No
             who=self.identity()
             if not who:return self.send(401,{'error':'Acesso não autorizado.'})
             if who['role']!='admin' and self.path not in cashier_post:return self.send(403,{'error':'Seu perfil não permite esta operação.'})
+            if self.path in ('/api/food-preview-destination','/api/food-batch-preview'):
+                if who['role']!='admin' or lan_mode or grant_guard:return self.send(403,{'error':'Disponível somente na demonstração local.'})
+                if not self.json_origin():return self.send(403,{'error':'Origem ou formato inválido.'})
+                try:
+                    d=self.read_json(262144)
+                    if self.path=='/api/food-preview-destination':
+                        if d!={}:raise RuleError('Dados inválidos.')
+                        return self.send(200,db.food_preview_destination())
+                    if set(d)!={'envelope'}:raise RuleError('Dados inválidos.')
+                    return self.send(200,db.food_batch_preview(d['envelope']))
+                except (RuleError,ValueError,TypeError,UnicodeError):return self.send(400,{'error':'Prévia inválida, duplicada, divergente ou destinada a outro PDV.'})
             if self.path=='/api/commercial-draft-preview':
                 if who['role']!='admin' or lan_mode or grant_guard:return self.send(403,{'error':'Disponível somente na demonstração local.'})
                 if not self.json_origin():return self.send(403,{'error':'Origem ou formato inválido.'})

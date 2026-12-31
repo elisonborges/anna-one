@@ -51,3 +51,24 @@ export async function completeProduction(sql,s,p){
  const [,,out]=await sql.transaction([scope(sql,o),lock(sql,o),sql`UPDATE anna_food.pilot_production_plans SET produced_qty=${p.producedQty},discarded_qty=${p.discardedQty},completed_by=${s.subject}::uuid,completed_at=clock_timestamp() WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND id=${id}::uuid AND completed_at IS NULL RETURNING id`]);
  const [,r]=await sql.transaction([scope(sql,o),sql`SELECT produced_qty AS "producedQty",discarded_qty AS "discardedQty",completed_at AS "completedAt" FROM anna_food.pilot_production_plans WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND id=${id}::uuid`]);if(!r[0]?.completedAt||r[0].producedQty!==p.producedQty||r[0].discardedQty!==p.discardedQty)fail(409,'Produção já concluída com valores diferentes.');return {completed:true,replayed:!out.length,stockMovement:false,...r[0]};
 }
+
+// Daily operational projection: actual produced/discarded quantities, cost from the immutable recipe snapshot.
+const dayValid=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+export function dailyTotals(planned,completed,delivery){
+ const total= {plannedLots:planned.length,plannedPortions:0,plannedCostCents:0,finishedLots:completed.length,producedPortions:0,discardedPortions:0,availablePortions:0,productionCostCents:0,wasteCostCents:0,deliveredOrders:Number(delivery.count||0),deliveredOrderCents:Number(delivery.total||0)};
+ for(const p of planned){total.plannedPortions+=p.projection.quantity;total.plannedCostCents+=p.projection.estimatedCostCents}
+ for(const p of completed){const n=p.producedQty,d=p.discardedQty;total.producedPortions+=n;total.discardedPortions+=d;total.availablePortions+=n-d;for(const i of p.projection.components){const q=BigInt(i.perPortion)*BigInt(i.packageCents),den=BigInt(i.packageQty);total.productionCostCents+=round(q*BigInt(n),den);total.wasteCostCents+=round(q*BigInt(d),den);}}
+ if(Object.values(total).some(v=>!Number.isSafeInteger(v)||v<0))fail(409,'Totais excedem os limites da prévia.');
+ total.wasteRateBasisPoints=total.producedPortions?Math.round(total.discardedPortions*10000/total.producedPortions):0;return {...total,stockMovement:false,paymentStatus:'not_registered'};
+}
+export async function productionIndicators(sql,s,u,day){
+ if(!uuid(u)||!dayValid(day))fail(400,'Selecione a unidade e uma data válida.');
+ const o=s.organizationId;
+ const [,unit,planned,completed,orders]=await sql.transaction([scope(sql,o),
+ sql`SELECT u.id FROM anna_food.units u JOIN anna_food.menu_revisions m ON m.organization_id=u.organization_id AND m.unit_id=u.id AND m.revision=u.current_revision WHERE u.organization_id=${o}::uuid AND u.id=${u}::uuid AND NOT u.public_enabled AND u.slug LIKE 'cozinha-ficticia-%' AND m.document->>'name' ILIKE '%fictícia%'`,
+ sql`SELECT projection FROM anna_food.pilot_production_plans WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND created_at>=(${day}::date::timestamp AT TIME ZONE 'America/Fortaleza') AND created_at<((${day}::date+1)::timestamp AT TIME ZONE 'America/Fortaleza') LIMIT 501`,
+ sql`SELECT projection,produced_qty AS "producedQty",discarded_qty AS "discardedQty" FROM anna_food.pilot_production_plans WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND completed_at>=(${day}::date::timestamp AT TIME ZONE 'America/Fortaleza') AND completed_at<((${day}::date+1)::timestamp AT TIME ZONE 'America/Fortaleza') LIMIT 501`,
+ sql`SELECT count(*)::int AS count,coalesce(sum((quote->>'totalCents')::bigint),0) AS total FROM anna_food.pilot_orders WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND service_day=${day}::date AND status='delivered'`]);
+ if(!unit[0])fail(404,'Unidade fictícia indisponível.');if(planned.length>500||completed.length>500)fail(409,'Volume diário acima do limite da prévia. Nenhum total parcial exibido.');
+ return {day,timezone:'America/Fortaleza',indicator:dailyTotals(planned,completed,orders[0]),publicOrders:false};
+}

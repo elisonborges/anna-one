@@ -52,7 +52,7 @@ search.value='';filters.find(f=>f.dataset.filter==='T.I.').handle();assert(cards
 assert(cards.filter(c=>!c.hidden).some(c=>c.textContent.includes('AnnA Connect')));
 filters.find(f=>f.dataset.filter==='Negócios').handle();
 assert.equal(cards.filter(c=>!c.hidden).length,4);
-for(const [name,slug,status] of [['AnnA Beauty Pro','beauty-pro','Piloto técnico'],['AnnA Commerce','commerce','Piloto técnico'],['AnnA Food','food','Planejamento'],['AnnA Auto','auto','Planejamento']]){
+for(const [name,slug,status] of [['AnnA Beauty Pro','beauty-pro','Piloto técnico'],['AnnA Commerce','commerce','Piloto técnico'],['AnnA Food','food','Prévia técnica'],['AnnA Auto','auto','Planejamento']]){
  const found=homeCards.filter(c=>title(c)===name);
  assert.equal(found.length,1,name+' única na Home');assert(found[0].includes(status)&&found[0].includes('app/'+slug+'-apresentacao.html'));
  const page=fs.readFileSync('app/'+slug+'-apresentacao.html','utf8');
@@ -62,10 +62,10 @@ for(const [name,slug,status] of [['AnnA Beauty Pro','beauty-pro','Piloto técnic
  const card=hubFound[0];
  assert(card.includes('data-master-only="true"')&&/\bhidden>/.test(card),'somente Master confirmado: '+name);
  assert.equal(code(card),undefined,'sem concessão central automática');
- const entry=({'beauty-pro':'barber/admin/','commerce':'gestao-comercial/','food':'food-apresentacao.html','auto':'auto-apresentacao.html'})[slug];
+ const entry=({'beauty-pro':'barber/admin/','commerce':'gestao-comercial/','food':'food/','auto':'auto-apresentacao.html'})[slug];
  assert(card.includes('href="'+entry+'"'),name+' rota correta');
  assert(fs.existsSync('app/'+entry+(entry.endsWith('/')?'index.html':'')),name+' rota existe');
- assert(card.includes(status==='Planejamento'?'Em planejamento':'Piloto técnico'),name+' estado honesto');
+ assert(card.includes(status==='Planejamento'?'Em planejamento':status),name+' estado honesto');
 }
 assert.equal(homeCards.length,30);
 console.log('Portal catalog: '+homeCards.length+' Home cards, '+hubCards.length+' Hub cards, '+codes.length+' canonical codes; all regression assertions passed.');

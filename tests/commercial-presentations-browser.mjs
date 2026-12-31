@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 const base=process.env.BASE_URL||'http://127.0.0.1:8080';
 const browser=await chromium.launch({headless:true,args:['--no-sandbox'],...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})});
-const modules=[['AnnA Beauty Pro','beauty-pro','barber/','Piloto técnico'],['AnnA Commerce','commerce','gestao-comercial/','Piloto técnico'],['AnnA Food','food','#recursos','Em planejamento'],['AnnA Auto','auto','#recursos','Em planejamento']];
+const modules=[['AnnA Beauty Pro','beauty-pro','barber/','Piloto técnico'],['AnnA Commerce','commerce','gestao-comercial/','Piloto técnico'],['AnnA Food','food','food/','Prévia técnica'],['AnnA Auto','auto','#recursos','Em planejamento']];
 try{
  for(const width of [320,390,768,1024,1440]){
   const page=await browser.newPage({viewport:{width,height:800}});

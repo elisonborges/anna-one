@@ -7,7 +7,8 @@ import {listComandas,openComanda,closeComanda,comandaDetail} from './comandas.mj
 import {teamScope,teamCatalog,listGrants,grantTeam,revokeTeam,getSplit,saveSplit} from './team-checkout.mjs';
 import {getProduction,saveRecipes,planProduction,completeProduction,productionIndicators} from './production.mjs';
 import {paymentReport,paymentDetail,recordPayment} from './payments.mjs';
-const ORIGIN='https://annaone.com.br',CENTRAL='https://anna-one-auditoria.elisonborg.workers.dev',VERSION='0.0.13';
+import {fiscalPreview} from './fiscal-preview.mjs';
+const ORIGIN='https://annaone.com.br',CENTRAL='https://anna-one-auditoria.elisonborg.workers.dev',VERSION='0.0.14';
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':ORIGIN,'Vary':'Origin','X-Content-Type-Options':'nosniff'};
 class HttpError extends Error{constructor(status,message){super(message);this.status=status}}
 const fail=(s,m)=>{throw new HttpError(s,m)},send=(d,s=200)=>new Response(JSON.stringify(d),{status:s,headers});
@@ -64,9 +65,10 @@ export function makeWorker({createSql=neon,authorize=authorizeMaster,clock=()=>n
  if(k==='split/save'&&role==='cashier')return send(await saveSplit(sql,s,p));
  fail(403,'Função não autorizada.');
  }
- if(!['/v1/admin/catalog','/v1/admin/catalog/save','/v1/admin/pilot-orders','/v1/admin/pilot-orders/submit','/v1/admin/pilot-orders/status','/v1/admin/guest-link','/v1/admin/guest-link/issue','/v1/admin/guest-link/revoke','/v1/admin/comandas','/v1/admin/comandas/open','/v1/admin/comandas/close','/v1/admin/comandas/detail','/v1/admin/team','/v1/admin/team/grant','/v1/admin/team/revoke','/v1/admin/split','/v1/admin/split/save','/v1/admin/production','/v1/admin/production/recipes','/v1/admin/production/plan','/v1/admin/production/complete','/v1/admin/production/indicators','/v1/admin/fulfillment','/v1/admin/payments','/v1/admin/payments/detail','/v1/admin/payments/record'].includes(url.pathname))fail(404,'Rota indisponível.');
+ if(!['/v1/admin/catalog','/v1/admin/catalog/save','/v1/admin/pilot-orders','/v1/admin/pilot-orders/submit','/v1/admin/pilot-orders/status','/v1/admin/guest-link','/v1/admin/guest-link/issue','/v1/admin/guest-link/revoke','/v1/admin/comandas','/v1/admin/comandas/open','/v1/admin/comandas/close','/v1/admin/comandas/detail','/v1/admin/team','/v1/admin/team/grant','/v1/admin/team/revoke','/v1/admin/split','/v1/admin/split/save','/v1/admin/production','/v1/admin/production/recipes','/v1/admin/production/plan','/v1/admin/production/complete','/v1/admin/production/indicators','/v1/admin/fulfillment','/v1/admin/payments','/v1/admin/payments/detail','/v1/admin/payments/record','/v1/admin/fiscal-preview'].includes(url.pathname))fail(404,'Rota indisponível.');
  const s=await authorize(request,env);if(s.role!=='master'||!isUuid(s.organizationId)||!isUuid(s.subject)||s.organizationId!==env.PILOT_ORGANIZATION_ID)fail(403,'Organização não autorizada.');
  if(!env.DATABASE_URL)fail(503,'Banco ainda não configurado.');const sql=createSql(env.DATABASE_URL);
+ if(url.pathname==='/v1/admin/fiscal-preview'&&request.method==='GET')return send(await fiscalPreview(sql,s,url.searchParams.get('unit'),url.searchParams.get('kind'),url.searchParams.get('id')));
  if(url.pathname==='/v1/admin/payments'&&request.method==='GET')return send(await paymentReport(sql,s,url.searchParams.get('unit'),url.searchParams.get('day')));
  if(url.pathname==='/v1/admin/payments/detail'&&request.method==='GET')return send(await paymentDetail(sql,s,url.searchParams.get('unit'),url.searchParams.get('kind'),url.searchParams.get('id')));
  if(url.pathname==='/v1/admin/payments/record'&&request.method==='POST')return send(await recordPayment(sql,s,await body(request)));

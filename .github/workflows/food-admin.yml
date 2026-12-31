@@ -4,7 +4,7 @@ on:
     paths: ['app/food/admin/**','services/anna-food/**','shared/commercial-core/food-order.mjs','.github/workflows/food-admin.yml']
   push:
     branches: [main]
-    paths: ['services/anna-food/releases/food-01-catalog.md']
+    paths: ['services/anna-food/releases/food-01-catalog.md','services/anna-food/releases/food-01-branding.md']
 permissions:
   contents: read
 concurrency:

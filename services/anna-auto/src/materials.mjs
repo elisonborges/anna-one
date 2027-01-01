@@ -28,7 +28,7 @@ export async function commerceHandoff(sql,s,unit,intake){
  const o=s.organizationId;
  const [,r]=await sql.transaction([scope(sql,o),sql`SELECT e.snapshot FROM anna_auto.pilot_workshop_events e JOIN anna_auto.units u ON u.organization_id=e.organization_id AND u.id=e.unit_id WHERE e.organization_id=${o}::uuid AND e.unit_id=${unit}::uuid AND e.intake_id=${intake}::uuid AND NOT u.public_enabled ORDER BY e.revision DESC LIMIT 1`]);
  const q=r[0]?.snapshot?.quote,os=r[0]?.snapshot?.order;
- if(!q||q.status!=='approved'||!os||os.quoteNumber!==q.number)fail(409,'Abra uma OS com orçamento aceito.');
+ if(!q||q.status!=='approved'||!os||os.quoteNumber!==q.number||os.status==='canceled')fail(409,'Abra uma OS com orçamento aceito.');
  const materials=q.items.filter(x=>x.code===CATALOG_CODE).map(x=>({sku:x.catalog.sku,title:x.catalog.title,qtyMillis:x.qty*1000,productId:x.catalog.reference?.productId??null,referenceId:x.catalog.reference?.id??null,priceCents:x.unitCents,availability:'confirm_in_stock'}));
  const materialDraft={schema:'anna.auto.materials-draft.v1',source:'anna-auto',organizationId:'anna-one-piloto',unitId:'loja-ficticia',orderCode:os.code,idempotencyKey:'anna-auto:'+intake+':'+q.number+':materials',status:'draft_only',stockReserved:false,stockConsumed:false,items:materials};
  const completed=['ready','delivered'].includes(os.status)&&os.done.every(Boolean),items=[...q.items,...(r[0].snapshot.supplements||[])],totalCents=items.reduce((sum,x)=>sum+x.qty*x.unitCents,0);

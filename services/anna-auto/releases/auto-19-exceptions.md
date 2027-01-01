@@ -1,0 +1,5 @@
+# AnnA Auto 0.0.19 — Exceções operacionais
+- Cancelamento da OS antes de serviço concluído, sem mão de obra ativa/concluída ou adicional pendente/aprovado. Motivo, confirmação de conferência do Commerce, revisão, ator e data; libera box, mantém orçamento e código, bloqueia rascunhos e execução.
+- Reabertura da OS cancelada ou pronta para retirada antes da vistoria final, sem registro de contrato/entrega; retorna à fila de box e, na OS pronta, reabre item selecionado. Correção de item concluído durante execução retorna somente aquele item a pendente; tempo e histórico preservados. OS entregue é tratada no pós-venda/retorno; não reabrir cobrança, fiscal ou estoque.
+- Nenhuma transação automática: Master confirma conciliação e descarta rascunhos antigos, libera reserva manualmente quando necessário. Mesma chave idempotente e orçamento quando inalterado.
+- Migração 013 aditiva na trilha append-only, sem relaxar RLS ou modificar registros antigos. Exceções aparecem no histórico, relatórios e acompanhamento privado; backup confere estados anteriores e posteriores.

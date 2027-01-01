@@ -42,6 +42,6 @@ export async function privateFollowup(sql,o,p){
  WHERE g.organization_id=${o}::uuid AND g.token_hash=${h} AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp() AND u.active AND NOT u.public_enabled AND u.version=g.unit_version`]);
  if(r.length!==1)unavailable();
  const {expiresAt,protocol,status,updatedAt}=r[0];
- if(!/^(AU|OS)-[A-F0-9]{8}$/.test(protocol)||!['received','quote_pending','quote_approved','quote_rejected','waiting','working','ready','delivered'].includes(status))unavailable();
+ if(!/^(AU|OS)-[A-F0-9]{8}$/.test(protocol)||!['received','quote_pending','quote_approved','quote_rejected','waiting','working','ready','delivered','canceled'].includes(status))unavailable();
  return {pilot:true,followup:{protocol,status,updatedAt},expiresAt};
 }

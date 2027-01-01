@@ -1,6 +1,6 @@
 import {CENTRAL_AUTH,bounded} from '../../identity-flow-policy.mjs?v=3.0';
 import {sessionActor,freshSdkToken,createBoundCredential,watchSession} from '../../master-session-binding.mjs?v=1.0';
-import {renderProfile} from '../profile-ui.mjs?v=014';
+import {renderProfile} from '../profile-ui.mjs?v=019';
 const $=id=>document.getElementById(id),API='https://anna-auto.elisonborg.workers.dev/v1/staff/workspace';
 let credential,busy=false,epoch=0;
 function clear(msg){epoch++;$('staff-result').replaceChildren();$('staff-status').textContent=msg||'Sessão encerrada.';$('staff-login').hidden=false;$('staff-refresh').hidden=true;}

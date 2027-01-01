@@ -1,4 +1,4 @@
-const $=id=>document.getElementById(id),labels={received:'Veículo recebido',quote_pending:'Aguardando aprovação do orçamento',quote_approved:'Orçamento aprovado',quote_rejected:'Orçamento recusado',waiting:'Aguardando início do serviço',working:'Serviço em execução',ready:'Pronto para retirada',delivered:'Veículo entregue'};
+const $=id=>document.getElementById(id),labels={received:'Veículo recebido',quote_pending:'Aguardando aprovação do orçamento',quote_approved:'Orçamento aprovado',quote_rejected:'Orçamento recusado',waiting:'Aguardando início do serviço',working:'Serviço em execução',ready:'Pronto para retirada',delivered:'Veículo entregue',canceled:'Atendimento cancelado'};
 let token=location.hash.match(/^#chave=([a-f0-9]{64})$/)?.[1]||null,busy=false;
 history.replaceState(null,'',location.pathname);
 const date=x=>new Date(x).toLocaleString('pt-BR',{timeZone:'America/Fortaleza'});

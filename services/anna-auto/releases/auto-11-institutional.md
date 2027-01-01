@@ -1,0 +1,2 @@
+# AnnA Auto 0.0.11 — Atendimento institucional
+Processos fictícios vinculados a clientes institucionais, licitações simuladas (órgão público), prazo e checklist interno. Dossiê de conferência para faturamento vinculado a OS entregue e contrato, valor confirmado pela referência histórica, revisão e encerramento sem apagar registros. Resumo de conferência sem valor fiscal, sem envio de proposta, nota fiscal, cobrança ou autorização contábil. Migração aditiva 008 e privilégios SELECT/INSERT do runtime antes de publicar.

@@ -1,0 +1,47 @@
+import {test,after} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import {PGlite} from '@electric-sql/pglite';
+import {listPreventive,mutatePreventive,validatePreventive} from '../src/preventive.mjs';
+const db=await PGlite.create();
+for(const f of (await fs.readdir(new URL('../db/migrations/',import.meta.url))).filter(f=>/^0(0[1-9]|1[0-3]|16)_/.test(f)).sort())await db.exec(await fs.readFile(new URL('../db/migrations/'+f,import.meta.url),'utf8'));
+await db.exec("CREATE ROLE runtime NOLOGIN NOBYPASSRLS; GRANT USAGE ON SCHEMA anna_auto TO runtime; GRANT SELECT,INSERT ON ALL TABLES IN SCHEMA anna_auto TO runtime; GRANT UPDATE(active) ON anna_auto.units TO runtime; SET ROLE runtime");
+const sql=(strings,...values)=>({text:strings.reduce((s,x,i)=>s+(i?'$'+i:'')+x,''),values});
+sql.transaction=qs=>db.transaction(async tx=>{const out=[];for(const q of qs)out.push((await tx.query(q.text,q.values)).rows);return out});
+const id=()=>crypto.randomUUID(),org=id(),other=id(),u=id(),v=id(),c=id(),actor=id(),intake=id(),s={organizationId:org,subject:actor},clock=()=>new Date('2027-01-05T15:00:00Z');
+const scope=o=>sql`SELECT set_config('anna_auto.organization_id',${o},true)`;
+await sql.transaction([scope(org),sql`INSERT INTO anna_auto.units(organization_id,id,name,profile,boxes,active,created_by) VALUES(${org},${u},'Oficina fictícia teste','workshop',2,true,${actor})`,sql`INSERT INTO anna_auto.pilot_customers VALUES(${org},${u},${c},'Cliente fictício 1','person',${actor})`,sql`INSERT INTO anna_auto.pilot_vehicles(organization_id,unit_id,id,customer_id,plate,vehicle_type,brand,model,model_year,odometer,created_by) VALUES(${org},${u},${v},${c},'TESTE-0001','car','Teste','Teste',2024,1000,${actor})`,sql`INSERT INTO anna_auto.pilot_intakes(organization_id,unit_id,id,vehicle_id,code,odometer,category,checklist,created_by) VALUES(${org},${u},${intake},${v},'AU-12345678',2000,'preventive','{}',${actor})`]);
+const save=(p)=>mutatePreventive(sql,s,'preventive-save',p,clock),complete=(p)=>mutatePreventive(sql,s,'preventive-complete',p,clock),toggle=(p)=>mutatePreventive(sql,s,'preventive-toggle',p,clock),list=()=>listPreventive(sql,s,u,clock);
+const base=id(),p={id:base,planId:base,unitId:u,vehicleId:v,category:'oil',dueDay:'2027-01-20',dueKm:1800,intervalDays:30,intervalKm:1000,reminderEnabled:true,revision:0};
+test('validation, first threshold, actual km, recurrence, replay and version conflict',async()=>{
+ assert.throws(()=>validatePreventive('preventive-save',{...p,phone:'1234'}),{status:400});
+ assert.throws(()=>validatePreventive('preventive-save',{...p,dueDay:'2027-02-30'}),{status:400});
+ assert.throws(()=>validatePreventive('preventive-save',{...p,dueDay:null,intervalDays:1}),{status:400});
+ assert.equal((await save(p)).replayed,false);assert.equal((await save(p)).replayed,true);
+ await assert.rejects(()=>save({...p,category:'tires'}),{status:409});
+ let x=(await list()).plans[0];assert.equal(x.status,'due');assert.equal(x.dueByKm,true);assert.equal(x.dueByDate,false);assert.equal(x.showReminder,true);
+ const op={id:id(),planId:base,unitId:u,revision:1,confirmed:true};assert.equal((await complete(op)).replayed,false);assert.equal((await complete(op)).replayed,true);
+ await assert.rejects(()=>complete({...op,id:id()}),{status:409});
+ x=(await list()).plans[0];assert.equal(x.dueDay,'2027-02-04');assert.equal(x.dueKm,3000);assert.equal(x.completedKm,2000);assert.equal(x.status,'planned');
+ const edit={...p,id:id(),revision:2,dueDay:'2027-01-04',dueKm:3000,reminderEnabled:false};await save(edit);x=(await list()).plans[0];assert.equal(x.dueByDate,true);assert.equal(x.status,'due');assert.equal(x.showReminder,false);
+ await toggle({id:id(),unitId:u,planId:base,revision:3,active:false});assert.equal((await list()).plans[0].status,'inactive');
+});
+test('inspection odometer, one-time plan and explicit confirmation',async()=>{
+ const inspection=id();
+ await sql.transaction([scope(org),sql`INSERT INTO anna_auto.pilot_inspections(organization_id,unit_id,intake_id,id,phase,odometer,document,images,created_by) VALUES(${org},${u},${intake},${inspection},'delivery',2300,'{}','[]',${actor})`]);
+ const once=id(),data={...p,id:once,planId:once,category:'brakes',dueDay:'2027-01-05',dueKm:null,intervalDays:null,intervalKm:null,reminderEnabled:false};
+ await save(data);let x=(await list()).plans.find(x=>x.planId===once);assert.equal(x.dueByDate,true);assert.equal(x.showReminder,false);
+ const op={id:id(),planId:once,unitId:u,revision:1,confirmed:true};await assert.rejects(()=>complete({...op,confirmed:false}),{status:400});
+ await complete(op);x=(await list()).plans.find(x=>x.planId===once);assert.equal(x.completedKm,2300);assert.equal(x.completedDay,'2027-01-05');assert.equal(x.active,false);
+ assert.equal((await list()).meters.find(x=>x.vehicleId===v).source,'inspection');
+ await assert.rejects(()=>toggle({id:id(),unitId:u,planId:once,revision:2,active:true}),{status:409});
+});
+test('tenant isolation, no UPDATE/DELETE and inactive pilot blocks writes',async()=>{
+ const [,rows]=await sql.transaction([scope(other),sql`SELECT count(*)::int n FROM anna_auto.pilot_preventive_revisions`]);assert.equal(rows[0].n,0);
+ const [,meters]=await sql.transaction([scope(other),sql`SELECT count(*)::int n FROM anna_auto.pilot_preventive_meter`]);assert.equal(meters[0].n,0);
+ await assert.rejects(()=>listPreventive(sql,{...s,organizationId:other},u,clock),{status:404});
+ const privileges=(await db.query("SELECT has_table_privilege(current_user,'anna_auto.pilot_preventive_revisions','UPDATE') u,has_table_privilege(current_user,'anna_auto.pilot_preventive_revisions','DELETE') d")).rows[0];assert.deepEqual(privileges,{u:false,d:false});
+ await sql.transaction([scope(org),sql`UPDATE anna_auto.units SET active=false WHERE organization_id=${org} AND id=${u}`]);
+ await assert.rejects(()=>toggle({id:id(),unitId:u,planId:base,revision:4,active:true}),{status:409});
+});
+after(()=>db.close());

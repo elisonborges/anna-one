@@ -35,13 +35,13 @@ export async function privateFollowup(sql,o,p){
  if(!exact(p,'token')||!hex(p.token))unavailable();
  const h=await digest(p.token);
  const [,r]=await sql.transaction([scope(sql,o),sql`SELECT g.expires_at AS "expiresAt",i.code,COALESCE(e.snapshot->'order'->>'status',CASE e.snapshot->'quote'->>'status' WHEN 'awaiting' THEN 'quote_pending' WHEN 'approved' THEN 'quote_approved' WHEN 'rejected' THEN 'quote_rejected' ELSE 'received' END) status,
- COALESCE(e.snapshot->'order'->>'code',i.code) protocol,COALESCE(e.created_at,i.created_at) AS "updatedAt"
+ COALESCE(e.snapshot->'order'->>'code',i.code) protocol,COALESCE(e.created_at,i.created_at) AS "updatedAt",CASE WHEN e.snapshot->'order'->>'status' IN('waiting','working') THEN (SELECT f.expected_at FROM anna_auto.pilot_forecasts f WHERE f.organization_id=g.organization_id AND f.unit_id=g.unit_id AND f.intake_id=g.intake_id AND f.workshop_revision>=COALESCE((SELECT max(w.revision) FROM anna_auto.pilot_workshop_events w WHERE w.organization_id=g.organization_id AND w.unit_id=g.unit_id AND w.intake_id=g.intake_id AND w.exception_action='reopen_os'),0) ORDER BY f.revision DESC LIMIT 1) ELSE NULL END AS "expectedAt"
  FROM anna_auto.pilot_followup_links g JOIN anna_auto.units u ON u.organization_id=g.organization_id AND u.id=g.unit_id
  JOIN anna_auto.pilot_intakes i ON i.organization_id=g.organization_id AND i.unit_id=g.unit_id AND i.id=g.intake_id
  LEFT JOIN LATERAL (SELECT snapshot,created_at FROM anna_auto.pilot_workshop_events e WHERE e.organization_id=g.organization_id AND e.unit_id=g.unit_id AND e.intake_id=g.intake_id ORDER BY revision DESC LIMIT 1) e ON true
  WHERE g.organization_id=${o}::uuid AND g.token_hash=${h} AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp() AND u.active AND NOT u.public_enabled AND u.version=g.unit_version`]);
  if(r.length!==1)unavailable();
- const {expiresAt,protocol,status,updatedAt}=r[0];
+ const {expiresAt,protocol,status,updatedAt,expectedAt}=r[0];
  if(!/^(AU|OS)-[A-F0-9]{8}$/.test(protocol)||!['received','quote_pending','quote_approved','quote_rejected','waiting','working','ready','delivered','canceled'].includes(status))unavailable();
- return {pilot:true,followup:{protocol,status,updatedAt},expiresAt};
+ return {pilot:true,followup:{protocol,status,updatedAt,...(expectedAt?{expectedAt}:{})},expiresAt};
 }

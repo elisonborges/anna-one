@@ -13,7 +13,7 @@ async function load(){
   if(!r.ok)throw Error('Não foi possível consultar. Tente novamente.');
   const d=await r.json(),f=d.followup;
   if(d.pilot!==true||!f||!Object.hasOwn(labels,f.status)||!(/^(AU|OS)-[A-F0-9]{8}$/.test(f.protocol))||!Number.isFinite(Date.parse(f.updatedAt))||!Number.isFinite(Date.parse(d.expiresAt)))throw Error('Consulta não confirmada.');
-  $('protocol').textContent=f.protocol;$('status').textContent=labels[f.status];$('updated').textContent='Última atualização: '+date(f.updatedAt);$('expiry').textContent='Link válido até '+date(d.expiresAt);$('message').textContent='Situação atual do atendimento';$('followup').hidden=false;
+  $('expected').hidden=!f.expectedAt||!Number.isFinite(Date.parse(f.expectedAt));$('expected').textContent=$('expected').hidden?'':'Previsão estimada de retirada: '+date(f.expectedAt)+' (sujeita a confirmação)';$('protocol').textContent=f.protocol;$('status').textContent=labels[f.status];$('updated').textContent='Última atualização: '+date(f.updatedAt);$('expiry').textContent='Link válido até '+date(d.expiresAt);$('message').textContent='Situação atual do atendimento';$('followup').hidden=false;
  }catch(e){$('message').textContent=token?'Consulta não concluída. Tente novamente.':'Link indisponível. Solicite um novo link à oficina.'}
  finally{busy=false;$('retry').hidden=!token}
 }

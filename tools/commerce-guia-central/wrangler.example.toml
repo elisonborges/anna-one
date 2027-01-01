@@ -1,0 +1,16 @@
+# Candidate only: not recognized as wrangler.toml; no deployment workflow.
+name = "anna-commerce-guia-link-homologation"
+main = "index.mjs"
+compatibility_date = "2026-12-31"
+workers_dev = false
+preview_urls = false
+routes = []
+[vars]
+LINK_HOMOLOGATION_ENABLED = "false"
+PILOT_ORGANIZATION_ID = ""
+PILOT_STORE_ID = ""
+PILOT_INSTANCE_ID = ""
+# MASTER_AUTH is a private service binding; credential and keys are absent.
+[[services]]
+binding = "MASTER_AUTH"
+service = "anna-one-auditoria"

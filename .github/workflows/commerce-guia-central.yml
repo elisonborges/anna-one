@@ -1,0 +1,30 @@
+name: Commerce Guia — registro central isolado
+on:
+  pull_request:
+    paths:
+      - 'tools/commerce-guia-central/**'
+      - 'services/anna-gestao-comercial/issuer/db/001-installation-registry.sql'
+      - '.github/workflows/commerce-guia-central.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/commerce-guia-central/**'
+      - 'services/anna-gestao-comercial/issuer/db/001-installation-registry.sql'
+      - '.github/workflows/commerce-guia-central.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-registry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: tools/commerce-guia-central
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - run: node --test central.test.mjs
+      - run: node --input-type=module -e 'import worker from "./index.mjs"; const r=await worker.fetch(new Request("https://private.test/health"),{}); if((await r.json()).enabled!==false)process.exit(1)'

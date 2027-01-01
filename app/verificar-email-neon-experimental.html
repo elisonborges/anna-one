@@ -1,2 +1,54 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AnnA One | Verificação experimental de e-mail</title><style>*{box-sizing:border-box}body{font:15px system-ui,Arial;background:#edf4fb;color:#123b63;margin:0;min-height:100dvh;display:grid;place-content:center;padding:16px}main{background:#fff;width:min(100%,440px);padding:22px;border-radius:16px;box-shadow:0 10px 30px #17466a16}.brand{display:flex;align-items:center;gap:12px}.brand img{width:48px;height:48px}.brand b{font-size:24px}.brand small{display:block;font-size:9px;letter-spacing:.7px;font-weight:bold}h1{font-size:20px}p{line-height:1.45}.note{font-size:12px;background:#eaf3ff;padding:10px;border-radius:8px}label{display:block;font-weight:bold;margin:12px 0 5px}input,button{width:100%;border-radius:8px;padding:11px;font:inherit}input{border:1px solid #a6bfd8}button{background:#1968b6;border:0;color:white;font-weight:650;margin-top:12px;cursor:pointer}button:disabled{opacity:.55}#status{white-space:pre-wrap;font-size:13px}footer{text-align:center;font-size:10px;margin-top:12px;line-height:1.6}a{color:#1968b6}</style><link rel="icon" href="https://annaone.com.br/assets/anna-symbol.svg" type="image/svg+xml">
-</head><body><div><main><div class="brand"><img src="https://annaone.com.br/assets/anna-symbol.svg" alt="Símbolo oficial AnnA One"><div><b>AnnA One</b><small>TECNOLOGIA E EDUCAÇÃO JUNTAS</small></div></div><h1>Verificação de e-mail — teste</h1><p class="note">Esta página experimental solicita um código de verificação à Neon Auth. Não cria usuários, não redefine senhas e não libera acesso administrativo.</p><label for="email">E-mail cadastrado</label><input id="email" type="email" autocomplete="email" required><button id="send">Solicitar código de verificação</button><label for="otp">Código recebido por e-mail</label><input id="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="Digite o código"><button id="verify">Confirmar código</button><p id="status" role="status" aria-live="polite"></p><p><a href="./login-neon-experimental.html">← Voltar ao login experimental</a></p></main><footer>© 2026 AnnA One. Todos os direitos reservados.<div>Desenvolvido por Prof. Elison Borges · Projeto e desenvolvimento original.</div></footer></div><script>'use strict';const BASE='https://ep-spring-snow-b6mci3yx.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth';const $=id=>document.getElementById(id);async function call(path,data){const res=await fetch(BASE+path,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});let json={};try{json=await res.json()}catch{}if(!res.ok){throw Error('HTTP '+res.status+(json?.message?' — '+json.message:''))}return json}async function run(button,work){button.disabled=true;try{await work()}catch(e){$('status').textContent='Não foi possível concluir: '+e.message+'. O método pode não estar habilitado no Neon Auth gerenciado.'}finally{button.disabled=false}}$('send').onclick=()=>run($('send'),async()=>{const email=$('email').value.trim();if(!email||!$('email').checkValidity()){ $('status').textContent='Informe um e-mail válido.';return}await call('/email-otp/send-verification-otp',{email,type:'email-verification'});$('status').textContent='Solicitação aceita. Verifique sua caixa de entrada e a pasta de spam.'});$('verify').onclick=()=>run($('verify'),async()=>{const email=$('email').value.trim(),otp=$('otp').value.trim();if(!email||!otp){$('status').textContent='Informe o e-mail e o código recebido.';return}await call('/email-otp/verify-email',{email,otp});$('otp').value='';$('status').textContent='Verificação concluída pela Neon Auth. Confira o campo Email Verified no painel antes de tentar o login.'});if(location.protocol==='file:')$('status').textContent='Prévia local: use a versão hospedada em origem autorizada.';</script></body></html>
+<!doctype html>
+<html lang="pt-BR">
+<head>
+ <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+ <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+ <meta name="theme-color" content="#0c2646"><title>AnnA One | Confirmar e-mail</title>
+ <link rel="icon" href="../assets/anna-symbol.svg">
+ <style>
+  :root{color-scheme:light;--navy:#0c2646;--blue:#0870ca;--ink:#173451;--muted:#526b83}
+  *{box-sizing:border-box}html,body{margin:0;min-height:100%;font:15px system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:var(--ink)}
+  body{min-height:100dvh;display:flex;flex-direction:column;background:linear-gradient(155deg,#e9f3ff,#f7faff 65%)}
+  .head,.foot{flex:0 0 auto;width:100%;background:var(--navy);color:#fff}
+  .head{padding:12px clamp(14px,5vw,55px)}.head-inner{max-width:1040px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .brand{display:flex;align-items:center;gap:11px;color:#fff;text-decoration:none}.brand img{width:42px;height:42px}.brand strong{display:block;font-size:22px;line-height:1.1}.brand strong span{color:#5db8ff}.brand small{display:block;color:#c9e4ff;font-size:9px;letter-spacing:.9px;font-weight:700;margin-top:3px}
+  .back{color:#fff;text-decoration:none;border:1px solid #a7c9e777;padding:8px 12px;border-radius:9px;font-size:13px;font-weight:700;white-space:nowrap}
+  .body{flex:1;display:grid;place-items:center;padding:24px 14px;min-height:0}
+  main{width:min(100%,460px);background:#fff;border:1px solid #d7e3ee;border-top:5px solid #087cff;border-radius:18px;box-shadow:0 12px 35px #1232;padding:25px 28px}
+  h1{color:#123965;font-size:24px;line-height:1.2;margin:0 0 6px}p{line-height:1.5;margin:8px 0;color:var(--muted)}.step{font-size:12px;font-weight:750;color:#1760a0;letter-spacing:.55px;text-transform:uppercase;margin-bottom:10px}
+  label{display:block;font-weight:700;margin:14px 0 6px}input{width:100%;min-width:0;border:1px solid #bbcee0;border-radius:9px;padding:11px;font:inherit;color:var(--ink)}input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #198dff;outline-offset:3px}
+  button,.primary{display:block;width:100%;border:0;border-radius:9px;padding:11px 14px;background:var(--blue);color:#fff;font:inherit;font-weight:750;text-align:center;text-decoration:none;cursor:pointer;margin-top:14px}button:disabled{opacity:.55;cursor:wait}
+  .row{display:flex;gap:14px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-top:10px}.linkbtn{width:auto;color:#145b9d;background:transparent;margin:0;padding:6px 0;box-shadow:none;font-size:13px;font-weight:650}.linkbtn:disabled{cursor:default}.hint{font-size:12px;word-break:break-word}
+  .notice{font-size:13px;border-radius:9px;padding:10px 12px;background:#eaf3fc;color:#224e75;margin-bottom:0}.notice.error{background:#fff0ef;color:#8f2525}.notice[hidden]{display:none}
+  .success{border:1px solid #b4d9c0;background:#f2fbf5;border-radius:11px;padding:16px;text-align:center;margin-top:15px;color:#145c37}.success svg{width:36px;height:36px;display:block;margin:0 auto 8px;color:#1b8852}.success h2{font-size:19px;margin:0 0 4px}.success p{color:#356348;font-size:14px}
+  [hidden]{display:none!important}
+  .foot{text-align:center;font-size:10px;line-height:1.5;padding:10px 12px;color:#cbdff2}.foot strong{color:#fff}
+  @media(max-width:480px){main{padding:22px 20px}.body{padding:16px 14px}.brand img{width:36px;height:36px}.brand strong{font-size:21px}.back{font-size:12px;padding:7px 10px}}
+  @media(max-height:580px){.head{padding-top:7px;padding-bottom:7px}.foot{padding:6px 8px}.body{padding:12px}.brand img{width:32px;height:32px}main{padding:17px 20px}h1{font-size:21px}}
+ </style>
+</head>
+<body>
+ <header class="head"><div class="head-inner"><a class="brand" href="../"><img src="../assets/anna-symbol.svg" alt=""><span><strong>AnnA <span>One</span></strong><small>TECNOLOGIA E EDUCAÇÃO JUNTAS</small></span></a><a class="back" href="./login-neon.html">← Voltar ao login</a></div></header>
+ <div class="body"><main aria-labelledby="title">
+  <div class="step" id="step">Etapa 1 de 2</div><h1 id="title">Confirmar seu e-mail</h1>
+  <p id="intro">Informe o e-mail cadastrado no AnnA One para receber o código de confirmação.</p>
+  <form id="send-form">
+   <label for="email">E-mail cadastrado</label><input id="email" type="email" autocomplete="email" maxlength="254" required>
+   <button id="send" type="submit">Enviar código</button>
+  </form>
+  <form id="verify-form" hidden>
+   <label for="otp">Código de confirmação</label><input id="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required aria-describedby="email-hint">
+   <p id="email-hint" class="hint"></p><button id="verify" type="submit">Confirmar e-mail</button>
+   <div class="row"><button id="change" type="button" class="linkbtn">Alterar e-mail</button><button id="resend" type="button" class="linkbtn">Reenviar código</button></div>
+  </form>
+  <p class="notice" id="status" role="status" aria-live="polite" hidden></p>
+  <section id="success" class="success" hidden tabindex="-1" aria-labelledby="success-title">
+   <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m7 12 3 3 7-7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+   <h2 id="success-title">E-mail confirmado!</h2><p>Sua verificação foi concluída. Agora você pode entrar no AnnA One com sua conta.</p>
+   <a class="primary" href="./login-neon.html">Acessar o Portal</a>
+  </section>
+ </main></div>
+ <footer class="foot"><strong>AnnA One</strong> · Tecnologia e educação juntas<br>© 2027 AnnA One. Todos os direitos reservados.<br>Desenvolvido por Prof. Elison Borges · Projeto e desenvolvimento original.</footer>
+ <script type="module" src="./verification-email.mjs?v=4.0"></script>
+</body>
+</html>

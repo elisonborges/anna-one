@@ -65,17 +65,18 @@ export async function mutateWorkshop(sql,s,raw){
  try{
  const [,,inserted,replayed]=await sql.transaction([scope(sql,o),lock(sql,o),
  sql`INSERT INTO anna_auto.pilot_workshop_events(organization_id,unit_id,intake_id,revision,id,action,request,snapshot,actor)
- SELECT ${o}::uuid,${u}::uuid,${i}::uuid,${p.revision+1},${id}::uuid,${p.action},${req}::jsonb,${snapshot}::jsonb,${s.subject}::uuid
+ SELECT ${o}::uuid,${u}::uuid,${i}::uuid,${p.revision+1},${id}::uuid,${p.action},${req}::jsonb,CASE WHEN ${p.action}='review' AND EXISTS(SELECT 1 FROM anna_auto.pilot_supplements g WHERE g.organization_id=${o}::uuid AND g.unit_id=${u}::uuid AND g.intake_id=${i}::uuid AND g.completed_at IS NOT NULL) THEN jsonb_set(${snapshot}::jsonb,'{supplements}',(SELECT jsonb_agg(jsonb_build_object('id',g.id,'code',g.code,'qty',g.qty,'unitCents',g.unit_cents) ORDER BY g.created_at,g.id) FROM anna_auto.pilot_supplements g WHERE g.organization_id=${o}::uuid AND g.unit_id=${u}::uuid AND g.intake_id=${i}::uuid AND g.completed_at IS NOT NULL)) ELSE ${snapshot}::jsonb END,${s.subject}::uuid
  WHERE EXISTS(SELECT 1 FROM anna_auto.units WHERE organization_id=${o}::uuid AND id=${u}::uuid AND active AND NOT public_enabled AND (${box}::int IS NULL OR boxes>=${box}::int))
  AND EXISTS(SELECT 1 FROM anna_auto.pilot_intakes WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND id=${i}::uuid)
  AND COALESCE((SELECT max(revision) FROM anna_auto.pilot_workshop_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND intake_id=${i}::uuid),0)=${p.revision}
  AND (SELECT count(*) FROM anna_auto.pilot_workshop_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid)<1000
+ AND (${p.action}<>'review' OR NOT EXISTS(SELECT 1 FROM anna_auto.pilot_supplements g WHERE g.organization_id=${o}::uuid AND g.unit_id=${u}::uuid AND g.intake_id=${i}::uuid AND (g.decision IS NULL OR (g.decision='approve' AND g.completed_at IS NULL))))
  AND (${p.action}<>'task' OR NOT EXISTS(SELECT 1 FROM (SELECT DISTINCT ON(assignment_id) status FROM anna_auto.pilot_labor_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND intake_id=${i}::uuid AND item_index=${p.action==='task'?p.index:null}::int ORDER BY assignment_id,revision DESC) l WHERE status IN('assigned','working','paused')))
  AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(${linked}::jsonb) x WHERE NOT EXISTS(SELECT 1 FROM anna_auto.pilot_part_revisions g WHERE g.organization_id=${o}::uuid AND g.unit_id=${u}::uuid AND g.part_id=(x->>'partId')::uuid AND g.revision=(x->>'partRevision')::int AND g.enabled AND NOT EXISTS(SELECT 1 FROM anna_auto.pilot_part_revisions newer WHERE newer.organization_id=g.organization_id AND newer.unit_id=g.unit_id AND newer.part_id=g.part_id AND newer.revision>g.revision)))
  AND (${box}::int IS NULL OR NOT EXISTS(SELECT 1 FROM (SELECT DISTINCT ON(intake_id) snapshot FROM anna_auto.pilot_workshop_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND intake_id<>${i}::uuid ORDER BY intake_id,revision DESC) AS latest WHERE snapshot->'order'->>'status'='working' AND snapshot->'order'->>'box'=${box}::text))
  ON CONFLICT DO NOTHING RETURNING id`,
  sql`SELECT id,request=${req}::jsonb same FROM anna_auto.pilot_workshop_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND id=${id}::uuid`]);
- if(replayed.length!==1||!replayed[0].same)fail(409,'Revisão conflitante, box ocupado, item com mão de obra pendente, entrada inexistente ou unidade inativa.');
+ if(replayed.length!==1||!replayed[0].same)fail(409,'Revisão conflitante, box ocupado, item ou adicional pendente, entrada inexistente ou unidade inativa.');
  return {saved:true,id,replayed:!inserted.length};
  }catch(e){if(['23503','23505','23514','40001'].includes(e?.code))fail(409,'Registro conflitante. Atualize a oficina.');throw e;}
 }

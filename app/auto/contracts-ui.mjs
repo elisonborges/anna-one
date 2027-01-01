@@ -6,7 +6,7 @@ export function contractsUi({getUnit,submit,canWrite}){
  function services(){const c=chosen();return (data?.services||[]).filter(x=>x.contractId===c?.contractId)}
  function detail(){
   const c=chosen(),list=$('contract-detail'),maintenance=$('contract-maintenance');list.replaceChildren();maintenance.replaceChildren();
-  options('contract-order',c?.active?orderEvents().filter(x=>{const i=state?.intakes.find(i=>i.id===x.intakeId),v=state?.vehicles.find(v=>v.id===i?.vehicleId);return x.snapshot.order?.status==='delivered'&&v?.fleetId===c.fleetId&&civil(x.createdAt)>=c.startsOn&&civil(x.createdAt)<=c.endsOn&&!data.services.some(s=>s.intakeId===x.intakeId)}):[],x=>x.snapshot.order.code+' · '+money(x.snapshot.quote.totalCents),x=>x.intakeId);
+  options('contract-order',c?.active?orderEvents().filter(x=>{const i=state?.intakes.find(i=>i.id===x.intakeId),v=state?.vehicles.find(v=>v.id===i?.vehicleId);return x.snapshot.order?.status==='delivered'&&v?.fleetId===c.fleetId&&civil(x.createdAt)>=c.startsOn&&civil(x.createdAt)<=c.endsOn&&!data.services.some(s=>s.intakeId===x.intakeId)}):[],x=>x.snapshot.order.code+' · '+money(x.snapshot.quote.totalCents+(x.snapshot.supplements||[]).reduce((a,i)=>a+i.qty*i.unitCents,0)),x=>x.intakeId);
   if(!c){controls();return}
   const used=services().reduce((s,x)=>s+x.totalCents,0),today=civil(Date.now()),f=state.fleets.find(x=>x.id===c.fleetId);
   list.append(el('h3',c.label+' · '+(!c.active?'Encerrado':today<c.startsOn?'Aguardando vigência':today>c.endsOn?'Vigência encerrada':'Vigente')),el('p',f?.label+' · '+f?.costCenter+' · '+date(c.startsOn)+' a '+date(c.endsOn)),el('p','Limite '+money(c.ceilingCents)+' · OS vinculadas '+money(used)+' · Saldo estimado '+money(c.ceilingCents-used)));

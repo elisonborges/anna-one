@@ -1,4 +1,4 @@
-import {reviewShowcase} from '../../shared/guia-showcase-ui.mjs?v=1';
+import {reviewShowcase} from '../../shared/guia-showcase-ui.mjs?v=2';
 import {bookingUi} from './booking-ui.mjs?v=020';
 import {preventiveUi} from './preventive-ui.mjs?v=020';
 import {profitUi} from './profit-ui.mjs?v=020';
@@ -65,9 +65,9 @@ $('vehicle-customer').onchange=fleetOptions;$('intake-vehicle').onchange=intakeO
 try{const{createAuthClient}=await bounded(import('https://esm.sh/@neondatabase/auth@0.5.0-beta?bundle'));const auth=createAuthClient(CENTRAL_AUTH),actor=sessionActor(await bounded(auth.getSession()));if(!actor)throw Error('Entre pelo Portal AnnA One.');actorId=actor.id;credential=createBoundCredential({expectedSubject:actor.id,read:()=>freshSdkToken(auth,actor),onInvalidate:clear});watchSession(credential);try{pending=JSON.parse(sessionStorage.getItem(key())||'null')}catch{}$('retry').hidden=!pending;await load();$('workspace').hidden=false;$('access').hidden=true;controls();}catch(e){clear(e.message)}
 
 
-$('guia-draft').onclick=()=>reviewShowcase({report:feedback,getSnapshot:async()=>{
+$('guia-draft').onclick=()=>reviewShowcase({report:feedback,getToken:()=>credential.get(),getSnapshot:async()=>{
  if(!credential||!snapshotConfirmed||busy||pending||!selected()||$('workspace').hidden)throw Error('Selecione a oficina salva, sem operações pendentes.');
  const id=selected().id,org=organizationId,d=await request('units'),row=d.units?.find(x=>x.id===id);
  if(d.role!=='master'||d.organizationId!==org||!row||selected()?.id!==id||$('workspace').hidden||pending)throw Error('Estabelecimento ou sessão mudou.');
- return {source:'auto',scope:d.organizationId,unit:row.id,revision:row.revision??0,name:row.name,description:'',phone:'',instagram:''};
+ return {source:'auto',canLink:d.role==='master',scope:d.organizationId,unit:row.id,revision:row.revision??0,name:row.name,description:'',phone:'',instagram:''};
 }});

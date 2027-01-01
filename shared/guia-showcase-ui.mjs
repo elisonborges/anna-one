@@ -3,7 +3,7 @@ const same=(a,b)=>['source','scope','unit','name','description','phone','instagr
 function node(tag,text){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e}
 let openDialog=null;
 // getSnapshot revalida o acesso e a seleção usando a API já autorizada do módulo.
-export async function reviewShowcase({getSnapshot,report}){
+export async function reviewShowcase({getSnapshot,report,getToken}){
  if(openDialog)return;openDialog=true;
  try{
   const initial=await getSnapshot();
@@ -27,6 +27,19 @@ export async function reviewShowcase({getSnapshot,report}){
    const href=URL.createObjectURL(new Blob([JSON.stringify(draft,null,2)],{type:'application/json'})),a=node('a');a.href=href;a.download='anna-guia-previsao-'+draft.source+'-'+draft.reference.slice(0,8)+'.json';a.hidden=true;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),30000);
    status.textContent='Download solicitado. Confira o arquivo e importe no Guia, em Marketing e Divulgação. Nenhum anúncio foi criado.';report?.('Ficha de revisão gerada; publicação não autorizada.');
   }catch(err){status.textContent=err.message||'Não foi possível preparar a ficha.';report?.(status.textContent,true)}finally{save.disabled=false}};
+  if(typeof getToken==='function'&&initial.source!=='commerce'&&initial.canLink===true){
+   const linkBox=node('section');linkBox.style.cssText='border-top:1px solid #cbd5e1;padding-top:12px';
+   const label=node('label'),consent=node('input');consent.type='checkbox';label.style.cssText='display:flex;gap:8px;align-items:flex-start';label.append(consent,node('span','Autorizo a revisão interna do vínculo piloto com os dados selecionados. Nenhum anúncio será publicado.'));
+   const req=node('button','Solicitar vínculo piloto'),revoke=node('button','Retirar vínculo piloto');req.type=revoke.type='button';req.className=revoke.className='secondary';req.style.margin='6px 6px 0 0';
+   const requestId=crypto.randomUUID();let working=false;
+   async function command(action){if(working)return;if(action==='request'&&!consent.checked){status.textContent='Confirme a autorização do vínculo piloto.';return}if(action==='revoke'&&!confirm('Retirar apenas o vínculo interno, preservando o cadastro e o anúncio?'))return;working=true;req.disabled=revoke.disabled=true;try{
+      const current=await getSnapshot();if(!same(initial,current)||current.canLink!==true)throw Error('O estabelecimento ou a sessão mudou. Abra nova prévia.');
+      const token=await getToken();if(!token||!dialog.open||(action==='request'&&!consent.checked))throw Error('Sessão ou autorização não confirmada.');
+      const choices={includeDescription:!!opts.includeDescription?.checked,includePhone:!!opts.includePhone?.checked,includeInstagram:!!opts.includeInstagram?.checked};
+      const r=await fetch('https://guia.annaone.com.br/api/integrations/showcase',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({source:current.source,unit:current.unit,requestId:action==='request'?requestId:crypto.randomUUID(),action,consent:true,choices})});const d=await r.json();if(!r.ok)throw Error(d.error||'Solicitação não confirmada.');if(d.publicationAuthorized!==false)throw Error('Resposta não confirmada.');status.textContent=action==='revoke'?'Vínculo retirado, se existente. Cadastro e anúncio preservados.':'Solicitação registrada para revisão pelo AnnA Guia. Nenhuma publicação.';
+   }catch(e){status.textContent=e.message||'Vínculo indisponível.'}finally{working=false;req.disabled=revoke.disabled=false}}
+   req.onclick=()=>void command('request');revoke.onclick=()=>void command('revoke');linkBox.append(label,req,revoke);form.append(linkBox);
+  }
   dialog.showModal();
  }catch(err){openDialog=null;report?.(err.message||'Prévia indisponível.',true)}
 }

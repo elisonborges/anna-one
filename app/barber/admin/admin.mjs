@@ -1,4 +1,4 @@
-import {reviewShowcase} from '../../../shared/guia-showcase-ui.mjs?v=1';
+import {reviewShowcase} from '../../../shared/guia-showcase-ui.mjs?v=2';
 import {openReadiness,closeReadiness} from './readiness.mjs?v=018';
 import {openBackup,closeBackup} from './backup.mjs?v=015';
 import {openLoyalty,closeLoyalty} from './loyalty.mjs?v=014';
@@ -69,10 +69,10 @@ $('form').onsubmit=async e=>{e.preventDefault();if(busy||logoLoading)return;let 
 $('tabs').onclick=e=>{const b=e.target.closest('[data-kind]');if(b&&!busy&&confirmChange()){kind=b.dataset.kind;feedback('');render();}};$('unit-select').onchange=()=>{if(!confirmChange()){$('unit-select').value=unit;return;}unit=$('unit-select').value;render();};$('new').onclick=$('cancel').onclick=()=>{if(!busy&&confirmChange())renderEditor();};$('refresh').onclick=async()=>{if(busy||!confirmChange())return;setBusy(true);try{await refresh();feedback('Dados atualizados.')}catch(e){feedback(e.message,true);}finally{setBusy(false);}};
 try{const {createAuthClient}=await import('https://esm.sh/@neondatabase/auth@0.5.0-beta?bundle');auth=createAuthClient(CENTRAL_AUTH);actor=sessionActor(await auth.getSession());if(!actor)throw Error('Entre pelo Portal AnnA One para administrar.');credential=createBoundCredential({expectedSubject:actor.id,read:()=>freshSdkToken(auth,actor),onInvalidate:clear});watchSession(credential);await refresh();}catch(e){clear(e.message||'Acesso não confirmado.');}
 
-$('guia-draft').onclick=()=>reviewShowcase({report:feedback,getSnapshot:async()=>{
+$('guia-draft').onclick=()=>reviewShowcase({report:feedback,getToken:()=>credential.get(),getSnapshot:async()=>{
  if(!catalog||!credential||!unit||busy||dirty||$('workspace').hidden)throw Error('Selecione um estabelecimento salvo, sem alterações pendentes.');
  const id=unit,org=catalog.organizationId,d=await request('/v1/admin/catalog');
  const row=d.units?.find(x=>x.id===id);
  if(!row||d.organizationId!==org||!['master','institution_admin'].includes(d.role)||unit!==id||$('workspace').hidden||dirty)throw Error('Estabelecimento ou sessão mudou.');
- return {source:'beauty',scope:d.organizationId,unit:row.id,revision:row.revision,name:row.name,description:row.description,phone:row.whatsapp,instagram:row.instagram};
+ return {source:'beauty',canLink:d.role==='master',scope:d.organizationId,unit:row.id,revision:row.revision,name:row.name,description:row.description,phone:row.whatsapp,instagram:row.instagram};
 }});

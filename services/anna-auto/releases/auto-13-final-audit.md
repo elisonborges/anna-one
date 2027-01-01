@@ -1,0 +1,3 @@
+# AnnA Auto 0.0.13 — Auditoria técnica
+Revisão da autorização central Master e isolamento por organização; matriz de todas as rotas administrativas com sessão inválida, perfil não autorizado, organização diferente, credencial ausente, origem e método incorretos antes de acesso ao banco. Conserva acesso privado temporário ao orçamento e integrações Commerce apenas por referência/rascunho.
+Correção: se a atualização obrigatória do estabelecimento falhar, os dados antigos e controles de ação são ocultados e bloqueados até confirmação de nova consulta. Uma gravação já confirmada seguida de falha de leitura informa que não deve ser repetida. Nenhuma migração nem liberação comercial.

@@ -85,3 +85,5 @@ header .brand{flex:0 1 auto;min-width:0}.brand>div{min-width:0}.brand strong{whi
 .statement-page main{max-width:720px;padding:12px}.statement-page main>.panel{margin-bottom:12px}.statement-page footer a{color:#fff}.statement-page #statement-items p{border-bottom:1px solid var(--line);padding:8px 0;margin:0}.statement-page input[type=file]{max-width:100%}.statement-page h1{margin:0;font-size:24px}
 
 #view-auto textarea{width:100%;box-sizing:border-box;border:1px solid #c2d0df;border-radius:8px;padding:8px;font:inherit;resize:vertical}#view-auto .auto-import{margin-top:12px}#view-auto .results .row{gap:6px;flex-wrap:wrap}#view-auto .results article{align-items:center}
+
+.preview-portal-return{color:#0c2646;font-weight:700;font-size:13px;padding:9px 12px;background:#eaf2fa;border:1px solid #b9cfe3;border-radius:8px;text-decoration:none;white-space:nowrap}.preview-portal-return:hover{background:#d4e7fa}.preview-portal-return:focus-visible{outline:3px solid #198dff;outline-offset:2px}

@@ -16,12 +16,32 @@ export async function professionalScope(req,env,sql){
  const org=env.PILOT_ORGANIZATION_ID;if(env.PILOT_PROFESSIONAL_ENABLED!=='true'||!isUuid(org)||!env.MASTER_AUTH?.fetch)deny('Acesso do profissional ainda não liberado pelo Master.',403);
  const auth=await centralGet(req,env,'/v1/auth/verify');if(auth.authenticated!==true||!isUuid(auth.user_id))deny('Sessão inválida',401);
  const me=await centralGet(req,env,'/v1/institution/me');if(me.authorized!==true||!Array.isArray(me.institutions)||me.institutions.length!==1||me.institutions[0].id!==org||me.institutions[0].role==='institution_admin'||!me.modules?.some(m=>m.code==='anna-barber'))deny('Módulo não liberado para esta conta',403);
- const [,r]=await sql.transaction([sql`SELECT set_config('anna_barber.organization_id',${org},true)`,sql`SELECT l.unit_id AS "unitId",l.professional_id AS "professionalId" FROM anna_barber.professional_portal_links l JOIN anna_barber.professionals p ON p.organization_id=l.organization_id AND p.unit_id=l.unit_id AND p.id=l.professional_id JOIN anna_barber.units u ON u.organization_id=l.organization_id AND u.id=l.unit_id WHERE l.organization_id=${org}::uuid AND l.subject_id=${auth.user_id}::uuid AND l.access_mode='portal' AND l.active AND p.active AND u.active`]);if(r.length!==1)deny('Conta não vinculada a um profissional ativo',403);return {organizationId:org,subject:auth.user_id,role:'professional',...r[0]};
+ const [,r]=await sql.transaction([sql`SELECT set_config('anna_barber.organization_id',${org},true)`,sql`SELECT l.unit_id AS "unitId",l.professional_id AS "professionalId",l.revision AS "linkRevision",l.access_mode AS "accessMode" FROM anna_barber.professional_portal_links l JOIN anna_barber.professionals p ON p.organization_id=l.organization_id AND p.unit_id=l.unit_id AND p.id=l.professional_id JOIN anna_barber.units u ON u.organization_id=l.organization_id AND u.id=l.unit_id WHERE l.organization_id=${org}::uuid AND l.subject_id=${auth.user_id}::uuid AND l.access_mode='portal' AND l.active AND p.active AND u.active`]);if(r.length!==1)deny('Conta não vinculada a um profissional ativo',403);return {organizationId:org,subject:auth.user_id,role:'professional',...r[0]};
+}
+// Hold the exact professional link, profile and unit for the transaction.
+ // Revocation, invitation replacement and profile/unit deactivation cannot
+ // slip between the initial session lookup and a later delegated operation.
+export function guardedProfessionalSql(sql,s){
+ const guarded=(...args)=>sql(...args);
+ guarded.transaction=async queries=>{
+  const check=sql`WITH eligible AS MATERIALIZED(
+   SELECT l.revision,l.access_mode,l.session_expires_at FROM anna_barber.professional_portal_links l
+   JOIN anna_barber.professionals p ON p.organization_id=l.organization_id AND p.unit_id=l.unit_id AND p.id=l.professional_id
+   JOIN anna_barber.units u ON u.organization_id=l.organization_id AND u.id=l.unit_id
+   WHERE l.organization_id=${s.organizationId}::uuid AND l.unit_id=${s.unitId}::uuid AND l.professional_id=${s.professionalId}::uuid
+    AND l.subject_id=${s.subject}::uuid AND l.revision=${s.linkRevision} AND l.access_mode=${s.accessMode} AND l.active AND p.active AND u.active
+    AND (l.access_mode='portal' OR (l.access_mode='direct' AND l.session_hash IS NOT NULL AND l.session_expires_at>clock_timestamp()))
+   FOR UPDATE OF l,p FOR SHARE OF u
+  ) SELECT 1/(CASE WHEN EXISTS(SELECT 1 FROM eligible WHERE access_mode='portal' OR session_expires_at>clock_timestamp()) THEN 1 ELSE 0 END) AS authorized`;
+  try{const r=await sql.transaction([queries[0],check,...queries.slice(1)]);return [r[0],...r.slice(2)]}
+  catch(e){if(e?.code==='22012')deny('Vínculo ou sessão encerrado. Entre novamente.',403);throw e;}
+ };
+ return guarded;
 }
 export async function writeLink(req,env,sql,scope,p){
  keys(p,['unitId','professionalId','email','active','revision']);const org=scope.organizationId,u=id(p.unitId),pro=id(p.professionalId),r=rev(p.revision);if(typeof p.active!=='boolean')deny('Situação inválida');
  let cmd;if(p.active){const e=email(p.email),d=await centralGet(req,env,'/v1/admin/user-modules?institution_id='+encodeURIComponent(org)+'&email='+encodeURIComponent(e));
- if(d.institution_id!==org||d.institution_status!=='active'||d.user?.active!==true||!isUuid(d.user.id)||d.user.email?.toLowerCase()!==e||d.user.role==='institution_admin'||d.user.id===scope.subject)deny('Use uma conta individual ativa da organização, não um administrador',403);
+ if(d.institution_id!==org||d.institution_status!=='active'||d.user?.active!==true||!isUuid(d.user.id)||d.user.email?.toLowerCase()!==e||d.user.role==='institution_admin'||d.user.id===scope.subject||!d.modules?.some(m=>m.code==='anna-barber'&&m.status==='available'&&m.effective===true&&m.user_enabled===true&&m.institution_enabled===true))deny('Use uma conta individual ativa e expressamente liberada para o módulo pelo Portal.',403);
  cmd=r===0?sql`INSERT INTO anna_barber.professional_portal_links(organization_id,unit_id,professional_id,subject_id,email,active,updated_by) VALUES(${org}::uuid,${u}::uuid,${pro}::uuid,${d.user.id}::uuid,${e},true,${scope.subject}::uuid) ON CONFLICT DO NOTHING RETURNING revision`:sql`UPDATE anna_barber.professional_portal_links SET subject_id=${d.user.id}::uuid,email=${e},access_mode='portal',contact_kind=NULL,invite_hash=NULL,invite_expires_at=NULL,session_hash=NULL,session_expires_at=NULL,active=true,revision=revision+1,updated_by=${scope.subject}::uuid,updated_at=now() WHERE organization_id=${org}::uuid AND unit_id=${u}::uuid AND professional_id=${pro}::uuid AND revision=${r} AND (NOT active OR access_mode='portal') RETURNING revision`;
  }else{cmd=sql`UPDATE anna_barber.professional_portal_links SET active=false,invite_hash=NULL,invite_expires_at=NULL,session_hash=NULL,session_expires_at=NULL,revision=revision+1,updated_by=${scope.subject}::uuid,updated_at=now() WHERE organization_id=${org}::uuid AND unit_id=${u}::uuid AND professional_id=${pro}::uuid AND revision=${r} RETURNING revision`;}
  try{const [,rows]=await sql.transaction([sql`SELECT set_config('anna_barber.organization_id',${org},true)`,cmd]);if(rows.length!==1)deny('Vínculo não confirmado. Atualize.',409);return {saved:true,revision:rows[0].revision};}catch(e){conflict(e)}

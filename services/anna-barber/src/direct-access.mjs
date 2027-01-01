@@ -39,7 +39,7 @@ export async function redeemDirectInvite(sql,env,p){
 }
 export async function directScope(req,env,sql){
  const org=enabled(env),m=req.headers.get('Authorization')?.match(/^Bearer beauty_([0-9a-f]{64})$/);if(!m)invalid();const digest=await hash(m[1]);
- const [,r]=await sql.transaction([scope(sql,org),sql`SELECT l.subject_id AS subject,l.unit_id AS "unitId",l.professional_id AS "professionalId" FROM anna_barber.professional_portal_links l JOIN anna_barber.professionals p ON p.organization_id=l.organization_id AND p.unit_id=l.unit_id AND p.id=l.professional_id JOIN anna_barber.units u ON u.organization_id=l.organization_id AND u.id=l.unit_id WHERE l.organization_id=${org}::uuid AND l.access_mode='direct' AND l.active AND l.session_hash=${digest} AND l.session_expires_at>now() AND p.active AND u.active`]);if(r.length!==1)invalid();
+ const [,r]=await sql.transaction([scope(sql,org),sql`SELECT l.subject_id AS subject,l.unit_id AS "unitId",l.professional_id AS "professionalId",l.revision AS "linkRevision",l.access_mode AS "accessMode" FROM anna_barber.professional_portal_links l JOIN anna_barber.professionals p ON p.organization_id=l.organization_id AND p.unit_id=l.unit_id AND p.id=l.professional_id JOIN anna_barber.units u ON u.organization_id=l.organization_id AND u.id=l.unit_id WHERE l.organization_id=${org}::uuid AND l.access_mode='direct' AND l.active AND l.session_hash=${digest} AND l.session_expires_at>now() AND p.active AND u.active`]);if(r.length!==1)invalid();
  return {organizationId:org,role:'professional',...r[0]};
 }
 export async function logoutDirect(sql,env,req){

@@ -1,4 +1,4 @@
-# Recuperação isolada AnnA Food · Piloto 0.0.21
+# Recuperação isolada AnnA Food · Piloto 0.0.22
 Em computador institucional, preserve a base original. O laboratório nunca usa credenciais Neon, DATABASE_URL, rede ou a base de produção. Instale as dependências do repositório uma vez em ambiente autorizado (Node.js 24 e npm ci na pasta services/anna-food). Depois pode executar sem internet:
 ```
 cd services/anna-food

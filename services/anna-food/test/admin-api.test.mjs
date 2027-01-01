@@ -330,3 +330,40 @@ test('recuperação efetiva de bases independentes por ambas as chaves, sem ativ
 
 });
 test.after(()=>db.close());
+
+test('revogação, troca de vínculo e expiração concorrentes são negadas no ponto da operação',async()=>{
+ const u=crypto.randomUUID(), id=crypto.randomUUID(), m=menu(1,'Cozinha fictícia segurança');m.accepting=true;m.fulfillment={pickup:true,delivery:true,deliveryFeeCents:0}; principal='master';
+ const a='/v1/admin/team',b='/v1/team',grant=role=>call(a+'/grant',{unitId:u,email:'staff@example.invalid',hours:1,role});
+ assert.equal((await call('/v1/admin/catalog/save',{id:u,slug:'cozinha-ficticia-seguranca',active:true,revision:0,menu:m})).status,200);
+ const orig=sql.transaction,checks=[];
+ async function race(role,path,p,mode='revoke'){
+  principal='master';assert.equal((await grant(role)).status,200);let fired=false;
+  sql.transaction=async qs=>{const rs=await orig(qs);if(!fired&&qs.some(q=>q.text.includes('FROM anna_food.pilot_team_grants g JOIN anna_food.units u')&&q.text.includes('AS "grantStamp"'))){
+   fired=true;principal='master';
+   if(mode==='renew'){assert.equal((await grant(role)).status,200)}
+   else if(mode==='expire'){await db.exec('RESET ROLE');await db.query("UPDATE anna_food.pilot_team_grants SET granted_at=clock_timestamp()-interval '3 hours',expires_at=clock_timestamp()-interval '1 hour' WHERE unit_id=$1 AND revoked_at IS NULL",[u]);await db.exec('SET ROLE runtime')}
+   else assert.equal((await call(a+'/revoke',{unitId:u,subjectId:staff})).status,200);
+   principal='staff';
+  }return rs};
+  try{principal='staff';const r=await call(b+path,p);assert.equal(fired,true);assert.equal(r.status,403,await r.clone().text());checks.push(path+':'+mode)}finally{sql.transaction=orig;principal='master'}
+ }
+ const open={unitId:u,id,tableNumber:99};
+ await race('waiter','/comandas/open',open);
+ await race('waiter','/comandas/open',open,'renew');
+ await race('waiter','/comandas/open',open,'expire');
+ const [,count]=await orig([sql`SELECT set_config('anna_food.organization_id',${org},true)`,sql`SELECT count(*)::int n FROM anna_food.pilot_comandas WHERE unit_id=${u}::uuid AND id=${id}::uuid`]);assert.equal(count[0].n,0);
+ assert.equal((await grant('waiter')).status,200);principal='staff';assert.equal((await call(b+'/comandas/open',open)).status,200);principal='master';
+ await race('waiter','/catalog',null);
+ await race('waiter','/comandas?unit='+u,null);
+ const p={unitId:u,revision:1,channel:'table',comandaId:id,requestId:crypto.randomUUID(),lines:[{itemId:'q',variantId:'m',quantity:1,choices:{},note:''}]};
+ await race('waiter','/orders/submit',p);
+ assert.equal((await grant('waiter')).status,200);principal='staff';assert.equal((await call(b+'/orders/submit',p)).status,200);principal='master';
+ await race('kitchen','/orders?unit='+u,null);
+ await race('kitchen','/orders/status',{unitId:u,id:p.requestId,version:1,status:'confirmed'});
+ assert.equal((await grant('kitchen')).status,200);principal='staff';for(const [i,status] of ['confirmed','preparing','ready','delivered'].entries())assert.equal((await call(b+'/orders/status',{unitId:u,id:p.requestId,version:i+1,status})).status,200);principal='master';
+ await race('cashier','/comandas/close',{unitId:u,id});
+ assert.equal((await grant('cashier')).status,200);principal='staff';assert.equal((await call(b+'/comandas/close',{unitId:u,id})).status,200);principal='master';
+ await race('cashier','/split/save',{unitId:u,id,requestId:crypto.randomUUID(),revision:0,mode:'equal',values:2});
+ await race('cashier','/comandas/detail?unit='+u+'&id='+id,null);
+ assert.equal(checks.length,11);console.log('Revogações concorrentes negadas:',checks.length);
+});

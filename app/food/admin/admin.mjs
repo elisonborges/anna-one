@@ -1,3 +1,4 @@
+import {reviewShowcase} from '../../../shared/guia-showcase-ui.mjs?v=1';
 import {CENTRAL_AUTH,bounded} from '../../identity-flow-policy.mjs?v=3.0';
 import {sessionActor,freshSdkToken,createBoundCredential,watchSession} from '../../master-session-binding.mjs?v=1.0';
 import {validateMenu,foodHours} from '../../../shared/commercial-core/food-order.mjs';
@@ -96,3 +97,10 @@ $('units').onchange=()=>{if(busy||!confirmChange()){updateSelector();return}draf
 $('refresh').onclick=async()=>{if(busy||!confirmChange())return;setBusy(true);try{await refresh(draft?.id);feedback('Catálogo atualizado.')}catch(e){feedback(e.message,true)}finally{setBusy(false)}};
 $('editor').onsubmit=async e=>{e.preventDefault();if(busy||!draft)return;if(loadingPictures)return feedback('Aguarde a preparação da imagem.',true);let command;try{const menu=validateMenu({...draft.menu,fulfillment:draft.menu.fulfillment??{pickup:$('pickup').checked,delivery:$('delivery').checked,deliveryFeeCents:Math.round(Number($('delivery-fee').value)*100)},revision:draft.revision+1});command={id:draft.id,slug:draft.slug,active:draft.active,revision:draft.revision,menu}}catch(x){return feedback(x.message,true)}setBusy(true);try{const result=await request('/v1/admin/catalog/save',command);if(result.saved!==true||result.id!==command.id||result.revision!==command.revision+1||result.publicEnabled!==false)throw Error('Gravação não confirmada. Atualize antes de repetir.');await refresh(command.id);feedback('Revisão '+result.revision+' salva e conferida. Pedidos públicos bloqueados.');}catch(x){feedback(x.message,true)}finally{setBusy(false)}};
 try{const {createAuthClient}=await bounded(import('https://esm.sh/@neondatabase/auth@0.5.0-beta?bundle'));auth=createAuthClient(CENTRAL_AUTH);actor=sessionActor(await bounded(auth.getSession()));if(!actor)throw Error('Entre pelo Portal AnnA One para administrar.');credential=createBoundCredential({expectedSubject:actor.id,read:()=>freshSdkToken(auth,actor),onInvalidate:clear});watchSession(credential);await refresh();}catch(e){clear(e.message||'Acesso não confirmado.')}
+
+$('guia-draft').onclick=()=>reviewShowcase({report:feedback,getSnapshot:async()=>{
+ if(!credential||!draft?.revision||busy||dirty||$('workspace').hidden)throw Error('Selecione um estabelecimento salvo, sem alterações pendentes.');
+ const id=draft.id,d=await request('/v1/admin/catalog'),row=d.units?.find(x=>x.id===id);
+ if(d.role!=='master'||d.publicOrders!==false||!row||row.publicEnabled!==false||draft?.id!==id||dirty||$('workspace').hidden)throw Error('Estabelecimento ou sessão mudou.');
+ return {source:'food',scope:d.organizationId,unit:row.id,revision:row.revision,name:row.menu.name,description:'',phone:row.menu.phone,instagram:row.menu.instagram};
+}});

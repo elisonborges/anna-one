@@ -1,3 +1,4 @@
+import {reviewShowcase} from '../../shared/guia-showcase-ui.mjs?v=1';
 import {bookingUi} from './booking-ui.mjs?v=020';
 import {preventiveUi} from './preventive-ui.mjs?v=020';
 import {profitUi} from './profit-ui.mjs?v=020';
@@ -63,3 +64,10 @@ bind('intake-form',()=>post('intake',{unitId:selected().id,id:crypto.randomUUID(
 $('vehicle-customer').onchange=fleetOptions;$('intake-vehicle').onchange=intakeOptions;$('intake-appointment').onchange=intakeCategory;$('search').oninput=renderVehicles;$('unit').onchange=()=>void act(load);$('refresh').onclick=()=>void act(load);$('retry').onclick=()=>void act(retry);for(const id of ['agenda-category','intake-category'])options(id,Object.entries(cat),x=>x[1],x=>x[0]);for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{for(const x of document.querySelectorAll('[data-view]'))x.setAttribute('aria-pressed',String(x===b));for(const x of document.querySelectorAll('.auto-view'))x.hidden=x.id!==b.dataset.view;};
 try{const{createAuthClient}=await bounded(import('https://esm.sh/@neondatabase/auth@0.5.0-beta?bundle'));const auth=createAuthClient(CENTRAL_AUTH),actor=sessionActor(await bounded(auth.getSession()));if(!actor)throw Error('Entre pelo Portal AnnA One.');actorId=actor.id;credential=createBoundCredential({expectedSubject:actor.id,read:()=>freshSdkToken(auth,actor),onInvalidate:clear});watchSession(credential);try{pending=JSON.parse(sessionStorage.getItem(key())||'null')}catch{}$('retry').hidden=!pending;await load();$('workspace').hidden=false;$('access').hidden=true;controls();}catch(e){clear(e.message)}
 
+
+$('guia-draft').onclick=()=>reviewShowcase({report:feedback,getSnapshot:async()=>{
+ if(!credential||!snapshotConfirmed||busy||pending||!selected()||$('workspace').hidden)throw Error('Selecione a oficina salva, sem operações pendentes.');
+ const id=selected().id,org=organizationId,d=await request('units'),row=d.units?.find(x=>x.id===id);
+ if(d.role!=='master'||d.organizationId!==org||!row||selected()?.id!==id||$('workspace').hidden||pending)throw Error('Estabelecimento ou sessão mudou.');
+ return {source:'auto',scope:d.organizationId,unit:row.id,revision:row.revision??0,name:row.name,description:'',phone:'',instagram:''};
+}});

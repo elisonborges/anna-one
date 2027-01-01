@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {readFile} from 'node:fs/promises';
 import {makeHandler,registryFromQuery,canonical,hash,b64} from './worker.mjs';
+import {makeGuideBridge,queries} from './guide-bridge.mjs';
 const ORG='10000000-0000-4000-8000-000000000001',STORE='10000000-0000-4000-8000-000000000002',INSTANCE='10000000-0000-4000-8000-000000000003',MASTER='10000000-0000-4000-8000-000000000004',OWNER='10000000-0000-4000-8000-000000000005',LISTING='10000000-0000-4000-8000-000000000006',GRANT='10000000-0000-4000-8000-000000000007',FOREIGN='10000000-0000-4000-8000-000000000008';
 const scope={org:ORG,store:STORE,instance:INSTANCE,actor:MASTER};
 const profile=await hash('Fictício São João'),now=()=>Math.floor(Date.now()/1000);
@@ -14,7 +15,7 @@ async function callAs(role,fn){
 }
 const masterRegistry=registryFromQuery((q,args)=>db.query(q,args));
 const run=(op,d={},s=scope)=>callAs('anna_commerce_guia_master',()=>masterRegistry(s,op,d));
-const ownerConsent=(actor=OWNER,approved=true,fpr=fingerprint,revision=consentRev)=>callAs('anna_commerce_guia_consent',async()=>{const q=await db.query('SELECT anna_commerce_guia_link.owner_consent($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) AS r',[ORG,STORE,INSTANCE,actor,revision,LISTING,1,profile,'Fictício São João',fpr,now()+600,approved]);return q.rows[0].r});
+const ownerConsent=(actor=OWNER,approved=true,fpr=fingerprint,revision=consentRev)=>callAs('anna_commerce_guia_consent',async()=>{const q=await db.query('SELECT anna_commerce_guia_link.guide_owner_consent($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) AS r',[ORG,STORE,INSTANCE,actor,revision+1,revision,LISTING,1,profile,'Fictício São João',fpr,now()+600,approved]);return q.rows[0].r});
 const keypair=async()=>crypto.subtle.generateKey('Ed25519',true,['sign','verify']);
 async function setLocal(){key=await keypair();pub=b64(await crypto.subtle.exportKey('raw',key.publicKey));fingerprint=await hash(new Uint8Array(await crypto.subtle.exportKey('raw',key.publicKey)))}
 async function request(path,data={},opts={}){
@@ -32,7 +33,7 @@ async function confirm(p=proof){return request('proof',{confirm:true,proof:p})}
 const claims=t=>JSON.parse(Buffer.from(t.split('.')[1],'base64url'));
 const statusData=t=>({challengeId:claims(t).challengeId,listingId:LISTING,listingRevision:1,publicProfileHash:profile});
 before(async()=>{
- db=new PGlite();await db.exec(fixture);await db.exec(await read('./001-link-registry.sql'));
+ db=new PGlite();await db.exec(fixture);await db.exec(await read('./001-link-registry.sql'));await db.exec(await read('./002-private-guide.sql'));
  let n=now();
  await db.query('INSERT INTO anna_commerce_provisioning.pilot_scopes(organization,store,active) VALUES($1,$2,true)',[ORG,STORE]);
  await db.query("SELECT anna_commerce_provisioning.register_installation($1,$2,$3,$4)",[ORG,STORE,INSTANCE,MASTER]);
@@ -63,5 +64,20 @@ test('minimal status projection, wrong profile denied',async()=>{const r=await r
 test('withdrawal between proof-context and accept does not reactivate',async()=>{const fresh=await issue(),p=await makeProof(fresh);let intervened=false;const race=makeHandler({createRegistry:()=>async(s,op,d)=>{if(op==='accept'&&!intervened){intervened=true;consentRev=await ownerConsent(OWNER,false)}return run(op,d,s)}});const r=await request('proof',{confirm:true,proof:p},{worker:race});assert.equal(r.status,409);assert.equal((await db.query("SELECT count(*)::int AS n FROM anna_commerce_guia_link.bindings WHERE status='verified'")).rows[0].n,0)});
 test('new independent consent and key rotation',async()=>{await setLocal();consentRev=await ownerConsent();assert.equal((await enroll()).keyRevision,2);assert.equal((await confirm(proof)).status,409);token=await issue();proof=await makeProof();assert.equal((await confirm()).status,200)});
 test('closing and reopening pilot does not resurrect a challenge',async()=>{const oldToken=token;await db.exec('UPDATE anna_commerce_guia_link.pilots SET enabled=false');await db.exec('UPDATE anna_commerce_guia_link.pilots SET enabled=true');assert.equal((await request('status',statusData(oldToken))).status,409);assert.equal((await confirm(proof)).status,409);token=await issue();proof=await makeProof();assert.equal((await confirm()).status,200)});
+test('private Guia read, independent identity and stale command protection',async()=>{
+ const scopedQueries=role=>Object.fromEntries(Object.entries(queries((q,a)=>db.query(q,a))).map(([name,fn])=>[name,(...args)=>callAs(role,()=>fn(...args))]));
+ const bridge=makeGuideBridge({consentRegistry:()=>scopedQueries('anna_commerce_guia_consent'),readRegistry:()=>scopedQueries('anna_commerce_guia_reader')});
+ const guideEnv={...env,GUIDE_LINK_HOMOLOGATION:'true',MASTER_AUTH:{fetch:async r=>Response.json(new URL(r.url).pathname==='/v1/auth/verify'?{authenticated:true,user_id:OWNER}:new URL(r.url).pathname==='/v1/admin/authorize'?{authenticated:true,admin_authorized:false}:{authorized:true,institutions:[{id:ORG,role:'institution_admin'}]})}};
+ const guideCall=async(path,data,e=guideEnv)=>{const r=await bridge.fetch(new Request('https://private.test/v1/guide/'+path,{method:'POST',headers:{Origin:'https://guia.annaone.com.br','Authorization':'Bearer aaa.bbb.ccc','Content-Type':'application/json'},body:canonical(data)}),e);return {status:r.status,data:await r.json()}};
+ const d={bindingId:claims(token).challengeId,listingId:LISTING,listingRevision:1,publicProfileHash:profile};
+ assert.equal((await guideCall('status',d)).data.binding.status,'installation_verified_pilot');
+ assert.equal((await guideCall('status',{...d,publicProfileHash:'b'.repeat(64)})).data.binding,null);
+ assert.equal((await guideCall('status',d,{...guideEnv,GUIDE_LINK_HOMOLOGATION:'false'})).status,503);
+ assert.equal((await guideCall('revision',{})).data.revision,consentRev);
+ const stale={approved:true,expectedRevision:consentRev,localRevision:consentRev,expiresAt:now()+300,fingerprint,listingId:LISTING,listingRevision:1,publicProfileHash:profile,publicStoreAlias:'Fictício São João'};
+ assert.equal((await guideCall('consent',stale)).status,409);
+ await assert.rejects(callAs('anna_commerce_guia_reader',()=>db.query('SELECT * FROM anna_commerce_guia_link.bindings')),/permission denied/);
+ await assert.rejects(callAs('anna_commerce_guia_consent',()=>db.query('SELECT anna_commerce_guia_link.owner_consent($1,$2,$3,$4,0,$5,1,$6,$7,$8,$9,true)',[ORG,STORE,INSTANCE,OWNER,LISTING,profile,'Fictício',fingerprint,now()+500])),/permission denied/);
+});
 test('upstream grant replacement invalidates prior binding',async()=>{await db.query("SELECT anna_commerce_provisioning.record_grant($1,$2,$3,$4,1,$5,$6,$7,'lab-key',$8)",[ORG,STORE,INSTANCE,MASTER,crypto.randomUUID(),now(),now()+800,'b'.repeat(64)]);assert.equal((await request('status',statusData(token))).status,409);assert.equal((await confirm()).status,409)});
 test('closed pilot denies all access and preserves audit',async()=>{await db.exec('UPDATE anna_commerce_guia_link.pilots SET enabled=false');assert.equal((await request('context')).status,409);assert.ok((await db.query('SELECT count(*)::int AS n FROM anna_commerce_guia_link.events')).rows[0].n>=9);await assert.rejects(callAs('anna_commerce_guia_master',()=>db.exec('DELETE FROM anna_commerce_guia_link.events')),/permission denied/)});

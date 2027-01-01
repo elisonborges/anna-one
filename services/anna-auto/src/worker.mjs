@@ -10,7 +10,7 @@ import {listContracts,mutateContract} from './contracts.mjs';
 import {listTeam,mutateTeam,mutateLabor} from './team.mjs';
 import {listParts,savePart,togglePart,importReference} from './parts.mjs';
 import {listQuoteLinks,issueQuoteLink,revokeQuoteLink,privateQuoteView,privateQuoteDecision} from './quote-links.mjs';
-const ORIGIN='https://annaone.com.br',CENTRAL='https://anna-one-auditoria.elisonborg.workers.dev',VERSION='0.0.12';
+const ORIGIN='https://annaone.com.br',CENTRAL='https://anna-one-auditoria.elisonborg.workers.dev',VERSION='0.0.13';
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':ORIGIN,'Vary':'Origin','X-Content-Type-Options':'nosniff'};
 const send=(d,s=200)=>new Response(JSON.stringify(d),{status:s,headers});
 const scope=(sql,o)=>sql`SELECT set_config('anna_auto.organization_id',${o},true)`,lock=(sql,o)=>sql`SELECT pg_advisory_xact_lock(hashtext(${o}))`;

@@ -1,0 +1,2 @@
+# AnnA Auto 0.0.14 — Perfis da oficina
+Prévia Master com projeções de dados distintas para proprietário, recepção, mecânico vinculado e caixa. Consulta de equipe por identidade Portal e vínculo versionado por estabelecimento preparada; requer autorização individual central efetiva e liberação global explícita, desativada nesta versão. Não permite mutações como equipe, autorização comercial, cobranças ou acesso de pessoas reais. Migração 009 aditiva. Os vínculos de acesso não fazem parte de arquivos operacionais de recuperação.

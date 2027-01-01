@@ -4,7 +4,17 @@ const condition={ok:'Sem avaria aparente',damage:'Com avaria aparente',not_check
 function select(values,value){const x=e('select');x.append(...Object.entries(values).map(([k,v])=>new Option(v,k)));x.value=value;return x}
 function label(t,x){const l=e('label',t);l.append(x);return l}
 function button(t,fn){const b=e('button',t);b.type='button';b.className='secondary';b.onclick=fn;return b}
-const jsonData=canvas=>{for(const q of [.66,.5,.35,.2]){const data=canvas.toDataURL('image/jpeg',q).split(',')[1];if(data&&data.length<=16000)return data}throw Error('Imagem muito detalhada. Selecione outra imagem fictícia.')};
+// Chromium canvas embeds an ICC profile (APP2); remove metadata instead of accepting it on the server.
+function cleanJpeg(raw){
+ const src=atob(raw),parts=[src.slice(0,2)];let pos=2;
+ if(src.charCodeAt(0)!==255||src.charCodeAt(1)!==216)throw Error('Formato de imagem não confirmado.');
+ while(pos<src.length-2){const start=pos;if(src.charCodeAt(pos++)!==255)break;while(src.charCodeAt(pos)===255)pos++;const marker=src.charCodeAt(pos++),len=src.charCodeAt(pos)*256+src.charCodeAt(pos+1);
+  if(len<2||pos+len>src.length-2)break;
+  if(marker===218){parts.push(src.slice(start));return btoa(parts.join(''))}
+  if(!(marker>=225&&marker<=239||marker===254))parts.push(src.slice(start,pos+len));pos+=len;
+ }throw Error('Formato de imagem não confirmado.');
+}
+const jsonData=canvas=>{for(const q of [.66,.5,.35,.2]){const data=cleanJpeg(canvas.toDataURL('image/jpeg',q).split(',')[1]);if(data&&data.length<=16000)return data}throw Error('Imagem muito detalhada. Selecione outra imagem fictícia.')};
 async function compress(file){if(!file||file.size>10000000||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('Selecione uma imagem JPG, PNG ou WebP até 10 MB.');const bitmap=await createImageBitmap(file);try{const scale=Math.min(1,480/Math.max(bitmap.width,bitmap.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.floor(bitmap.width*scale));c.height=Math.max(1,Math.floor(bitmap.height*scale));const x=c.getContext('2d',{alpha:false});x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(bitmap,0,0,c.width,c.height);return jsonData(c)}finally{bitmap.close()}}
 function sample(){const c=document.createElement('canvas');c.width=360;c.height=210;const x=c.getContext('2d',{alpha:false});x.fillStyle='#f1f5f9';x.fillRect(0,0,360,210);x.fillStyle='#0c2646';x.fillRect(64,92,230,56);x.fillStyle='#198dff';x.fillRect(105,55,130,50);x.fillStyle='#243347';for(const a of [107,252]){x.beginPath();x.arc(a,149,17,0,Math.PI*2);x.fill()}x.font='bold 19px Arial';x.fillText('VISTORIA FICTÍCIA',83,30);return jsonData(c)}
 function picture(raw){const x=e('img');x.alt='Evidência fictícia da vistoria';x.className='inspection-photo';x.src='data:image/jpeg;base64,'+raw;return x}

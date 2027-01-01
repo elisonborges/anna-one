@@ -117,5 +117,5 @@ export function workshopUi({getUnit,submit,submitLink,getHandoff,canWrite,openIn
  }
  function controls(){for(const x of root.querySelectorAll('button,input,select'))x.disabled=!canWrite()||x.dataset.requiresComplete==='true';choice.disabled=!state?.intakes?.length}
  choice.onchange=()=>{current=choice.value;paint()};
- return {render,controls,clear};
+ return {render,controls,clear,select:id=>{if((state?.intakes||[]).some(x=>x.id===id)){current=id;choice.value=id;paint()}}};
 }

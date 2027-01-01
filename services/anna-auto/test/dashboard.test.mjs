@@ -1,0 +1,8 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {dashboard} from '../../../app/auto/dashboard-model.mjs';import {expectedDate} from '../src/forecasts.mjs';
+test('painel separa filas, atraso e encerrados, e invalida estimativa na reabertura',()=>{
+ const state={intakes:[{id:'a',code:'AU-A',vehicleId:'v',createdAt:'2027-01-01T10:00:00Z'},{id:'b',code:'AU-B',vehicleId:'v',createdAt:'2027-01-01T11:00:00Z'},{id:'c',code:'AU-C',vehicleId:'v',createdAt:'2027-01-01T12:00:00Z'},{id:'d',code:'AU-D',vehicleId:'v',createdAt:'2027-01-01T13:00:00Z'}],vehicles:[{id:'v',plate:'TESTE-0001'}]},w=(id,status,revision=1,action='open')=>({intakeId:id,revision,action,snapshot:{order:{code:'OS-'+id,status,box:status==='working'?1:null}}});
+ const now=Date.parse('2027-01-02T12:00:00Z'),future='2027-01-03T12:00:00Z',past='2027-01-01T12:00:00Z',f=(id,expectedAt,workshopRevision=1)=>({intakeId:id,revision:1,workshopRevision,expectedAt});
+ const d=dashboard(state,[w('a','working'),w('b','ready'),w('c','canceled'),w('d','waiting',2,'reopen_os')],[f('a',past),f('b',past),f('c',past),f('d',future)],now);
+ assert.deepEqual(d.counts,{waiting:1,working:1,late:1,ready:1,closed:1,active:3});assert.equal(d.rows[0].id,'a');assert.equal(d.rows.find(x=>x.id==='d').stale,true);assert.equal(d.rows.find(x=>x.id==='b').expectedAt,null);
+ assert.equal(dashboard(state,null,[],now),null);assert.equal(expectedDate('2027-01-03','10:30',()=>new Date(now)),'2027-01-03T13:30:00.000Z');assert.throws(()=>expectedDate('2027-02-31','10:30',()=>new Date(now)));assert.throws(()=>expectedDate('2027-01-01','10:30',()=>new Date(now)));
+});

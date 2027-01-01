@@ -1,5 +1,5 @@
 import {sealArchive,openArchive,summarizeArchive} from '../../../shared/commercial-core/auto-archive.mjs';import {test,after} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';import {PGlite} from '@electric-sql/pglite';import {makeWorker} from '../src/worker.mjs';import {inspectDraft} from '../../anna-gestao-comercial/web/commercial-draft.mjs';
-const db=await PGlite.create();await db.exec(await fs.readFile(new URL('../db/migrations/001_foundation.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/002_workshop.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/003_quote_links.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/004_parts.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/005_aftercare.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/006_team.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/007_fleet_contracts.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/008_institutional.sql',import.meta.url),'utf8'));await db.exec("CREATE ROLE runtime NOLOGIN NOBYPASSRLS; GRANT USAGE ON SCHEMA anna_auto TO runtime; GRANT SELECT,INSERT ON ALL TABLES IN SCHEMA anna_auto TO runtime; GRANT UPDATE(active,version) ON anna_auto.units TO runtime; GRANT UPDATE(status,version) ON anna_auto.pilot_appointments TO runtime; GRANT UPDATE(revoked_at,consumed_at,decision,decision_event_id) ON anna_auto.pilot_quote_links TO runtime; SET ROLE runtime");
+const db=await PGlite.create();await db.exec(await fs.readFile(new URL('../db/migrations/001_foundation.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/002_workshop.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/003_quote_links.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/004_parts.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/005_aftercare.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/006_team.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/007_fleet_contracts.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/008_institutional.sql',import.meta.url),'utf8'));await db.exec(await fs.readFile(new URL('../db/migrations/009_staff_grants.sql',import.meta.url),'utf8'));await db.exec("CREATE ROLE runtime NOLOGIN NOBYPASSRLS; GRANT USAGE ON SCHEMA anna_auto TO runtime; GRANT SELECT,INSERT ON ALL TABLES IN SCHEMA anna_auto TO runtime; GRANT UPDATE(active,version) ON anna_auto.units TO runtime; GRANT UPDATE(status,version) ON anna_auto.pilot_appointments TO runtime; GRANT UPDATE(revoked_at,consumed_at,decision,decision_event_id) ON anna_auto.pilot_quote_links TO runtime; SET ROLE runtime");
 const sql=(strings,...values)=>{const text=strings.reduce((s,x,i)=>s+(i?'$'+i:'')+x,'');return {text,values,then:(ok,no)=>db.query(text,values).then(r=>ok(r.rows),no)}};sql.transaction=queries=>db.transaction(async tx=>{const rows=[];for(const q of queries)rows.push((await tx.query(q.text,q.values)).rows);return rows});
 const org='10000000-0000-4000-8000-000000000001',actor='10000000-0000-4000-8000-000000000002',other='10000000-0000-4000-8000-000000000003',unit=crypto.randomUUID(),customer=crypto.randomUUID(),fleet=crypto.randomUUID(),vehicle=crypto.randomUUID(),appointment=crypto.randomUUID();let principal='master',touches=0,rateOk=true;
 const env={DATABASE_URL:'fixture',QUOTE_LIMIT:{limit:async()=>({success:rateOk})},PILOT_ORGANIZATION_ID:org,MASTER_AUTH:{fetch:async req=>{const path=new URL(req.url).pathname;return Response.json(path==='/v1/auth/verify'?{authenticated:principal!=='invalid',user_id:actor}:path==='/v1/admin/authorize'?{authenticated:true,admin_authorized:['master','wrong-org'].includes(principal)}:{items:[{id:principal==='wrong-org'?other:org,status:'active',parent_institution_id:null}]})}}};
@@ -9,8 +9,8 @@ const api=(path,p)=>call('/v1/admin/'+path,p);const j=async(path,p)=>{const r=aw
 const u={id:unit,name:'Oficina fictícia piloto',profile:'mixed',boxes:2},c={unitId:unit,id:customer,label:'Cliente fictício 001',kind:'company'},f={unitId:unit,id:fleet,customerId:customer,label:'Frota fictícia 001',costCenter:'CC-001'},v={unitId:unit,id:vehicle,customerId:customer,fleetId:fleet,plate:'TESTE-0001',vehicleType:'car',brand:'Marca exemplo',model:'Modelo exemplo',modelYear:2024,odometer:1000},a={unitId:unit,id:appointment,vehicleId:vehicle,day:'2027-01-05',start:720,end:750,box:1,category:'evaluation'};
 test('Portal Master, origem e tenant antes de tocar banco; dados públicos bloqueados',async()=>{for(const [r,status] of [['invalid',401],['teacher',403],['wrong-org',403]]){principal=r;const n=touches;assert.equal((await api('units')).status,status);assert.equal(touches,n)}principal='master';assert.equal((await call('/v1/admin/units',null,{Authorization:''})).status,401);assert.equal((await call('/v1/admin/units',null,{Origin:'https://evil.invalid'})).status,403);assert.equal((await call('/v1/public/vehicles')).status,404);assert.equal((await call('/health/db')).status,200);});
 test('matriz de segurança de todas as rotas administrativas antes do banco',async()=>{
- const reads=['units','state','workshop-events','parts','commerce-draft','aftercare-events','team','contracts','institutional','backup'];
- const writes=['unit','activate','customer','fleet','vehicle','appointment','cancel','intake','workshop','quote-link-issue','quote-link-revoke','part-save','part-toggle','stock-reference','aftercare','team-save','team-toggle','labor','contract-save','contract-close','contract-service','institutional-case','institutional-billing'];
+ const reads=['units','state','workshop-events','parts','commerce-draft','aftercare-events','team','contracts','institutional','backup','profile-preview','staff-grants'];
+ const writes=['unit','activate','customer','fleet','vehicle','appointment','cancel','intake','workshop','quote-link-issue','quote-link-revoke','part-save','part-toggle','stock-reference','aftercare','team-save','team-toggle','labor','contract-save','contract-close','contract-service','institutional-case','institutional-billing','staff-grant'];
  for(const [method,paths] of [['GET',reads],['POST',writes]])for(const path of paths){
   const p=method==='POST'?{}:undefined;
   for(const [role,code] of [['invalid',401],['teacher',403],['wrong-org',403]]){principal=role;const n=touches;assert.equal((await api(path,p)).status,code,path+' '+role);assert.equal(touches,n)}
@@ -227,6 +227,39 @@ test('equipe versionada, atribuição de item, pausas, custo, exclusão de conco
  clockValue=new Date('2027-01-05T15:00:00Z');
 });
 
+test('prévia Master de quatro perfis com projeções segregadas, sem habilitar conta',async()=>{
+ const staff=Object.values(Object.fromEntries((await j('team?unit='+unit)).staff.map(x=>[x.professionalId,x]))).find(x=>x.active);
+ const fetchRole=(role,professional)=>j('profile-preview?unit='+unit+'&role='+role+(professional?'&professional='+professional:''));
+ const owner=await fetchRole('owner'),recep=await fetchRole('reception'),cash=await fetchRole('cashier'),mechanic=await fetchRole('mechanic',staff.professionalId);
+ assert.equal(owner.preview,true);assert.equal(owner.readOnly,true);assert.equal(owner.staffWrites,false);assert.ok(owner.data.reception.length);assert.ok(owner.data.cashier.length);
+ assert.equal(recep.data.cashier.length,0);assert.ok(recep.data.reception.length);assert.ok(recep.data.appointments.length);assert.equal(recep.data.mechanics.length,0);assert.ok(!JSON.stringify(recep.data).includes('totalCents'));
+ assert.equal(cash.data.reception.length,0);assert.equal(cash.data.appointments.length,0);assert.ok(cash.data.cashier.every(x=>['ready','delivered'].includes(x.status)&&Object.keys(x).length===3));
+ assert.equal(mechanic.data.reception.length,0);assert.equal(mechanic.data.cashier.length,0);assert.ok(mechanic.data.mechanics.every(x=>Object.keys(x).every(k=>['assignment_id','code','title','item_index','status'].includes(k))));
+ assert.equal((await api('profile-preview?unit='+unit+'&role=master')).status,400);
+ assert.equal((await api('profile-preview?unit='+unit+'&role=mechanic&professional='+other)).status,403);
+ const g=await j('staff-grants?unit='+unit);assert.equal(g.enabled,false);assert.equal(g.grants.length,0);
+ assert.equal((await call('/v1/staff/workspace')).status,403);assert.equal((await api('staff-grant',{})).status,403);
+});
+test('vínculo Portal individual, consulta limitada e revogação em laboratório',async()=>{
+ const old=env.MASTER_AUTH,sub=crypto.randomUUID(),email='reception@example.invalid',id=crypto.randomUUID();let permitted=true,memberOrg=org;
+ try{
+ env.PILOT_STAFF_ENABLED='true';
+ env.MASTER_AUTH={fetch:async req=>{const u=new URL(req.url),p=u.pathname;
+ if(p==='/v1/auth/verify')return Response.json({authenticated:true,user_id:principal==='master'?actor:sub});
+ if(p==='/v1/admin/authorize')return Response.json({authenticated:true,admin_authorized:principal==='master'});
+ if(p==='/v1/admin/institutions')return Response.json({items:[{id:org,status:'active',parent_institution_id:null}]});
+ if(p==='/v1/admin/user-modules')return Response.json({institution_id:org,institution_status:'active',user:{id:sub,email,role:'operator',active:true},modules:[{code:'anna-auto',status:'available',effective:permitted,user_enabled:permitted,institution_enabled:true}]});
+ if(p==='/v1/institution/me')return Response.json({authorized:true,institutions:[{id:memberOrg,role:'operator'}],modules:permitted?[{code:'anna-auto'}]:[]});
+ return new Response(null,{status:404});}};
+ const p={id,grantId:id,unitId:unit,revision:0,email,role:'reception',professionalId:null};
+ permitted=false;assert.equal((await api('staff-grant',p)).status,403);permitted=true;
+ await j('staff-grant',p);assert.equal((await j('staff-grant',p)).replayed,true);
+ principal='staff';const r=await call('/v1/staff/workspace');assert.equal(r.status,200);const d=await r.json();assert.equal(d.preview,false);assert.equal(d.role,'reception');assert.equal(d.staffWrites,false);assert.equal(d.data.cashier.length,0);
+ assert.equal((await call('/v1/staff/workspace',{})).status,405);assert.equal((await api('units')).status,403);
+ memberOrg=other;assert.equal((await call('/v1/staff/workspace')).status,403);memberOrg=org;permitted=false;assert.equal((await call('/v1/staff/workspace')).status,403);permitted=true;
+ principal='master';await j('staff-grant',{id:crypto.randomUUID(),grantId:id,unitId:unit,revision:1});principal='staff';assert.equal((await call('/v1/staff/workspace')).status,403);
+ }finally{principal='master';env.MASTER_AUTH=old;delete env.PILOT_STAFF_ENABLED;}
+});
 test('contrato de frota, vigência, teto, OS entregue única, encerramento e isolamento',async()=>{
  const id=crypto.randomUUID(),c0={id,contractId:id,unitId:unit,fleetId:fleet,label:'Contrato fictício 1',startsOn:'2026-01-01',endsOn:'2028-01-01',ceilingCents:20000,intervalDays:90,intervalKm:5000};
  assert.equal((await api('contract-save',{...c0,endsOn:'2026-02-30'})).status,400);

@@ -1,0 +1,31 @@
+name: AnnA One — conferência bilateral em laboratório
+on:
+  pull_request:
+    paths:
+      - 'tools/commercial-bridge-lab/**'
+      - 'services/anna-barber/src/readiness.mjs'
+      - 'services/anna-auto/src/materials.mjs'
+      - 'shared/commercial-core/food-order.mjs'
+      - 'services/anna-gestao-comercial/web/commercial-draft.mjs'
+      - '.github/workflows/commercial-bridge-lab.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/commercial-bridge-lab/**'
+      - 'services/anna-barber/src/readiness.mjs'
+      - 'services/anna-auto/src/materials.mjs'
+      - 'shared/commercial-core/food-order.mjs'
+      - 'services/anna-gestao-comercial/web/commercial-draft.mjs'
+      - '.github/workflows/commercial-bridge-lab.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tools/commercial-bridge-lab/bridge.test.mjs services/anna-gestao-comercial/tests/commercial-draft.mjs

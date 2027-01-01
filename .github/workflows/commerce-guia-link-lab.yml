@@ -1,0 +1,35 @@
+name: AnnA One — identidade Commerce Guia em laboratório
+on:
+  pull_request:
+    paths:
+      - 'tools/commerce-guia-link-lab/**'
+      - '.github/workflows/commerce-guia-link-lab.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/commerce-guia-link-lab/**'
+      - '.github/workflows/commerce-guia-link-lab.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-link:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.11', '3.12']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: tools/commerce-guia-link-lab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest -v

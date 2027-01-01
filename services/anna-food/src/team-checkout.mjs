@@ -15,9 +15,28 @@ export async function teamScope(req,env,sql,u){
  const auth=await centralGet(req,env,'/v1/auth/verify');if(auth.authenticated!==true||!uuid(auth.user_id))fail(401,'Sessão inválida.');
  const me=await centralGet(req,env,'/v1/institution/me');if(me.authorized!==true||!Array.isArray(me.institutions)||me.institutions.length!==1||me.institutions[0].id!==o||!me.modules?.some(m=>m.code==='anna-food'))fail(403,'Módulo não liberado pelo Portal.');
  if(u!==null&&!uuid(u))fail(400,'Selecione o estabelecimento.');
- const [,rows]=await sql.transaction([scope(sql,o),sql`SELECT g.unit_id AS "unitId",g.role FROM anna_food.pilot_team_grants g JOIN anna_food.units u ON u.organization_id=g.organization_id AND u.id=g.unit_id JOIN anna_food.menu_revisions m ON m.organization_id=u.organization_id AND m.unit_id=u.id AND m.revision=u.current_revision WHERE g.organization_id=${o}::uuid AND g.subject_id=${auth.user_id}::uuid AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp() AND u.active AND NOT u.public_enabled AND u.slug LIKE 'cozinha-ficticia-%' AND m.document->>'name' ILIKE '%fictícia%' AND (${u}::uuid IS NULL OR u.id=${u}::uuid) ORDER BY g.granted_at DESC LIMIT 50`]);
- if(!rows.length)fail(403,'Nenhum acesso individual ativo para esta unidade.');
+ const [,rows]=await sql.transaction([scope(sql,o),sql`SELECT g.unit_id AS "unitId",g.role,g.granted_at::text AS "grantStamp" FROM anna_food.pilot_team_grants g JOIN anna_food.units u ON u.organization_id=g.organization_id AND u.id=g.unit_id JOIN anna_food.menu_revisions m ON m.organization_id=u.organization_id AND m.unit_id=u.id AND m.revision=u.current_revision WHERE g.organization_id=${o}::uuid AND g.subject_id=${auth.user_id}::uuid AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp() AND u.active AND NOT u.public_enabled AND u.slug LIKE 'cozinha-ficticia-%' AND m.document->>'name' ILIKE '%fictícia%' AND (${u}::uuid IS NULL OR u.id=${u}::uuid) ORDER BY g.granted_at DESC LIMIT 51`]);
+ if(!rows.length||rows.length>50||new Set(rows.map(x=>x.unitId)).size!==rows.length||rows.some(x=>!roles.includes(x.role)||typeof x.grantStamp!=='string'))fail(403,'Nenhum acesso individual inequívoco para esta unidade.');
  return {organizationId:o,subject:auth.user_id,role:rows[0].role,unitId:rows[0].unitId,grants:rows};
+}
+// A grant checked during routing is not sufficient for a later database mutation.
+// Serialize each delegated operation with grant/revoke and unit updates; the
+// exact grant timestamp prevents a revoked and recreated grant from reviving it.
+export function guardedTeamSql(sql,s){
+ const allowed=JSON.stringify(s.grants),o=s.organizationId;
+ const guarded=(...args)=>sql(...args);
+ guarded.transaction=async queries=>{
+  const check=sql`SELECT 1/(CASE WHEN jsonb_array_length(${allowed}::jsonb)>0 AND NOT EXISTS(
+    SELECT 1 FROM jsonb_to_recordset(${allowed}::jsonb) AS a("unitId" uuid,role text,"grantStamp" timestamptz)
+    WHERE NOT EXISTS(SELECT 1 FROM anna_food.pilot_team_grants g
+     JOIN anna_food.units u ON u.organization_id=g.organization_id AND u.id=g.unit_id
+     JOIN anna_food.menu_revisions m ON m.organization_id=u.organization_id AND m.unit_id=u.id AND m.revision=u.current_revision
+     WHERE g.organization_id=${o}::uuid AND g.unit_id=a."unitId" AND g.subject_id=${s.subject}::uuid AND g.role=a.role AND g.granted_at=a."grantStamp"
+      AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp() AND u.active AND NOT u.public_enabled AND u.slug LIKE 'cozinha-ficticia-%' AND m.document->>'name' ILIKE '%fictícia%')
+  ) THEN 1 ELSE 0 END) AS authorized`;
+  try{const r=await sql.transaction([queries[0],lock(sql,o),check,...queries.slice(1)]);return [r[0],...r.slice(3)]}catch(e){if(e?.code==='22012')fail(403,'Vínculo ou acesso à unidade encerrado. Atualize pelo Portal.');throw e;}
+ };
+ return guarded;
 }
 export async function teamCatalog(sql,s){const o=s.organizationId,allowed=JSON.stringify(s.grants);const [,rows]=await sql.transaction([scope(sql,o),sql`SELECT u.id,u.slug,u.current_revision AS revision,u.active,u.public_enabled AS "publicEnabled",m.document AS menu,a.role FROM anna_food.units u JOIN anna_food.menu_revisions m ON m.organization_id=u.organization_id AND m.unit_id=u.id AND m.revision=u.current_revision JOIN jsonb_to_recordset(${allowed}::jsonb) AS a("unitId" uuid,role text) ON a."unitId"=u.id WHERE u.organization_id=${o}::uuid AND u.active AND NOT u.public_enabled AND EXISTS(SELECT 1 FROM anna_food.pilot_team_grants g WHERE g.organization_id=u.organization_id AND g.unit_id=u.id AND g.subject_id=${s.subject}::uuid AND g.role=a.role AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp())`]);return {role:'team',units:rows.map(x=>({...x,menu:{name:x.menu.name,items:x.role==='waiter'?x.menu.items:[]}})),publicOrders:false};}
 export async function listGrants(sql,s,u){if(!uuid(u))fail(400,'Selecione a unidade.');const o=s.organizationId;const [,r]=await sql.transaction([scope(sql,o),sql`SELECT subject_id AS "subjectId",role,granted_at AS "grantedAt",expires_at AS "expiresAt",revoked_at AS "revokedAt",revoked_at IS NULL AND expires_at>clock_timestamp() AS active FROM anna_food.pilot_team_grants WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid ORDER BY granted_at DESC LIMIT 100`]);return {grants:r,publicOrders:false};}

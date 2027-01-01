@@ -88,7 +88,7 @@ const centralFixture={...env,PILOT_PROFESSIONAL_ENABLED:'true',MASTER_AUTH:{fetc
  if(u.pathname==='/v1/admin/authorize')return Response.json({authenticated:true,admin_authorized:!isProf});
  if(u.pathname==='/v1/admin/institutions')return Response.json({items:[{id:org,status:'active',parent_institution_id:null}]});
  if(u.pathname==='/v1/institution/me')return Response.json({authorized:true,institutions:[{id:org,role:'member'}],modules:[{code:'anna-barber'}]});
- if(u.pathname==='/v1/admin/user-modules')return Response.json({institution_id:org,institution_status:'active',user:{id:profSubject,email:'profissional@example.invalid',role:'member',active:true},modules:[{code:'anna-barber',effective:true}]});
+ if(u.pathname==='/v1/admin/user-modules')return Response.json({institution_id:org,institution_status:'active',user:{id:profSubject,email:'profissional@example.invalid',role:'member',active:true},modules:[{code:'anna-barber',status:'available',effective:true,user_enabled:true,institution_enabled:true}]});
  return Response.json({}, {status:404});}}};
 const journeyCall=(path,body,auth=token,e=centralFixture)=>worker.fetch(new Request('https://fixture.invalid'+path,{method:body?'POST':'GET',headers:{...(auth?{Authorization:auth}:{}),Origin:'https://annaone.com.br',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined}),e);
 test('admin journey lifecycle is explicit, idempotent and immutable',async()=>{
@@ -106,6 +106,8 @@ test('professional account is linked, self-only, requires current portal entitle
  const p2='77777777-7777-4777-8777-777777777777',lp='/v1/admin/professional-link',self='/v1/professional/journey',b={unitId:unit,professionalId:p2,email:'profissional@example.invalid',active:true,revision:0};
  assert.equal((await journeyCall(self,null,profToken,{...centralFixture,PILOT_PROFESSIONAL_ENABLED:'false'})).status,403);
  assert.equal((await journeyCall(self,null,profToken)).status,403);
+ const deniedGrant={...centralFixture,MASTER_AUTH:{fetch:async req=>new URL(req.url).pathname==='/v1/admin/user-modules'?Response.json({institution_id:org,institution_status:'active',user:{id:profSubject,email:'profissional@example.invalid',role:'member',active:true},modules:[]}):centralFixture.MASTER_AUTH.fetch(req)}};
+ assert.equal((await journeyCall(lp,b,token,deniedGrant)).status,403);
  let r=await journeyCall(lp,b);assert.equal(r.status,200,await r.clone().text());
  const d=await (await journeyCall(self,null,profToken)).json();assert.equal(d.name,'Outra profissional');assert.equal(d.link,undefined);
  assert.equal((await journeyCall('/v1/admin/catalog',null,profToken)).status,403);
@@ -508,4 +510,32 @@ test('Web Push contractor option and guest opt-in; shared reminder claim, no dup
  const rem=(await db.query("SELECT booking_id,state,channel FROM anna_barber.automatic_reminders WHERE unit_id=$1 AND channel='push'",[u])).rows;assert.equal(rem.length,1);assert.equal(rem[0].booking_id,one.id);assert.equal(rem[0].state,'accepted');
  const list=await(await call('/v1/admin/reminders?unitId='+u)).json();assert(!JSON.stringify(list).includes(subscription.endpoint));assert(!JSON.stringify(list).includes(subscription.auth));
  await enroll(four);await savePushAutomatic(sql,{organizationId:org},{unitId:u,enabled:false,revision:2},cfg);assert.equal((await g(one,'status')).available,false);assert.equal((await g(four,'status')).state,'revoked');assert.equal((await db.query('SELECT endpoint FROM anna_barber.push_reminder_subscriptions WHERE booking_id=$1',[four.id])).rows[0].endpoint,null);
+});
+
+test('Beauty: revogação e renovação concorrente de sessão bloqueiam leituras e gravação',async()=>{
+ const u2=crypto.randomUUID(),p=crypto.randomUUID(),directEnv={...env,PILOT_DIRECT_PROFESSIONAL_ENABLED:'true',BOOKING_LIMIT:{limit:async()=>({success:true})}};
+ assert.equal((await call('/v1/admin/units',{...u,id:u2,slug:'auditoria-beauty',name:'Salão fictício auditoria',revision:0})).status,200);
+ assert.equal((await call('/v1/admin/professionals',{id:p,unitId:u2,name:'Profissional fictício auditoria',active:true,revision:0})).status,200);
+ const run=(path,body,auth=null)=>worker.fetch(new Request('https://fixture.invalid'+path,{method:body?'POST':'GET',headers:{'CF-Connecting-IP':'192.0.2.1',Origin:'https://annaone.com.br',...(auth?{Authorization:auth}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined}),directEnv);
+ const adminRead=async()=>{const r=await run('/v1/admin/journey?unitId='+u2+'&professionalId='+p,null,token);assert.equal(r.status,200);return r.json()};
+ const invite=async revision=>{const r=await run('/v1/admin/professional-invite',{unitId:u2,professionalId:p,kind:'phone',contact:'86999999999',revision},token);assert.equal(r.status,201,await r.clone().text());return r.json()};
+ const activate=async revision=>{const d=await invite(revision),r=await run('/v1/professional/redeem',{invite:d.invite,kind:'phone',contact:'86999999999'});assert.equal(r.status,200);return 'Bearer '+(await r.json()).token};
+ const orig=sql.transaction;
+ async function race(path,payload,mode){
+  const prev=await adminRead(),session=await activate(prev.link?.revision||0),active=await adminRead();let fired=false;
+  sql.transaction=async qs=>{const out=await orig(qs);if(!fired&&qs.some(q=>q.query.includes('AS "linkRevision"')&&q.query.includes("l.access_mode='direct'"))){fired=true;
+   if(mode==='replace'){await invite(active.link.revision)}
+   else if(mode==='expired'){await db.query("UPDATE anna_barber.professional_portal_links SET session_expires_at=clock_timestamp()-interval '1 second' WHERE professional_id=$1",[p])}
+   else{const r=await run('/v1/admin/professional-link',{unitId:u2,professionalId:p,email:'',active:false,revision:active.link.revision},token);assert.equal(r.status,200);}
+  }return out};
+  try{const r=await run(path,payload,session);assert.equal(fired,true);assert.equal(r.status,403,await r.clone().text())}finally{sql.transaction=orig}
+ }
+ await race('/v1/professional/journey',{action:'start',revision:0,requestId:crypto.randomUUID()},'revoke');
+ assert.equal((await adminRead()).events.length,0);
+ await race('/v1/professional/queue',null,'replace');
+ await race('/v1/professional/walkin',null,'expired');
+ const before=await adminRead(),session=await activate(before.link.revision);
+ assert.equal((await run('/v1/professional/journey',{action:'start',revision:0,requestId:crypto.randomUUID()},session)).status,200);
+ assert.equal((await adminRead()).events.length,1);
+ console.log('Beauty: 3 revogações/expirações concorrentes bloqueadas e sessão nova válida');
 });

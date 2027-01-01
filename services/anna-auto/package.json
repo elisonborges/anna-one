@@ -1,6 +1,6 @@
 {
   "name": "anna-auto",
-  "version": "0.0.22",
+  "version": "0.0.23",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,4 +15,5 @@
     "playwright-core": "1.66.1"
   }
 }
+
 

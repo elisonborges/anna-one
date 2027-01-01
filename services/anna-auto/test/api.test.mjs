@@ -407,3 +407,56 @@ test('cópia segregada, 25 grupos, duas chaves e abertura em base separada',asyn
 });
 after(()=>db.close());
 
+
+test('operação individual da recepção, administrador, mecânico e caixa: ciclo completo e bloqueios',async()=>{
+ const old=env.MASTER_AUTH,roles=['owner','reception','mechanic','cashier'],users=Object.fromEntries(roles.map(r=>[r,{id:crypto.randomUUID(),email:r+'@example.invalid',role:r==='owner'?'institution_admin':'operator'}]));
+ const u=crypto.randomUUID(),f=crypto.randomUUID(),friend=crypto.randomUUID(),grants={};let who='master',allowed=true;
+ const login=()=>who==='master'?'Bearer x.y.z':'Bearer x.'+Buffer.from(JSON.stringify({sub:users[who].id,email:users[who].email})).toString('base64url')+'.z';
+ const staff=(a,p)=>call('/v1/staff/'+a,p,{Authorization:login()});
+ const ok=async(a,p)=>{const r=await staff(a,p),d=await r.json();assert.equal(r.status,200,JSON.stringify(d));return d;};
+ const make=(extra)=>({unitId:u,id:crypto.randomUUID(),...extra});
+ try{
+  env.PILOT_STAFF_ENABLED='true';env.PILOT_STAFF_OPERATIONS_ENABLED='true';
+  env.MASTER_AUTH={fetch:async req=>{const url=new URL(req.url),p=url.pathname,person=users[who];
+   if(p==='/v1/auth/verify')return Response.json({authenticated:true,user_id:person?.id??actor});
+   if(p==='/v1/admin/authorize')return Response.json({authenticated:true,admin_authorized:who==='master'});
+   if(p==='/v1/admin/institutions')return Response.json({items:[{id:org,status:'active',parent_institution_id:null}]});
+   if(p==='/v1/admin/user-modules'){const user=Object.values(users).find(v=>v.email===url.searchParams.get('email'));return Response.json({institution_id:org,institution_status:'active',user:{...user,active:true},modules:[{code:'anna-auto',status:'available',effective:allowed,user_enabled:allowed,institution_enabled:true}]});}
+   if(p==='/v1/institution/me')return Response.json({authorized:true,institutions:[{id:org,role:person?.role}],modules:allowed?[{code:'anna-auto'}]:[]});
+   return new Response(null,{status:404});
+  }};
+  await j('unit',{id:u,name:'Oficina fictícia operação',profile:'mixed',boxes:2});await j('activate',{id:u,unitId:u,version:1,active:true});
+  for(const r of roles){if(r==='mechanic'){for(const [id,n] of [[f,80],[friend,81]])await j('team-save',{id,professionalId:id,unitId:u,revision:0,label:'Profissional fictício '+n,role:'mechanic',hourlyCents:4000});}const id=crypto.randomUUID();grants[r]=id;await j('staff-grant',{id,grantId:id,unitId:u,revision:0,email:users[r].email,role:r,professionalId:r==='mechanic'?f:null});}
+  who='reception';delete env.PILOT_STAFF_OPERATIONS_ENABLED;assert.equal((await ok('workspace')).staffWrites,false);assert.equal((await staff('customer',make({label:'Cliente fictício 999',kind:'person'}))).status,403);env.PILOT_STAFF_OPERATIONS_ENABLED='true';let ws=await ok('workspace');assert.equal(ws.staffWrites,true);assert.equal(ws.workshop,null);assert.equal(ws.team,null);assert.equal(ws.entries.length,0);
+  const c=make({label:'Cliente fictício 888',kind:'person'}),v=make({customerId:c.id,fleetId:null,plate:'TESTE-0888',vehicleType:'car',brand:'Marca exemplo',model:'Modelo exemplo',modelYear:2024,odometer:1000});await ok('customer',c);await ok('vehicle',v);
+  const ap=make({vehicleId:v.id,day:civilDate(),start:720,end:750,box:1,category:'evaluation'});await ok('appointment',ap);
+  const i=make({vehicleId:v.id,appointmentId:ap.id,category:'evaluation',odometer:1001,checklist:{identificationChecked:true,conditionRecorded:true,accessoriesDeclared:true}});await ok('intake',i);assert.equal((await ok('intake',i)).replayed,true);
+  await ok('inspection-save',make({intakeId:i.id,phase:'receipt',odometer:1001,document:documentFor('receipt'),images:[]}));
+  const w=(action,revision,extra={})=>make({intakeId:i.id,action,revision,...extra});
+  assert.equal((await staff('workshop',w('quote',0,{items:[{code:'service',qty:1,unitCents:7500}]}))).status,403);
+  assert.equal((await staff('customer',{...c,unitId:unit})).status,403);
+  who='owner';ws=await ok('workspace');assert.ok(ws.workshop);assert.ok(ws.team);
+  await ok('workshop',w('quote',0,{items:[{code:'service',qty:1,unitCents:7500},{code:'other',qty:1,unitCents:500}]}));await ok('workshop',w('approve',1));await ok('workshop',w('open',2));await ok('workshop',w('start',3,{box:1}));
+  const ass=(professionalId,itemIndex)=>{const id=crypto.randomUUID();return {id,assignmentId:id,unitId:u,intakeId:i.id,action:'assign',revision:0,workshopRevision:4,itemIndex,professionalId,professionalRevision:1}};
+  const a=ass(f,0),b=ass(friend,1);await ok('labor',a);await ok('labor',b);
+  who='mechanic';ws=await ok('workspace');assert.equal(ws.details,null);assert.equal(ws.workshop,null);assert.equal(ws.team,null);assert.equal(ws.entries.length,1);assert.equal(ws.entries[0].assignmentId,a.id);assert.equal(JSON.stringify(ws).includes('hourlyCents'),false);
+  const labor=(aid,action,revision)=>make({assignmentId:aid,action,revision,workshopRevision:4});
+  assert.equal((await staff('labor',labor(b.id,'start',1))).status,403);
+  assert.equal((await staff('labor',a)).status,403);
+  assert.equal((await staff('workshop',w('task',4,{index:0}))).status,403);
+  const start=labor(a.id,'start',1);await ok('labor',start);assert.equal((await ok('labor',start)).replayed,true);await ok('labor',labor(a.id,'pause',2));await ok('labor',labor(a.id,'resume',3));await ok('labor',labor(a.id,'complete',4));
+  who='owner';await ok('labor',labor(b.id,'start',1));await ok('labor',labor(b.id,'complete',2));await ok('workshop',w('task',4,{index:0}));await ok('workshop',w('task',5,{index:1}));await ok('workshop',w('review',6));
+  who='reception';await ok('inspection-save',make({intakeId:i.id,phase:'delivery',odometer:1001,document:documentFor('delivery'),images:[]}));
+  who='owner';await ok('workshop',w('deliver',7));
+  who='cashier';ws=await ok('workspace');assert.equal(ws.staffWrites,false);assert.equal(ws.details,null);assert.equal(ws.team,null);assert.equal(ws.entries.length,1);
+  const draft=await ok('financial-draft?intake='+i.id);assert.equal(draft.financialDraft.totalCents,8000);assert.equal(draft.canPost,false);assert.equal(draft.paymentStatus,'not_registered');assert.equal(draft.fiscalStatus,'not_issued');
+  assert.equal((await staff('financial-draft?intake='+crypto.randomUUID())).status,403);
+  assert.equal((await staff('intake',i)).status,403);
+  allowed=false;assert.equal((await staff('workspace')).status,403);allowed=true;
+  who='master';await j('staff-grant',{id:crypto.randomUUID(),grantId:grants.mechanic,unitId:u,revision:1});
+  who='mechanic';assert.equal((await staff('labor',start)).status,403);
+  who='master';await j('activate',{id:u,unitId:u,version:2,active:false});who='cashier';assert.equal((await staff('financial-draft?intake='+i.id)).status,403);
+  who='master';for(const r of ['owner','reception','cashier'])await j('staff-grant',{id:crypto.randomUUID(),grantId:grants[r],unitId:u,revision:1});
+ }finally{env.MASTER_AUTH=old;delete env.PILOT_STAFF_ENABLED;delete env.PILOT_STAFF_OPERATIONS_ENABLED;}
+ function civilDate(){return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Fortaleza',year:'numeric',month:'2-digit',day:'2-digit'}).format(clockValue);}
+});

@@ -3,7 +3,7 @@ import {preventiveUi} from './preventive-ui.mjs?v=020';
 import {profitUi} from './profit-ui.mjs?v=020';
 import {dashboardUi} from './dashboard-ui.mjs?v=020';
 import {inspectionUi} from './inspection-ui.mjs?v=020';
-import {profileUi} from './profile-ui.mjs?v=020';
+import {profileUi} from './profile-ui.mjs?v=021';
 import {partsUi} from './parts-ui.mjs?v=020';
 import {workshopUi} from './workshop-ui.mjs?v=020';
 import {aftercareUi} from './aftercare-ui.mjs?v=020';
@@ -18,7 +18,7 @@ const cat={evaluation:'Avaliação',preventive:'Manutenção preventiva',tires:'
 let credential,actorId,organizationId,units=[],state=null,workshopEvents=[],quoteLinks=null,followupLinks=null,supplementData=null,inspectionData=null,forecastData=null,bookingData=null,preventiveData=null,profitData=null,workshopAvailable=false,partsData=null,aftercareData=null,teamData=null,contractData=null,institutionalData=null,snapshotConfirmed=false,busy=false,pending=null,epoch=0;const dayNow=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Fortaleza',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());const time=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0'),day=s=>s?.split('-').reverse().join('/'),fmt=x=>new Date(x).toLocaleString('pt-BR',{timeZone:'America/Fortaleza',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 const receptionLabel=i=>{const x=workshopEvents.filter(e=>e.intakeId===i.id).at(-1)?.snapshot;return x?.order?({waiting:'Aguardando box',working:'Em execução',ready:'Pronto para retirada',delivered:'Entregue',canceled:'Cancelada'}[x.order.status]):x?.quote?(x.quote.decision==='private_link_pilot'?(x.quote.status==='approved'?'Aceito pelo link privado':'Recusado pelo link privado'):({awaiting:'Aguardando aceite',approved:'Orçamento aceito (simulação)',rejected:'Orçamento recusado'}[x.quote.status])):'Recebido; aguardando avaliação'};
 const feedback=(m='',e=false)=>{$('feedback').textContent=m;$('feedback').dataset.error=String(e)};
-const profiles=profileUi({getUnit:()=>selected(),requestPreview:(u,r,f)=>request('profile-preview?unit='+encodeURIComponent(u)+'&role='+encodeURIComponent(r)+(f?'&professional='+encodeURIComponent(f):'')),requestGrants:u=>request('staff-grants?unit='+encodeURIComponent(u)),canRead:()=>snapshotConfirmed&&!busy&&!pending&&!!selected()});
+const profiles=profileUi({getUnit:()=>selected(),requestPreview:(u,r,f)=>request('profile-preview?unit='+encodeURIComponent(u)+'&role='+encodeURIComponent(r)+(f?'&professional='+encodeURIComponent(f):'')),requestGrants:u=>request('staff-grants?unit='+encodeURIComponent(u)),submitGrant:p=>act(()=>post('staff-grant',p)),canRead:()=>snapshotConfirmed&&!busy&&!pending&&!!selected()});
 const parts=partsUi({getUnit:()=>selected(),submit:(path,p)=>act(()=>post(path,p)),canWrite:()=>snapshotConfirmed&&!busy&&!pending&&!!selected()?.active});
 const reporting=reportingUi({getUnit:()=>selected(),getOrg:()=>organizationId,requestBackup:async u=>(await request('backup?unit='+encodeURIComponent(u))).archive,assertSession:()=>credential.get(),canRead:()=>snapshotConfirmed&&!busy&&!pending&&!!selected()});
 const institutional=institutionalUi({getUnit:()=>selected(),submit:(path,p)=>act(()=>post(path,p)),canWrite:()=>snapshotConfirmed&&!busy&&!pending&&!!selected()?.active});

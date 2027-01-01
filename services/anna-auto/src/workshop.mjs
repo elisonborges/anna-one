@@ -74,7 +74,7 @@ export async function mutateWorkshop(sql,s,raw){
  if((latest[0]?.revision||0)!==p.revision)fail(409,'Revisão desatualizada. Atualize o atendimento.');
  const resolved=p.action==='quote'?{...p,items:await resolveCatalogItems(sql,s,p)}:p;
  const linked=JSON.stringify(p.action==='quote'?p.items.filter(x=>x.code===CATALOG_CODE):[]);
- const next=transition(latest[0]?.snapshot,resolved),snapshot=JSON.stringify(next),exception=EXCEPTIONS.includes(p.action)?p.action:null,ledgerAction=exception?'review':p.action,box=p.action==='start'?p.box:null;
+ const next=transition(latest[0]?.snapshot,resolved);if(s.role==='owner'&&['approve','reject'].includes(p.action))next.quote.decision='simulated_owner';const snapshot=JSON.stringify(next),exception=EXCEPTIONS.includes(p.action)?p.action:null,ledgerAction=exception?'review':p.action,box=p.action==='start'?p.box:null;
  // Serialize all writes by organization; recheck version and box after acquiring lock.
  try{
  const [,,inserted,replayed]=await sql.transaction([scope(sql,o),lock(sql,o),

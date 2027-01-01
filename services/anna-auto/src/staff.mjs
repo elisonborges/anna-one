@@ -22,7 +22,7 @@ export async function listGrants(sql,s,u,env){
  if(!unit.length)fail(404,'Estabelecimento indisponível.');if(rows.length>200)fail(409,'Limite de vínculos atingido.');return {enabled:enabled(env),grants:rows};
 }
 export async function grantStaff(request,env,sql,s,p){
- if(!enabled(env))fail(403,'Vínculos reais ainda não liberados pelo Master.');
+ if(!enabled(env)&&p?.revision!==1)fail(403,'Vínculos reais ainda não liberados pelo Master.');
  if(!isUuid(p?.id)||!isUuid(p?.unitId)||!isUuid(p?.grantId)||!int(p?.revision,0,1))fail(400,'Confira vínculo.');
  const o=s.organizationId,u=p.unitId,id=p.id,g=p.grantId;
  let q,match;

@@ -1,0 +1,5 @@
+# AUTO06 — AnnA Auto 0.0.9
+- Equipe fictícia: identidade numerada, função, custo/hora opcional e estado ativo/inativo; revisões preservadas. Inativação bloqueada enquanto houver atribuição aberta.
+- Atribuição de item pendente à equipe, vinculada à OS/versões; apenas uma atribuição não cancelada por item e um trabalho em execução por profissional. Início com OS em execução; pausa, retomada, conclusão, cancelamento após pausa e eventual reatribuição. O checklist da oficina não pode concluir um item cuja atribuição está aberta. As rotinas sem atribuição continuam disponíveis.
+- Tempo confirmado (pausas descontadas), custo/hora congelado na atribuição e custo estimado, indicadores por profissional e histórico. Não representa ponto eletrônico, folha de pagamento, nota, cobrança ou estoque. Nenhuma integração comercial ou mensagem externa.
+- Migração aditiva 006 com duas tabelas append-only, RLS forçada, FKs às revisões da equipe/OS e runtime SELECT/INSERT; validação/revisão e bloqueio transacional por organização. Exclusivo Master, dados fictícios; nenhuma liberação de equipe real ou operação comercial.

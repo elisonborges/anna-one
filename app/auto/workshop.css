@@ -11,3 +11,7 @@
 .auto-quote-stock{grid-column:1/-1;color:#536b7c;margin-top:0}.auto-quote-stock:empty{display:none}
 
 .auto-aftercare-card{border:1px solid #d8e4ef;border-radius:8px;padding:10px;margin:10px 0}.auto-aftercare-card h3{margin:0 0 6px;color:#0c2646;font-size:1rem}.auto-aftercare-card p{margin:6px 0;overflow-wrap:anywhere}.auto-aftercare-status{background:#eaf3fe;border-left:3px solid #198dff;padding:8px;color:#0c2646;font-weight:600}.auto-aftercare-card form{margin:8px 0}.auto-aftercare-card form button{margin-top:6px}.auto-aftercare-card [hidden]{display:none!important}#aftercare-detail>h3{margin:10px 0;color:#0c2646}#aftercare-detail details small{display:block;color:#51677a}#aftercare-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+#team-stats{grid-template-columns:repeat(2,minmax(0,1fr))}#team-stats .auto-stat strong{font-size:16px;overflow-wrap:anywhere}#team-list button,#labor-list button{min-height:38px}#labor-list details p{margin:4px 0;font-size:.85rem}#team .panel{min-width:0}#team-cancel[hidden]{display:none!important}
+
+@media(min-width:751px){#team > article:last-child{grid-column:1/-1}#team-stats{grid-template-columns:repeat(4,minmax(0,1fr))}#team-report{grid-template-columns:repeat(2,minmax(0,1fr))}}

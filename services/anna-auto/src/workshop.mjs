@@ -70,11 +70,12 @@ export async function mutateWorkshop(sql,s,raw){
  AND EXISTS(SELECT 1 FROM anna_auto.pilot_intakes WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND id=${i}::uuid)
  AND COALESCE((SELECT max(revision) FROM anna_auto.pilot_workshop_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND intake_id=${i}::uuid),0)=${p.revision}
  AND (SELECT count(*) FROM anna_auto.pilot_workshop_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid)<1000
+ AND (${p.action}<>'task' OR NOT EXISTS(SELECT 1 FROM (SELECT DISTINCT ON(assignment_id) status FROM anna_auto.pilot_labor_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND intake_id=${i}::uuid AND item_index=${p.action==='task'?p.index:null}::int ORDER BY assignment_id,revision DESC) l WHERE status IN('assigned','working','paused')))
  AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(${linked}::jsonb) x WHERE NOT EXISTS(SELECT 1 FROM anna_auto.pilot_part_revisions g WHERE g.organization_id=${o}::uuid AND g.unit_id=${u}::uuid AND g.part_id=(x->>'partId')::uuid AND g.revision=(x->>'partRevision')::int AND g.enabled AND NOT EXISTS(SELECT 1 FROM anna_auto.pilot_part_revisions newer WHERE newer.organization_id=g.organization_id AND newer.unit_id=g.unit_id AND newer.part_id=g.part_id AND newer.revision>g.revision)))
  AND (${box}::int IS NULL OR NOT EXISTS(SELECT 1 FROM (SELECT DISTINCT ON(intake_id) snapshot FROM anna_auto.pilot_workshop_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND intake_id<>${i}::uuid ORDER BY intake_id,revision DESC) AS latest WHERE snapshot->'order'->>'status'='working' AND snapshot->'order'->>'box'=${box}::text))
  ON CONFLICT DO NOTHING RETURNING id`,
  sql`SELECT id,request=${req}::jsonb same FROM anna_auto.pilot_workshop_events WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND id=${id}::uuid`]);
- if(replayed.length!==1||!replayed[0].same)fail(409,'Revisão conflitante, box ocupado, entrada inexistente ou unidade inativa.');
+ if(replayed.length!==1||!replayed[0].same)fail(409,'Revisão conflitante, box ocupado, item com mão de obra pendente, entrada inexistente ou unidade inativa.');
  return {saved:true,id,replayed:!inserted.length};
  }catch(e){if(['23503','23505','23514','40001'].includes(e?.code))fail(409,'Registro conflitante. Atualize a oficina.');throw e;}
 }

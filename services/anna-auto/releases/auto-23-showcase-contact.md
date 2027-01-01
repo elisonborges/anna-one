@@ -1,0 +1,2 @@
+# AnnA Auto 0.0.23 — contato comercial do piloto
+Contatos opcionais, versionados e limitados à unidade fictícia inativa e ao Master. O registro só é autorizado explicitamente; o histórico é preservado e a retirada do campo não publica nem envia mensagens. A consulta Master fornece o telefone comercial da unidade, nunca telefone de cliente. O histórico entra na cópia criptografada; os arquivos anteriores permanecem compatíveis. A integração AnnA Guia mantém a divulgação real bloqueada.

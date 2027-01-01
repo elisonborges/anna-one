@@ -8,6 +8,7 @@ export async function autoBackup(sql,s,u,clock=()=>new Date()){
  const [,rows]=await sql.transaction([sql`SELECT set_config('anna_auto.organization_id',${o},true)`,sql`
  WITH scope AS MATERIALIZED(SELECT organization_id org,id unit FROM anna_auto.units WHERE organization_id=${o}::uuid AND id=${u}::uuid AND NOT active AND NOT public_enabled AND name ILIKE '%fictícia%'),
  units AS (SELECT to_jsonb(t)-'organization_id'-'unit_id'-'actor'-'created_by'-'request'-'token_hash' AS item FROM anna_auto.units t,scope s WHERE t.organization_id=s.org AND t.id=s.unit ORDER BY 1 LIMIT 1001),
+ showcase_contacts AS (SELECT to_jsonb(t)-'organization_id'-'unit_id'-'actor' AS item FROM anna_auto.pilot_showcase_contacts t,scope s WHERE t.organization_id=s.org AND t.unit_id=s.unit ORDER BY 1 LIMIT 1001),
  unit_events AS (SELECT to_jsonb(t)-'organization_id'-'unit_id'-'actor'-'created_by'-'request'-'token_hash' AS item FROM anna_auto.unit_events t,scope s WHERE t.organization_id=s.org AND t.unit_id=s.unit ORDER BY 1 LIMIT 1001),
  customers AS (SELECT to_jsonb(t)-'organization_id'-'unit_id'-'actor'-'created_by'-'request'-'token_hash' AS item FROM anna_auto.pilot_customers t,scope s WHERE t.organization_id=s.org AND t.unit_id=s.unit ORDER BY 1 LIMIT 1001),
  fleets AS (SELECT to_jsonb(t)-'organization_id'-'unit_id'-'actor'-'created_by'-'request'-'token_hash' AS item FROM anna_auto.pilot_fleets t,scope s WHERE t.organization_id=s.org AND t.unit_id=s.unit ORDER BY 1 LIMIT 1001),
@@ -34,6 +35,7 @@ export async function autoBackup(sql,s,u,clock=()=>new Date()){
  billing AS (SELECT to_jsonb(t)-'organization_id'-'unit_id'-'actor'-'created_by'-'request'-'token_hash' AS item FROM anna_auto.pilot_billing_revisions t,scope s WHERE t.organization_id=s.org AND t.unit_id=s.unit ORDER BY 1 LIMIT 1001),
  payload AS (SELECT jsonb_build_object(
  'units',(SELECT coalesce(jsonb_agg(item),'[]') FROM units),
+ 'showcase_contacts',(SELECT coalesce(jsonb_agg(item),'[]') FROM showcase_contacts),
  'unit_events',(SELECT coalesce(jsonb_agg(item),'[]') FROM unit_events),
  'customers',(SELECT coalesce(jsonb_agg(item),'[]') FROM customers),
  'fleets',(SELECT coalesce(jsonb_agg(item),'[]') FROM fleets),
@@ -64,3 +66,4 @@ export async function autoBackup(sql,s,u,clock=()=>new Date()){
  if(r.too_large)fail(413,'A cópia excede o limite; nenhum registro foi truncado.');
  try{return validateArchive({format:'anna-auto-snapshot-v1',organizationId:o,unitId:u,generatedAt:clock().toISOString(),mode:'read_only_archive',publicAccess:false,records:r.records})}catch{fail(409,'Conferência do histórico encontrou divergências; nenhuma cópia foi emitida.')}
 }
+

@@ -1,0 +1,7 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {report,reportCsv} from '../../../app/auto/reporting.mjs';
+test('relatório consolida só a última revisão, data de entrega e valores aprovados sem caixa',()=>{
+ const state={intakes:[{id:'a',code:'AU-A',vehicleId:'v',category:'preventive',createdAt:'2027-01-01T02:00:00Z'},{id:'b',code:'AU-B',vehicleId:'v',category:'evaluation',createdAt:'2027-01-01T15:00:00Z'}],vehicles:[{id:'v',plate:'TESTE-0001'}],appointments:[]};
+ const work=[{intakeId:'a',revision:2,createdAt:'2027-01-01T15:00:00Z',snapshot:{order:{code:'OS-A',status:'delivered'},quote:{status:'approved',totalCents:5000}}},{intakeId:'a',revision:1,createdAt:'2026-12-31T15:00:00Z',snapshot:{order:{code:'OS-A',status:'working'},quote:{status:'approved',totalCents:5000}}},{intakeId:'b',revision:1,createdAt:'2027-01-01T15:00:00Z',snapshot:{quote:{status:'awaiting',totalCents:4000}}}];
+ const out=report(state,work,{labor:[]},[],{contracts:[]},{cases:[],billing:[]},'2027-01-01','2027-01-31');
+ assert.equal(out.metrics.received,1);assert.equal(out.metrics.delivered,1);assert.equal(out.metrics.deliveredCents,5000);assert.equal(out.metrics.quotePending,1);assert.equal(out.rows[0].approvedCents,0);assert.match(reportCsv(out),/Valor aprovado estimado/);assert.equal(report(state,null,{labor:[]},[],{contracts:[]},{cases:[],billing:[]},'2027-01-01','2027-01-31'),null)
+});

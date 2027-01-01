@@ -8,10 +8,13 @@ const ensure=(x,s=400)=>{if(!x)fail(s)};
 async function owner(req,env){
  const token=req.headers.get('Authorization');ensure(typeof token==='string'&&token.length<=8192&&/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token),401);
  ensure(env.MASTER_AUTH?.fetch,503);
- const get=async p=>{const r=await env.MASTER_AUTH.fetch(new Request(AUTH+p,{headers:{Authorization:token,Origin:PORTAL},redirect:'manual',signal:AbortSignal.timeout(8000)}));ensure(r.ok,r.status===401?401:503);return r.json()};
+ const get=async p=>{const r=await env.MASTER_AUTH.fetch(new Request(AUTH+p,{headers:{Authorization:token,Origin:PORTAL},redirect:'manual',signal:AbortSignal.timeout(8000)}));ensure(r.ok,r.status===401?401:r.status===403?403:503);return r.json()};
  const u=await get('/v1/auth/verify');ensure(u.authenticated===true&&UUID.test(u.user_id),401);
  const m=await get('/v1/admin/authorize');ensure(m.authenticated===true&&m.admin_authorized===false,403);
- const i=await get('/v1/institution/me');ensure(i.authorized===true&&Array.isArray(i.institutions)&&i.institutions.filter(x=>x.id===env.PILOT_ORGANIZATION_ID&&x.role==='institution_admin').length===1,403);
+ // Only a verified, explicitly scoped test owner. Do not grant an institutional role.
+ ensure(UUID.test(env.PILOT_OWNER_ID)&&u.user_id===env.PILOT_OWNER_ID,403);
+ const verified=await get('/v1/flow/context');
+ ensure(verified.authenticated===true&&verified.scope==='flow-context-v1'&&verified.user_id===u.user_id&&verified.master===false,403);
  return u.user_id;
 }
 async function bounded(req){

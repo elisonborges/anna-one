@@ -1,0 +1,2 @@
+# AnnA Auto 0.0.10 — Frotas e contratos
+Controle interno fictício de contratos por frota, vigência, teto e intervalos de revisão. Vínculo de OS entregue pelo valor aprovado, com dupla inclusão impedida, histórico imutável e saldo estimado. A previsão de revisão não é diagnóstico técnico. Nenhum envio fiscal, licitação, cobrança ou alteração no Commerce. Aplicar migração 007 com acesso SELECT/INSERT ao papel de runtime antes da publicação.

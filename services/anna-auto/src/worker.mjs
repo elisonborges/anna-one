@@ -19,7 +19,7 @@ import {listForecasts,saveForecast} from './forecasts.mjs';
 import {listBookings,issueBooking,revokeBooking,viewBooking,requestBooking,decideBooking} from './booking.mjs';
 import {listPreventive,mutatePreventive} from './preventive.mjs';
 import {listProfit,mutateProfit} from './profit.mjs';
-const ORIGIN='https://annaone.com.br',CENTRAL='https://anna-one-auditoria.elisonborg.workers.dev',VERSION='0.0.21';
+const ORIGIN='https://annaone.com.br',CENTRAL='https://anna-one-auditoria.elisonborg.workers.dev',VERSION='0.0.22';
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':ORIGIN,'Vary':'Origin','X-Content-Type-Options':'nosniff'};
 const send=(d,s=200)=>new Response(JSON.stringify(d),{status:s,headers});
 const scope=(sql,o)=>sql`SELECT set_config('anna_auto.organization_id',${o},true)`,lock=(sql,o)=>sql`SELECT pg_advisory_xact_lock(hashtext(${o}))`;
@@ -83,7 +83,7 @@ export function makeWorker({createSql=neon,authorize=authorizeMaster,clock=()=>n
  const intake=url.searchParams.get('intake');if(!isUuid(intake))fail(400,'Selecione uma OS.');
  const d=await commerceHandoff(guardedSql(base,s,{draft:intake}),s,s.unitId,intake);
  if(!d.financialDraft)fail(409,'OS ainda não disponível para conferência.');
- return send({...flags,financialDraft:d.financialDraft,canPost:false});
+ return send({...flags,financialDraft:d.financialDraft,scopedOrderDraft:d.scopedOrderDraft,canPost:false});
  }
  const p=await body(request,action==='inspection-save'?45000:30000);permitted(s,action,p);
  const sql=guardedSql(base,s,{assignment:s.role==='mechanic'?p.assignmentId:null});

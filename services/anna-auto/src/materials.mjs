@@ -34,5 +34,9 @@ export async function commerceHandoff(sql,s,unit,intake){
  const completed=['ready','delivered'].includes(os.status)&&os.done.every(Boolean),items=[...q.items,...(r[0].snapshot.supplements||[])],totalCents=items.reduce((sum,x)=>sum+x.qty*x.unitCents,0);
  const orderDraft=completed?{schema:'anna.commercial.order-draft.v1',source:'anna-auto',organizationId:'anna-one-piloto',unitId:'loja-ficticia',status:'draft_only',currency:'BRL',paymentStatus:'not_registered',fiscalStatus:'not_issued',idempotencyKey:'anna-auto:'+intake+':'+q.number,items:items.map(x=>({title:itemTitle(x)||GENERIC[x.code],quantityMillis:x.qty*1000,unitPriceCents:x.unitCents})),totalCents}:null;
  const financialDraft=completed?{schema:'anna.auto.financial-draft.v1',source:'anna-auto',organizationId:'anna-one-piloto',unitId:'loja-ficticia',orderCode:os.code,idempotencyKey:'anna-auto:'+intake+':'+q.number,status:'draft_only',currency:'BRL',paymentStatus:'not_registered',fiscalStatus:'not_issued',items:items.map(x=>({code:x.code,title:itemTitle(x)||GENERIC[x.code],quantityMillis:x.qty*1000,unitPriceCents:x.unitCents,sku:x.catalog?.sku??null,productId:x.catalog?.reference?.productId??null,referenceId:x.catalog?.reference?.id??null})),totalCents}:null;
- return {materialDraft,orderDraft,financialDraft,canPost:false};
+ // Legacy rascunhos remain unchanged for the local fictitious Commerce store.
+ // The cross-module review packet carries the actual Portal organization/unit
+ // and is deliberately not accepted by the legacy demo receiver's default scope.
+ const scopedOrderDraft=orderDraft?{...orderDraft,organizationId:o,unitId:unit}:null;
+ return {materialDraft,orderDraft,financialDraft,scopedOrderDraft,canPost:false};
 }

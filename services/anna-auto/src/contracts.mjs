@@ -34,7 +34,7 @@ export async function mutateContract(sql,s,type,p){
  } else if(type==='contract-service'){
   if(!exact(p,'contractId,id,intakeId,unitId,workshopRevision')||!isUuid(p.intakeId)||!int(p.workshopRevision,1,50))fail(400,'Selecione a OS entregue.');
   query=sql`INSERT INTO anna_auto.pilot_contract_services(organization_id,unit_id,id,contract_id,contract_revision,intake_id,workshop_revision,total_cents,order_code,delivered_on,request,actor)
-  SELECT r.organization_id,r.unit_id,${id}::uuid,r.contract_id,1,w.intake_id,w.revision,(w.snapshot->'quote'->>'totalCents')::int,w.snapshot->'order'->>'code',(w.created_at AT TIME ZONE 'America/Fortaleza')::date,${req}::jsonb,${s.subject}::uuid
+  SELECT r.organization_id,r.unit_id,${id}::uuid,r.contract_id,1,w.intake_id,w.revision,((w.snapshot->'quote'->>'totalCents')::int+COALESCE((SELECT sum((x->>'qty')::int*(x->>'unitCents')::int) FROM jsonb_array_elements(COALESCE(w.snapshot->'supplements','[]'::jsonb)) x),0))::int,w.snapshot->'order'->>'code',(w.created_at AT TIME ZONE 'America/Fortaleza')::date,${req}::jsonb,${s.subject}::uuid
   FROM anna_auto.pilot_contract_revisions r
   JOIN anna_auto.pilot_intakes i ON i.organization_id=r.organization_id AND i.unit_id=r.unit_id AND i.id=${p.intakeId}::uuid
   JOIN anna_auto.pilot_vehicles v ON v.organization_id=i.organization_id AND v.unit_id=i.unit_id AND v.id=i.vehicle_id AND v.fleet_id=r.fleet_id
@@ -45,7 +45,7 @@ export async function mutateContract(sql,s,type,p){
   AND w.snapshot->'order'->>'status'='delivered' AND w.snapshot->'quote'->>'status'='approved'
   AND NOT EXISTS(SELECT 1 FROM anna_auto.pilot_workshop_events w2 WHERE w2.organization_id=w.organization_id AND w2.unit_id=w.unit_id AND w2.intake_id=w.intake_id AND w2.revision>w.revision)
   AND (w.created_at AT TIME ZONE 'America/Fortaleza')::date BETWEEN r.starts_on AND r.ends_on
-  AND (w.snapshot->'quote'->>'totalCents')::int+COALESCE((SELECT sum(total_cents) FROM anna_auto.pilot_contract_services WHERE organization_id=r.organization_id AND unit_id=r.unit_id AND contract_id=r.contract_id),0)<=r.ceiling_cents
+  AND ((w.snapshot->'quote'->>'totalCents')::int+COALESCE((SELECT sum((x->>'qty')::int*(x->>'unitCents')::int) FROM jsonb_array_elements(COALESCE(w.snapshot->'supplements','[]'::jsonb)) x),0))::int+COALESCE((SELECT sum(total_cents) FROM anna_auto.pilot_contract_services WHERE organization_id=r.organization_id AND unit_id=r.unit_id AND contract_id=r.contract_id),0)<=r.ceiling_cents
   AND (SELECT count(*) FROM anna_auto.pilot_contract_services WHERE organization_id=r.organization_id AND unit_id=r.unit_id)<1000 ON CONFLICT DO NOTHING RETURNING id`;
  }else fail(404,'Operação indisponível.');
  seen=type==='contract-service'?sql`SELECT request=${req}::jsonb same FROM anna_auto.pilot_contract_services WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND id=${id}::uuid`:sql`SELECT request=${req}::jsonb same FROM anna_auto.pilot_contract_revisions WHERE organization_id=${o}::uuid AND unit_id=${u}::uuid AND id=${id}::uuid`;

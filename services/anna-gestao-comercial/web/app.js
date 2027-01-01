@@ -1,6 +1,8 @@
 'use strict';
 const $=id=>document.getElementById(id),money=x=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(x/100),qty=x=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3}).format(x/1000),labels={dinheiro:'Dinheiro',pix_manual:'Pix informado',debito_manual:'Débito informado',credito_manual:'Crédito informado',fiado:'Fiado / a receber'};
 const PREVIEW=/^\/services\/anna-gestao-comercial\/web\/(?:index\.html)?$/.test(location.pathname);
+$('footer-year').textContent=String(new Date().getFullYear());
+$('preview-portal-return').hidden=!PREVIEW;
 const previewModule=PREVIEW?import('./preview-api.mjs'):null,weightLabelModule=import('./weighted-label.mjs'),continuityModule=import('./continuity.mjs');
 const pendingStorage=PREVIEW?sessionStorage:localStorage,pendingKey=PREVIEW?'anna.gc.preview.pending':'anna.gc.pending';
 let token=PREVIEW?null:(new URLSearchParams(location.hash.slice(1)).get('acesso')||sessionStorage.getItem('anna.gc.pilot.token'));if(token){sessionStorage.setItem('anna.gc.pilot.token',token);history.replaceState(null,'',location.pathname)}

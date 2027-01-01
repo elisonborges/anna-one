@@ -1,0 +1,16 @@
+# Private service candidate only. No deployment workflow or public ingress.
+name = "anna-commerce-guia-private-homologation"
+main = "guide-bridge-index.mjs"
+compatibility_date = "2026-12-31"
+workers_dev = false
+preview_urls = false
+routes = []
+[vars]
+GUIDE_LINK_HOMOLOGATION = "false"
+PILOT_ORGANIZATION_ID = ""
+PILOT_STORE_ID = ""
+PILOT_INSTANCE_ID = ""
+[[services]]
+binding = "MASTER_AUTH"
+service = "anna-one-auditoria"
+# GUIDE_CONSENT_DATABASE_URL and GUIDE_READ_DATABASE_URL are distinct restricted credentials.

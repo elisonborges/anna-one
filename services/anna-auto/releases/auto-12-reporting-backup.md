@@ -1,0 +1,2 @@
+# AnnA Auto 0.0.12 — Painel, relatórios e continuidade
+Indicadores gerenciais por período e situação atual, relatório CSV com valores aprovados tratados como estimativa, não recebimento. Cópia operacional consistente de 19 grupos, para unidade fictícia inativa, protegida com AES-256-GCM e duas chaves independentes geradas no navegador. Não inclui credenciais, identidades de operadores, hashes de links ou comandos de repetição. Recuperação local com conferência de relações e contagens, não restauração sobre banco ativo. Nenhuma migração, envio, cobrança ou mudança de dados.

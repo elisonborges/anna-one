@@ -1,0 +1,2 @@
+# AnnA Auto 0.0.18 — Compatibilidade das evidências
+O teste real identificou APP2/ICC inserido pelo codificador JPEG do Chromium, corretamente recusado pelo servidor. A conversão no navegador remove os segmentos de metadados antes do envio, preservando o limite e a validação estrita do servidor. Testes Chromium usam a mesma função de validação do Worker para a imagem ilustrativa e upload de JPEG fictício. Sem migração ou alteração de registros.

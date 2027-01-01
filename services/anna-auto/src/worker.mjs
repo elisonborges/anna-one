@@ -14,7 +14,7 @@ import {listQuoteLinks,issueQuoteLink,revokeQuoteLink,privateQuoteView,privateQu
 import {listFollowups,issueFollowup,revokeFollowup,privateFollowup} from './followup.mjs';
 import {listSupplements,proposeSupplement,actSupplement,viewSupplement,decideSupplement} from './supplements.mjs';
 import {listInspections,inspectionDetail,recordInspection} from './inspection.mjs';
-const ORIGIN='https://annaone.com.br',CENTRAL='https://anna-one-auditoria.elisonborg.workers.dev',VERSION='0.0.17';
+const ORIGIN='https://annaone.com.br',CENTRAL='https://anna-one-auditoria.elisonborg.workers.dev',VERSION='0.0.18';
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':ORIGIN,'Vary':'Origin','X-Content-Type-Options':'nosniff'};
 const send=(d,s=200)=>new Response(JSON.stringify(d),{status:s,headers});
 const scope=(sql,o)=>sql`SELECT set_config('anna_auto.organization_id',${o},true)`,lock=(sql,o)=>sql`SELECT pg_advisory_xact_lock(hashtext(${o}))`;

@@ -1,0 +1,39 @@
+name: AnnA Guia — exportadores de vitrine piloto
+on:
+  pull_request:
+    paths:
+      - 'shared/guia-showcase-*.mjs'
+      - 'tests/guia-showcase*'
+      - 'app/barber/admin/**'
+      - 'app/food/admin/**'
+      - 'app/auto/**'
+      - 'services/anna-gestao-comercial/web/**'
+      - '.github/workflows/guia-showcase.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'shared/guia-showcase-*.mjs'
+      - 'tests/guia-showcase*'
+      - '.github/workflows/guia-showcase.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check shared/guia-showcase-contract.mjs
+          node --check shared/guia-showcase-ui.mjs
+          node --check app/barber/admin/admin.mjs
+          node --check app/food/admin/admin.mjs
+          node --check app/auto/auto.mjs
+          node --check services/anna-gestao-comercial/web/app.js
+          node --test tests/guia-showcase.test.mjs
+      - run: npm install --no-save --no-audit --no-fund playwright
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/guia-showcase-browser.cjs

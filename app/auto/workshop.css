@@ -15,3 +15,10 @@
 #team-stats{grid-template-columns:repeat(2,minmax(0,1fr))}#team-stats .auto-stat strong{font-size:16px;overflow-wrap:anywhere}#team-list button,#labor-list button{min-height:38px}#labor-list details p{margin:4px 0;font-size:.85rem}#team .panel{min-width:0}#team-cancel[hidden]{display:none!important}
 
 @media(min-width:751px){#team > article:last-child{grid-column:1/-1}#team-stats{grid-template-columns:repeat(4,minmax(0,1fr))}#team-report{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.inspection-form fieldset{margin:0 0 .8rem;padding:.55rem;border:1px solid #dbe5f0;border-radius:.65rem}
+.inspection-form .auto-fields{margin-bottom:.55rem}
+.inspection-photos{display:flex;flex-wrap:wrap;gap:.65rem}
+.inspection-photos>div{max-width:100%;display:grid;gap:.3rem}
+.inspection-photo{display:block;max-width:min(220px,100%);max-height:155px;width:auto;height:auto;object-fit:contain;border:1px solid #c9d8e8;border-radius:.5rem}
+.inspection-form input[type=file]{max-width:100%;min-width:0}

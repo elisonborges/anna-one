@@ -10,6 +10,7 @@ GUIDE_LINK_HOMOLOGATION = "false"
 PILOT_ORGANIZATION_ID = ""
 PILOT_STORE_ID = ""
 PILOT_INSTANCE_ID = ""
+PILOT_OWNER_ID = ""
 [[services]]
 binding = "MASTER_AUTH"
 service = "anna-one-auditoria"

@@ -67,13 +67,16 @@ test('closing and reopening pilot does not resurrect a challenge',async()=>{cons
 test('private Guia read, independent identity and stale command protection',async()=>{
  const scopedQueries=role=>Object.fromEntries(Object.entries(queries((q,a)=>db.query(q,a))).map(([name,fn])=>[name,(...args)=>callAs(role,()=>fn(...args))]));
  const bridge=makeGuideBridge({consentRegistry:()=>scopedQueries('anna_commerce_guia_consent'),readRegistry:()=>scopedQueries('anna_commerce_guia_reader')});
- const guideEnv={...env,GUIDE_LINK_HOMOLOGATION:'true',MASTER_AUTH:{fetch:async r=>Response.json(new URL(r.url).pathname==='/v1/auth/verify'?{authenticated:true,user_id:OWNER}:new URL(r.url).pathname==='/v1/admin/authorize'?{authenticated:true,admin_authorized:false}:{authorized:true,institutions:[{id:ORG,role:'institution_admin'}]})}};
+ const guideEnv={...env,GUIDE_LINK_HOMOLOGATION:'true',PILOT_OWNER_ID:OWNER,MASTER_AUTH:{fetch:async r=>Response.json(new URL(r.url).pathname==='/v1/auth/verify'?{authenticated:true,user_id:OWNER}:new URL(r.url).pathname==='/v1/admin/authorize'?{authenticated:true,admin_authorized:false}:{authenticated:true,scope:'flow-context-v1',user_id:OWNER,master:false,institutions:[]})}};
  const guideCall=async(path,data,e=guideEnv)=>{const r=await bridge.fetch(new Request('https://private.test/v1/guide/'+path,{method:'POST',headers:{Origin:'https://guia.annaone.com.br','Authorization':'Bearer aaa.bbb.ccc','Content-Type':'application/json'},body:canonical(data)}),e);return {status:r.status,data:await r.json()}};
  const d={bindingId:claims(token).challengeId,listingId:LISTING,listingRevision:1,publicProfileHash:profile};
  assert.equal((await guideCall('status',d)).data.binding.status,'installation_verified_pilot');
  assert.equal((await guideCall('status',{...d,publicProfileHash:'b'.repeat(64)})).data.binding,null);
  assert.equal((await guideCall('status',d,{...guideEnv,GUIDE_LINK_HOMOLOGATION:'false'})).status,503);
  assert.equal((await guideCall('revision',{})).data.revision,consentRev);
+ assert.equal((await guideCall('status',d,{...guideEnv,PILOT_OWNER_ID:FOREIGN})).status,403);
+ const unverified={...guideEnv,MASTER_AUTH:{fetch:async r=>new URL(r.url).pathname==='/v1/flow/context'?Response.json({authenticated:false},{status:403}):guideEnv.MASTER_AUTH.fetch(r)}};
+ assert.equal((await guideCall('status',d,unverified)).status,403);
  const stale={approved:true,expectedRevision:consentRev,localRevision:consentRev,expiresAt:now()+300,fingerprint,listingId:LISTING,listingRevision:1,publicProfileHash:profile,publicStoreAlias:'Fictício São João'};
  assert.equal((await guideCall('consent',stale)).status,409);
  await assert.rejects(callAs('anna_commerce_guia_reader',()=>db.query('SELECT * FROM anna_commerce_guia_link.bindings')),/permission denied/);

@@ -26,5 +26,5 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci --no-audit --no-fund
-      - run: node --test central.test.mjs
+      - run: node --test central.test.mjs qa-connection.test.mjs
       - run: node --input-type=module -e 'import worker from "./index.mjs"; const r=await worker.fetch(new Request("https://private.test/health"),{}); if((await r.json()).enabled!==false)process.exit(1)'

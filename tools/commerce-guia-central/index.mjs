@@ -1,9 +1,8 @@
 import {neon} from '@neondatabase/serverless';
 import {makeHandler,registryFromQuery} from './worker.mjs';
-// Candidate adapter only; never deployed from the CI workflow.
-// This credential must be a dedicated isolated role, never the issuer or schema owner.
-export default makeHandler({createRegistry(env){
- if(env.LINK_HOMOLOGATION_ENABLED!=='true'||typeof env.LINK_DATABASE_URL!=='string'||!env.LINK_DATABASE_URL) throw Error('homologação não configurada');
- const sql=neon(env.LINK_DATABASE_URL);
- return registryFromQuery((q,args)=>sql.query(q,args));
+import {verifiedQuery} from './qa-connection.mjs';
+// Private candidate: every request verifies the exact isolated database first.
+export default makeHandler({async createRegistry(env){
+ if(env.LINK_HOMOLOGATION_ENABLED!=='true') throw Error('homologação não configurada');
+ return registryFromQuery(await verifiedQuery({url:env.LINK_DATABASE_URL,host:env.QA_DB_HOST,database:'commerce',role:'anna_guia_qa_master_login',marker:env.QA_DB_MARKER,connect:neon,schema:'anna_commerce_guia_link'}));
 }});

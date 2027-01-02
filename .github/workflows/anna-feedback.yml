@@ -1,0 +1,39 @@
+name: AnnA One — canal de feedback
+on:
+  pull_request:
+    paths:
+      - 'app/feedback.html'
+      - 'assets/anna-feedback*'
+      - 'services/anna-feedback/**'
+      - 'tests/feedback*'
+      - 'app/guia-apresentacao.html'
+      - 'assets/guia-presentation*'
+      - 'tests/guia-presentation.browser.cjs'
+      - '.github/workflows/anna-feedback.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'app/feedback.html'
+      - 'assets/anna-feedback*'
+      - 'services/anna-feedback/**'
+      - 'tests/feedback*'
+      - 'app/guia-apresentacao.html'
+      - 'assets/guia-presentation*'
+      - 'tests/guia-presentation.browser.cjs'
+      - '.github/workflows/anna-feedback.yml'
+permissions:
+  contents: read
+jobs:
+  feedback-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/feedback.test.mjs tests/feedback-worker.test.mjs
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/feedback-ui.mjs
+      - run: node tests/guia-presentation.browser.cjs

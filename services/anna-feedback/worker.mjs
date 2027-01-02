@@ -1,7 +1,7 @@
 // Candidate isolated Worker. Direct email is OFF unless all controls and free-volume approval exist.
 // Cloudflare Turnstile token is verified independently; source is a module code, never arbitrary URL.
 import {MODULES,validModule,formData,subject,reportText,validateFiles,MAX_TOTAL} from '../../assets/anna-feedback-config.mjs';
-const ORIGIN='https://annaone.com.br',RECIPIENT='suporte@annaone.com.br',BODY_LIMIT=7.4*1024*1024;
+const ORIGIN='https://annaone.com.br',RECIPIENT='feedback@annaone.com.br',BODY_LIMIT=7.4*1024*1024;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const reply=(data,status=200,origin=false)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',...(origin?{'Access-Control-Allow-Origin':ORIGIN,'Vary':'Origin'}:{})}});
 const enabled=e=>e.FEEDBACK_DIRECT_ENABLED==='true'&&e.FEEDBACK_FREE_VOLUME_APPROVED==='true'&&!!e.TURNSTILE_SECRET&&!!e.RESEND_API_KEY&&e.FEEDBACK_FROM==='AnnA One <feedback@annaone.com.br>'&&!!e.FEEDBACK_RATE?.limit&&!!e.FEEDBACK_QUOTA;
@@ -27,7 +27,7 @@ export function makeFeedback({fetcher=fetch}={}){
  const v=await verification.json();if(v.success!==true||v.hostname!=='annaone.com.br'||v.action!=='feedback')return reply({error:'Confirme a verificação de segurança.'},403,true);
  const day=new Date().toISOString().slice(0,10),quota=env.FEEDBACK_QUOTA.get(env.FEEDBACK_QUOTA.idFromName(day));
  const reserved=await quota.fetch(new Request('https://quota.internal/reserve',{method:'POST',body:JSON.stringify({requestId:d.requestId})}));if(reserved.status!==201)return reply({error:reserved.status===409?'Solicitação já processada ou em revisão. Não reenvie automaticamente.':'Limite de envio atingido. Use o e-mail.'},reserved.status===409?409:429,true);
- const mail={from:env.FEEDBACK_FROM,to:[RECIPIENT],subject:subject(report),text:reportText(report),attachments:files.map(f=>({filename:f.name,content:encode(f.bytes)}))};
+ const mail={from:env.FEEDBACK_FROM,to:[RECIPIENT],subject:subject(report),text:reportText(report)+'\r\nProtocolo: '+d.requestId,attachments:files.map(f=>({filename:f.name,content:encode(f.bytes)}))};
  const response=await fetcher('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'anna-feedback/'+d.requestId},body:JSON.stringify(mail),signal:AbortSignal.timeout(12000),redirect:'error'});
  if(!response.ok)return reply({error:'Envio não confirmado. Não tente repetir automaticamente.'},503,true);
  const result=await response.json();if(typeof result.id!=='string'||!result.id)return reply({error:'Envio não confirmado.'},503,true);

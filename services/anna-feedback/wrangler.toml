@@ -1,0 +1,21 @@
+name = "anna-feedback"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+keep_vars = true
+[vars]
+FEEDBACK_FROM = "AnnA One <feedback@annaone.com.br>"
+[[ratelimits]]
+name = "FEEDBACK_RATE"
+namespace_id = "2701020401"
+[ratelimits.simple]
+limit = 5
+period = 60
+[[durable_objects.bindings]]
+name = "FEEDBACK_QUOTA"
+class_name = "FeedbackQuota"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["FeedbackQuota"]
+# Secret flags FEEDBACK_DIRECT_ENABLED and FEEDBACK_FREE_VOLUME_APPROVED default off (absent).

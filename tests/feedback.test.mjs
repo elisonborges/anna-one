@@ -6,7 +6,7 @@ test('module allowlist, no arbitrary URL or token and no header injection',()=>{
  assert.equal(validModule('https://malicious.example/?token=private'),'portal');assert.ok(Object.keys(MODULES).length>40);
  const d=formData({...good,title:'Teste\r\nBcc: malicious@example.invalid'});assert.ok(!/[\r\n]/.test(d.title));
  for(const item of [{...good,privacy:false},{...good,contact:'invalid'},{...good,description:'hi'},{...good,type:'unknown'}])assert.throws(()=>formData(item));
- assert.match(reportText(good),/AnnA Guia/);assert.match(mailto(good),/^mailto:suporte@annaone\.com\.br\?/);
+ assert.match(reportText(good),/AnnA Guia/);assert.match(mailto(good),/^mailto:feedback@annaone\.com\.br\?/);
 });
 test('local attachment types and limits, renamed executable rejected',async()=>{
  const png=new File([Uint8Array.from([137,80,78,71,13,10,26,10,1,2])],'evidência.png',{type:'image/png'});
@@ -19,7 +19,7 @@ test('local attachment types and limits, renamed executable rejected',async()=>{
 test('EML includes fixed recipient, folded UTF8 subject, exact body and attachments, no auto-send',async()=>{
  const d={...good,title:'Sugestão de melhoria de acessibilidade e confirmação de anexos'};
  const files=await validateFiles([new File(['%PDF-1.7\nfixture'],'teste.pdf')]);const eml=draftEml(d,files);
- assert.match(eml,/^X-Unsent: 1\r\nTo: suporte@annaone\.com\.br\r\n/);assert.match(eml,/Content-Disposition: attachment; filename="teste.pdf"/);assert.ok(eml.includes(btoa('%PDF-1.7\nfixture')));
+ assert.match(eml,/^X-Unsent: 1\r\nTo: feedback@annaone\.com\.br\r\n/);assert.match(eml,/Content-Disposition: attachment; filename="teste.pdf"/);assert.ok(eml.includes(btoa('%PDF-1.7\nfixture')));
  assert.ok(eml.includes(Buffer.from(reportText(d)).toString('base64').slice(0,76)));assert.ok(!eml.includes('Bcc:'));
  assert.ok(eml.split('\r\n').filter(l=>l.startsWith(' =?UTF-8')).every(l=>l.length<=76));
 });

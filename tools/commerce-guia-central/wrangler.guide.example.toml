@@ -6,6 +6,8 @@ workers_dev = false
 preview_urls = false
 routes = []
 [vars]
+QA_DB_HOST = ""
+QA_DB_MARKER = ""
 GUIDE_LINK_HOMOLOGATION = "false"
 PILOT_ORGANIZATION_ID = ""
 PILOT_STORE_ID = ""

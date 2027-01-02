@@ -1,0 +1,33 @@
+name: Portal — padrão visual de autenticação
+on:
+  pull_request:
+    paths:
+      - 'app/login-neon.html'
+      - 'app/password-recovery.html'
+      - 'app/convite-institucional.html'
+      - 'app/convite-profissional.html'
+      - 'tests/identity-layout.mjs'
+      - '.github/workflows/identity-layout.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'app/login-neon.html'
+      - 'app/password-recovery.html'
+      - 'app/convite-institucional.html'
+      - 'app/convite-profissional.html'
+      - 'tests/identity-layout.mjs'
+      - '.github/workflows/identity-layout.yml'
+permissions:
+  contents: read
+jobs:
+  visual-auth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/identity-layout.mjs

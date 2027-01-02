@@ -57,7 +57,7 @@ try{
   const f=await fixture({kind:'recovery',mode});await f.page.locator('#submit').waitFor();await f.page.locator('#email').fill(email);await f.page.locator('#submit').click();await f.page.getByText(/Se a conta estiver cadastrada/).waitFor();messages.push(await f.page.locator('#status').innerText());assert.equal(await f.page.locator('#submit').isDisabled(),true);assert.equal(f.calls.filter(c=>c.path.endsWith('/request-password-reset')).length,1);await f.page.close();
  }assert.equal(messages[0],messages[1]);
  for(const mode of ['verified','expired']){
-  const f=await fixture({kind:'reset',mode});await f.page.locator('#password-fields').waitFor();await f.page.locator('#password').fill('Ficticia1234');await f.page.locator('#confirm').fill('Ficticia1234');await f.page.locator('#submit').click();await f.page.waitForFunction(()=>!location.search);
+  const f=await fixture({kind:'reset',mode});await f.page.locator('#password-fields').waitFor();await f.page.locator('#password').fill('Ficticia1234');await f.page.locator('#confirm').fill('Ficticia1234');await f.page.locator('#submit').click();await f.page.locator('#form').waitFor({state:'hidden'});await f.page.waitForFunction(()=>!location.search);
   assert.equal(f.calls.filter(c=>c.path.endsWith('/reset-password')).length,1);assert.equal(await f.page.locator('#form').isVisible(),false);assert.match(await f.page.locator('#status').innerText(),mode==='verified'?/Senha definida/:/Não foi possível confirmar/);await f.page.close();
  }
  const bad=await fixture({kind:'badreset'});await bad.page.getByText(/Link de recuperação inválido/).waitFor();assert.equal(bad.calls.length,0);await bad.page.close();

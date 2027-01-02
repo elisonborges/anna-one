@@ -49,3 +49,19 @@ Referência: documentação Neon Functions sobre validação de JWT por JWKS, e 
 - Papel PostgreSQL `classroom_api_service` criado no Neon com escrita apenas no schema `anna_classroom`. A autorização institucional é feita por `anna_classroom.can_manage_institution(uuid,uuid)`, `SECURITY DEFINER`, com `EXECUTE` concedido ao papel e sem acesso direto às tabelas institucionais protegidas por RLS.
 - A função foi testada com IDs inexistentes e retornou `false`; testes de autenticação reais e validação do deploy continuam pendentes. O módulo `turmas-e-alunos` permanece desabilitado para instituições.
 - Uma vez autorizado o repositório no Render, repetir a criação do serviço, validar logs e `GET /health`, testar negativa 401/403 e, finalmente, liberar somente a instituição de teste com aprovação.
+
+
+## Isolamento por instituição (API v0.3.9)
+O backend aplica o identificador institucional validado da requisição em uma
+transação PostgreSQL, inclusive nas transações explícitas de importação.
+O contexto é local à transação e removido no commit/rollback. A autorização
+central e as atribuições do professor/aluno continuam obrigatórias.
+
+Ordem de implantação: validar os testes; publicar o backend v0.3.9 e confirmar
+a versão ativa; só então aplicar as migrações 010 e 011 ao schema
+`anna_classroom` no banco correto. A 011 adiciona proteção de leitura e escrita
+por instituição ao papel regular da API. Não concede privilégios nem substitui
+a autorização por usuário. A 010 adiciona vínculos de histórico sem alterar
+dados nem remover as chaves anteriores. Não executar 010 duas vezes.
+Em caso de regressão após 011, primeiro interromper novas implantações e
+avaliar a restauração somente da política adicionada, sem restaurar dados.

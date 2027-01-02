@@ -40,7 +40,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f database/003_central_access.sql
           psql -X -v ON_ERROR_STOP=1 -f database/003_central_access.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/central-assertions.sql
-          node --test api/eduplay-resource.test.mjs
+          node --test api/eduplay-resource.test.mjs api/institution-scope.test.mjs
           (cd api && npm install --no-save --no-package-lock && node --test --test-concurrency=1 teacher-scope.test.mjs student-scope.test.mjs evaluation-scope.test.mjs material-scope.test.mjs display-scope.test.mjs)
           npm install --no-save --no-package-lock playwright
           npx playwright install --with-deps chromium
@@ -89,3 +89,4 @@ jobs:
             sleep 4
           done
           echo "Versão ainda não propagada"; exit 1
+

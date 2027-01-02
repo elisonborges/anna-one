@@ -6,6 +6,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {Pool,Client} from 'pg';
 import {generateKeyPair,exportJWK,SignJWT,createLocalJWKSet} from 'jose';
 import {createHandler} from './server.js';
+import {scopeClassroomClient} from './institution-scope.mjs';
 import {chromium} from 'playwright';
 import {writeFile,mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -43,6 +44,10 @@ test('Simulação integrada: UI real, API real, PostgreSQL descartável e identi
  await owner.query(await load('../../worker-auditoria/migrations/agenda-display-connect.sql'));
  const displayMigration=await load("database/008_display_integration.sql");await owner.query(displayMigration);await owner.query(displayMigration);
  const leastPrivilege=await load("database/009_least_privilege.sql");await owner.query(leastPrivilege);await owner.query(leastPrivilege);
+ await owner.query(await load("database/010_institutional_scope_integrity.sql"));
+ const rls=await load("database/011_runtime_scope_rls.sql");await owner.query(rls);await owner.query(rls);
+ const tables=await owner.query("SELECT count(*)::int n FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='anna_classroom' AND c.relkind='r' AND c.relrowsecurity");
+ assert.equal(tables.rows[0].n,20);
  const uuid=(prefix,end)=>prefix+'0000000-0000-4000-8000-00000000000'+end;
  const a=uuid('1','1'),b=uuid('1','2'),master=uuid('0','1'),manager=uuid('0','2'),teacher=uuid('0','3'),other=uuid('0','6'),agenda=uuid('2','1'),labpc=uuid('2','2');
  await owner.query('INSERT INTO neon_auth."user" VALUES($1,true,false)',[other]);
@@ -125,6 +130,21 @@ test('Simulação integrada: UI real, API real, PostgreSQL descartável e identi
  await row(masterPage,'Turma Alfa 2027').waitFor();
  // Administrator has A and B; switch same session and return to A, never leak rows.
  const foreignClass=(await call(master,'classes','POST',{name:'Turma Escola B',school_year:2027},201,b)).item.id;
+ // Direct SQL as the production API role: deliberately omit the institution
+ // predicate, then reuse the same checked-out connection across institutions.
+ const probe=await scopedPool.connect();
+ const probeA=scopeClassroomClient(probe,a),probeB=scopeClassroomClient(probe,b);
+ try{
+  assert.equal((await probe.query('SELECT count(*)::int n FROM anna_classroom.classes')).rows[0].n,0);
+  assert.deepEqual((await probeA.query('SELECT id FROM anna_classroom.classes')).rows.map(r=>r.id),[classA]);
+  assert.deepEqual((await probeB.query('SELECT id FROM anna_classroom.classes')).rows.map(r=>r.id),[foreignClass]);
+  await assert.rejects(probeA.query("INSERT INTO anna_classroom.classes(institution_id,name,school_year,created_by) VALUES($1,'Fora do escopo',2027,$2)",[b,master]),e=>e.code==='42501');
+  assert.equal((await probe.query('SELECT count(*)::int n FROM anna_classroom.classes')).rows[0].n,0);
+  await owner.query("CREATE POLICY fixture_permissive ON anna_classroom.classes FOR SELECT TO classroom_api_service USING (true)");
+  assert.deepEqual((await probeA.query('SELECT id FROM anna_classroom.classes')).rows.map(r=>r.id),[classA]);
+  await owner.query("DROP POLICY fixture_permissive ON anna_classroom.classes");
+ }finally{await probeA.release();}
+ step('01B Proteção de banco','RLS em 20 tabelas, consulta sem filtro isolada, escrita cruzada negada, conexão reutilizada sem manter escopo e política permissiva adicional não contornou a regra.');
  await masterPage.locator('#classroom-institution').selectOption(b);await row(masterPage,'Turma Escola B').waitFor();
  assert.equal(await row(masterPage,'Turma Alfa 2027').count(),0);
  await masterPage.locator('#classroom-institution').selectOption(a);await row(masterPage,'Turma Alfa 2027').waitFor();
@@ -313,6 +333,14 @@ test('Simulação integrada: UI real, API real, PostgreSQL descartável e identi
  await call(teacher,'assignments','POST',{lesson_id:lesson,title:'Após revogação'},403);
  await owner.query('UPDATE public.user_module_permissions SET enabled=false WHERE institution_id=$1 AND module_id=$2 AND user_id=$3',[a,agenda,student2]);
  await call(student2,'access','GET',null,403);
+ // All three audit-reference histories contain synthetic records from the
+ // real API journey. As owner, a cross-institution rewrite must still fail.
+ for(const [table,key] of [['display_notice_history','notice_id'],['student_account_history','link_id'],['teacher_assignment_history','assignment_id']]){
+  const present=await owner.query(`SELECT count(*)::int n FROM anna_classroom.${table} WHERE ${key} IS NOT NULL AND institution_id=$1`,[a]);
+  assert.ok(present.rows[0].n>0,table);
+  await assert.rejects(owner.query(`UPDATE anna_classroom.${table} SET institution_id=$2 WHERE id=(SELECT id FROM anna_classroom.${table} WHERE ${key} IS NOT NULL AND institution_id=$1 LIMIT 1)`,[a,b]),e=>e.code==='23503');
+ }
+ step('09B Integridade das trilhas','Três vínculos de histórico impediram alteração cruzada, inclusive com papel proprietário, preservando os registros originais.');
  const final=(await owner.query(`SELECT (SELECT count(*)::int FROM anna_classroom.classes) classes,(SELECT count(*)::int FROM anna_classroom.students) students,
  (SELECT count(*)::int FROM anna_classroom.enrollments) enrollments,(SELECT count(*)::int FROM anna_classroom.teacher_assignments) teaching,
  (SELECT count(*)::int FROM anna_classroom.student_accounts) linked,(SELECT count(*)::int FROM anna_classroom.lessons) lessons,
@@ -329,7 +357,8 @@ test('Simulação integrada: UI real, API real, PostgreSQL descartável e identi
  await tutor.waitForURL('https://annaone.com.br/app/login-neon.html?next=classroom&signed_out=1');
  assert.ok(centralSignoutRedirect);
  step('10 Saída da sessão','Interface encerrou sessão simulada e encaminhou ao login central; nenhuma sessão real foi encerrada.');
- const result={version:'0.3.8',checks,browserCalls,directCalls,widgetChecked,final,scope:'Banco e contas sintéticos; UI e API reais do código publicado. Login/Portal e registro do dispositivo simulados; sem autenticação externa real nem TV física.'};
+ const result={version:'0.3.9',checks,browserCalls,directCalls,widgetChecked,final,scope:'Banco e contas sintéticos; UI e API reais do código publicado. Login/Portal e registro do dispositivo simulados; sem autenticação externa real nem TV física.'};
  await writeFile(join(dir,'resultado.json'),JSON.stringify(result,null,2));
  console.log('RESULTADO '+JSON.stringify(result));
 });
+

@@ -3,6 +3,7 @@ import {pathToFileURL} from 'node:url';
 import { Pool } from 'pg';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import {inspectEduplayResource,linkEduplayResource} from './eduplay-resource.mjs';
+import {scopeClassroomClient} from './institution-scope.mjs';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const send=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));};
@@ -100,7 +101,7 @@ return async function handler(req,res){
  res.setHeader('X-Frame-Options','DENY');
  if(req.method==='OPTIONS')return requestedOrigin&&allowedOrigins.has(requestedOrigin)?send(res,204,{}):send(res,403,{error:'Origem não autorizada'});
  const requestUrl=new URL(req.url||'/', 'http://localhost'),pathname=requestUrl.pathname;
- if(pathname==='/health'&&req.method==='GET')return send(res,200,{status:'ok',service:'anna-classroom-api',version:'0.3.8'});
+ if(pathname==='/health'&&req.method==='GET')return send(res,200,{status:'ok',service:'anna-classroom-api',version:'0.3.9'});
  if(!['GET','POST'].includes(req.method))return send(res,405,{error:'Método não permitido'});
  if(!['/v1/classes','/v1/students','/v1/enrollments','/v1/lessons','/v1/assignments','/v1/submissions','/v1/overview','/v1/access','/v1/eduplay/share','/v1/eduplay/inspect','/v1/resources/share','/v1/teaching-assignments','/v1/teaching-assignments/status','/v1/teaching-assignments/history','/v1/teacher-directory','/v1/student-directory','/v1/student-accounts','/v1/student-accounts/status','/v1/student-accounts/history','/v1/assignments/visibility','/v1/student/activities','/v1/student/submissions','/v1/student/receipts','/v1/rubrics','/v1/evaluations','/v1/evaluations/history','/v1/evaluations/save','/v1/evaluations/action','/v1/materials','/v1/materials/history','/v1/materials/action','/v1/student/materials','/v1/display','/v1/display/policy','/v1/display/revoke'].includes(pathname))return send(res,404,{error:'Rota inexistente'});
  try{
@@ -118,7 +119,7 @@ return async function handler(req,res){
   }
   const institutionId=req.headers['x-institution-id'];
   if(typeof institutionId!=='string'||!UUID.test(institutionId))return send(res,400,{error:'Instituição inválida'});
-  const client=await pool.connect();
+  const client=scopeClassroomClient(await pool.connect(),institutionId);
   try{
    const access=await permission(client,userId,institutionId,pathname,req.method);
    if(pathname==='/v1/display'&&req.method==='GET'){
@@ -461,7 +462,7 @@ return async function handler(req,res){
    const created=await client.query('INSERT INTO anna_classroom.students(institution_id,display_name) SELECT $1,$2 WHERE anna_classroom.can_manage_institution($3,$1) RETURNING id,display_name,created_at',[institutionId,data.display_name.trim(),userId]);
    if(!created.rowCount)return send(res,403,{error:'Acesso institucional revogado'});
     return send(res,201,{item:created.rows[0]});
-  }finally{client.release();}
+  }finally{await client.release();}
  }catch(e){
   const status=e.status||(e.code==='23505'?409:(e.code==='23503'||e.code==='23514'||e.code==='23502'||['22007','22008','22P02'].includes(e.code))?400:500);
   // Não expor tokens, SQL, credenciais ou detalhes internos ao cliente.
@@ -484,3 +485,4 @@ const server=http.createServer(createHandler({pool,jwks,authIssuer,allowedOrigin
 server.requestTimeout=15000;
 server.listen(port,'0.0.0.0',()=>console.log('AnnA Classroom API pronta na porta '+port));
 }
+

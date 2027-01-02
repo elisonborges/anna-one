@@ -1,0 +1,33 @@
+name: AnnA Feedback — implantação isolada
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/anna-feedback-deploy.yml']
+permissions:
+  contents: read
+concurrency:
+  group: anna-feedback-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/feedback.test.mjs tests/feedback-worker.test.mjs
+      - name: Deploy dedicated Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.ANNA_FEEDBACK_DEPLOY_TEMP }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npx --yes wrangler@4.177.0 deploy --config services/anna-feedback/wrangler.toml
+      - name: Verify health without sending mail
+        run: |
+          curl -fSs --retry 5 --retry-all-errors --retry-delay 3 https://anna-feedback.elisonborg.workers.dev/health | jq -e '.service=="anna-feedback" and .direct==false'

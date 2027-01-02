@@ -1,0 +1,25 @@
+# Candidate disabled, no automatic deployment or public route.
+name = "anna-feedback"
+main = "worker.mjs"
+compatibility_date = "2027-01-02"
+workers_dev = false
+preview_urls = false
+routes = []
+[vars]
+FEEDBACK_DIRECT_ENABLED = "false"
+FEEDBACK_FREE_VOLUME_APPROVED = "false"
+FEEDBACK_FROM = ""
+[[ratelimits]]
+name = "FEEDBACK_RATE"
+namespace_id = "2701020401"
+[ratelimits.simple]
+limit = 5
+period = 60
+[[durable_objects.bindings]]
+name = "FEEDBACK_QUOTA"
+class_name = "FeedbackQuota"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["FeedbackQuota"]
+# Required: scoped Resend sending secret, Turnstile site/secret keys for annaone.com.br,
+# verified recipient and approved free-volume allocation. Never expose secrets.

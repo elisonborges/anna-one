@@ -39,3 +39,6 @@ launch.addEventListener('click',()=>setOpen(panel.hidden));close.addEventListene
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden)setOpen(false)});
 document.addEventListener('pointerdown',e=>{if(!panel.hidden&&!root.contains(e.target)){panel.hidden=true;launch.setAttribute('aria-expanded','false')}});
 })();
+
+/* Canal de sugestões do ecossistema: abre página apenas por ação do usuário. */
+(()=>{if(document.querySelector('[data-anna-feedback],script[data-anna-feedback-loader]'))return;const s=document.createElement('script');s.dataset.annaFeedbackLoader='1';s.src='https://annaone.com.br/assets/anna-feedback-link.js?v=1';s.defer=true;document.head.append(s)})();

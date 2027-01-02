@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0c2646"><meta name="referrer" content="no-referrer"><title>AnnA One | Sugestões e melhorias</title><link rel="icon" href="../assets/anna-symbol.svg"><link rel="stylesheet" href="../assets/anna-feedback.css?v=1"></head>
+<body>
+<header class="head"><div class="head-inner"><a class="brand" href="../"><img src="../assets/anna-symbol.svg" alt=""><span><strong>AnnA <em>One</em></strong><small>TECNOLOGIA E EDUCAÇÃO JUNTAS</small></span></a><a class="back" href="./">Voltar ao Hub</a></div></header>
+<main>
+<section class="intro"><span class="eyebrow">CANAL DE FEEDBACK</span><h1>Ajude a melhorar o AnnA One</h1><p>Compartilhe uma sugestão, uma ideia de melhoria ou um problema encontrado em qualquer módulo. Não precisa entrar com uma conta.</p></section>
+<div class="layout">
+<form id="feedback" class="card" novalidate>
+<h2>Conte o que aconteceu</h2>
+<div class="row"><label for="module">Módulo <span>*</span><select id="module" required></select></label><label for="type">Tipo de relato <span>*</span><select id="type" required><option value="suggestion">Sugestão</option><option value="improvement">Melhoria</option><option value="bug">Reportar erro</option></select></label></div>
+<label for="title">Título <span>*</span><input id="title" maxlength="100" required placeholder="Ex.: botão não abre no celular"></label>
+<label for="description"><span id="description-label">Descreva sua sugestão ou ideia</span> <span>*</span><textarea id="description" maxlength="1800" rows="5" required placeholder="O que ocorreu? O que poderia melhorar?"></textarea></label>
+<small id="count">0/1800 caracteres</small>
+<label for="contact">E-mail para retorno (opcional)<input id="contact" type="email" maxlength="254" autocomplete="email" placeholder="seu@email.com"></label>
+<div class="attach"><label for="files">Anexos (opcional)<input id="files" type="file" multiple accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"></label><small>Até 3 arquivos, JPG/PNG/PDF. 3 MB por arquivo, 5 MB no total.</small><ul id="file-list"></ul><button type="button" class="secondary" id="clear-files" hidden>Remover anexos</button></div>
+<label class="check"><input id="privacy" type="checkbox" required><span>Revisei o relato e os anexos. Não incluí senhas, documentos pessoais, dados de clientes/alunos ou outras informações sensíveis.</span></label>
+<p id="notice" role="status" aria-live="polite" hidden></p>
+<div class="actions"><button class="primary" id="email" type="submit">Preparar e-mail</button><button class="secondary" id="draft" type="button">Baixar e-mail com anexos</button><button class="secondary" id="copy" type="button">Copiar relato</button></div>
+<small>O envio ocorre no seu aplicativo de e-mail. Nenhum relato é enviado automaticamente por esta página.</small>
+</form>
+<aside><section class="card guidance"><h2>Como funciona</h2><ol><li>Escolha o módulo e o tipo de relato.</li><li>Descreva o problema ou a melhoria, incluindo o que você esperava.</li><li>Se necessário, adicione uma imagem ou PDF sem dados pessoais.</li><li>Prepare a mensagem e confirme o envio no aplicativo de e-mail.</li></ol><p class="note">Se adicionar arquivos, use <strong>Baixar e-mail com anexos</strong> e abra o arquivo .eml no aplicativo compatível. Em outros dispositivos, anexe os arquivos manualmente ao e-mail.</p></section>
+<section class="card guidance"><h2>Prefere enviar diretamente?</h2><p>Escreva para o canal oficial de suporte.</p><a class="email-link" href="mailto:suporte@annaone.com.br?subject=Feedback%20AnnA%20One">suporte@annaone.com.br</a><p>Para atendimento urgente ou incidente institucional, use os canais de suporte adequados à sua organização.</p></section></aside>
+</div>
+</main>
+<footer class="foot"><strong>AnnA One</strong> · Tecnologia e educação juntas<br>© 2027 AnnA One. Todos os direitos reservados.<br>Desenvolvido por Prof. Elison Borges · Projeto e desenvolvimento original.</footer>
+<script type="module" src="../assets/anna-feedback-form.mjs?v=1"></script></body></html>
